@@ -252,18 +252,18 @@ export function ChatPage() {
     fetchTeams();
   }, [fetchLiveAgents, fetchTeams]);
 
+  // Only a route *change* may move the active session. Reacting to the store
+  // instead made "new chat" revert itself: beginDraft() activates the fresh
+  // placeholder first and navigate() lands one render later, so this effect saw
+  // the previous chat in the route and switched back to it — which drops the
+  // placeholder and leaves the composer's model selection with nowhere to go.
+  const syncedRouteRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (sessionId && sessionId !== "l1") {
-      if (sessionId !== activeSessionId) {
-        setActiveSession(sessionId);
-      }
-    } else {
-      // No session selected — show New Chat home (Welcome screen)
-      if (activeSessionId) {
-        setActiveSession("");
-      }
-    }
-  }, [sessionId, activeSessionId, setActiveSession]);
+    if (syncedRouteRef.current === sessionId) return;
+    syncedRouteRef.current = sessionId;
+    // "l1" is the shared general session: it has no chat row to select.
+    setActiveSession(sessionId && sessionId !== "l1" ? sessionId : "");
+  }, [sessionId, setActiveSession]);
 
   // Redirect stale persisted /chat/<id> routes once the sessions list has
   // settled — absence is authoritative only after a successful load, so a

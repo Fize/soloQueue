@@ -549,6 +549,31 @@ describe("ChatPage", () => {
     );
   });
 
+  it("keeps a new placeholder when the route still reports the previous chat", () => {
+    // "New chat" activates the placeholder before navigate() lands, so the route
+    // still names the previous chat for one render. Switching back to it there
+    // dropped the placeholder, and the composer's model choice had nowhere to go.
+    routeSessionId = "channel-l2";
+    chatStoreState.activeSessionId = "channel-l2";
+
+    const { rerender } = render(<ChatPage />);
+    mocks.setActiveSession.mockClear();
+
+    chatStoreState.activeSessionId = "draft:fresh";
+    chatStoreState.drafts = [
+      { id: "draft:fresh", group: "team", project_path: "", draft: true },
+    ];
+    rerender(<ChatPage />);
+
+    expect(mocks.setActiveSession).not.toHaveBeenCalled();
+
+    // The route catches up with the placeholder it just created.
+    routeSessionId = "draft:fresh";
+    rerender(<ChatPage />);
+
+    expect(mocks.setActiveSession).toHaveBeenCalledWith("draft:fresh");
+  });
+
   it("exits persisted Design Mode on Phone without mounting the design panel", async () => {
     mocks.runtimeStoreState.isDesignMode = true;
     setViewport(719, 800);
