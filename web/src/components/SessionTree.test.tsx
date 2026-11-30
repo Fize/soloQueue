@@ -13,7 +13,9 @@ const mocks = vi.hoisted(() => ({
     drafts: [] as Array<Record<string, unknown>>,
     sessionsLoading: false,
     activeSessionId: 'alpha-session',
-    streamingSessions: {},
+    streamingSessions: {} as Record<string, boolean>,
+    delegatingSessions: {} as Record<string, boolean>,
+    systemCommandSessions: {} as Record<string, boolean>,
     loadSessions: vi.fn().mockResolvedValue(undefined),
     createL2Session: vi.fn(),
     deleteL2Session: vi.fn(),
@@ -62,6 +64,24 @@ vi.mock('@/components/ui/tooltip', () => ({
 }))
 
 describe('SessionTree', () => {
+  it('marks only the chats that are running', async () => {
+    mocks.chatState.sessions = [
+      { id: 'alpha-session', type: 'l2', group: 'alpha', name: 'Alpha chat' },
+      { id: 'beta-session', type: 'l2', group: 'alpha', name: 'Beta chat' },
+      { id: 'idle-session', type: 'l2', group: 'alpha', name: 'Idle chat' },
+    ]
+    mocks.chatState.streamingSessions = { 'alpha-session': true }
+    mocks.chatState.delegatingSessions = { 'beta-session': true }
+    render(
+      <MemoryRouter>
+        <SessionTree />
+      </MemoryRouter>
+    )
+    await waitFor(() => expect(screen.getAllByTestId('session-busy')).toHaveLength(2))
+    mocks.chatState.streamingSessions = {}
+    mocks.chatState.delegatingSessions = {}
+  })
+
   beforeEach(() => {
     mocks.chatState.sessions = [
       { id: 'alpha-session', type: 'l2', group: 'alpha', name: 'Alpha chat' },

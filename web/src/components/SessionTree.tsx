@@ -628,6 +628,14 @@ function TreeItem({
 }) {
   const pl = 28 + (indent - 1) * 16 // indent=1→28px, indent=2→44px
   const { t } = useTranslation()
+  // Chat rows read their own run state so every call site shows it for free.
+  const busy = useChatStore((s) => {
+    if (!sessionId) return null
+    if (s.streamingSessions[sessionId]) return 'working' as const
+    if (s.delegatingSessions[sessionId]) return 'delegating' as const
+    if (s.systemCommandSessions[sessionId]) return 'working' as const
+    return null
+  })
   return (
     <div className="group relative">
       <TooltipProvider>
@@ -664,6 +672,17 @@ function TreeItem({
                 )}
               </div>
               <span className="truncate text-left flex-1 font-medium">
+                {busy && (
+                  <Loader2
+                    role="status"
+                    aria-label={t(busy === 'delegating' ? 'sessionTree.delegating' : 'sessionTree.working')}
+                    data-testid="session-busy"
+                    className={cn(
+                      'mr-1.5 -mt-px inline-block h-3 w-3 animate-spin align-middle',
+                      busy === 'delegating' ? 'text-amber-500' : 'text-signal'
+                    )}
+                  />
+                )}
                 {label}
                 {draft && (
                   <span className="ml-1.5 align-middle inline-block px-1.5 py-px rounded text-[9px] font-medium bg-muted-foreground/10 text-muted-foreground/70">

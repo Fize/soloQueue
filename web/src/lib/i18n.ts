@@ -1128,6 +1128,8 @@ export const translations = {
       loading: 'Loading teams & sessions…',
       draftLabel: 'New chat',
       draftBadge: 'not started',
+      working: 'Working',
+      delegating: 'Waiting for sub-agents',
     },
     agent: {
       coordinator: 'Assistant',
@@ -2370,6 +2372,8 @@ export const translations = {
       loading: '正在加载团队与会话…',
       draftLabel: '新对话',
       draftBadge: '未开始',
+      working: '工作中',
+      delegating: '等待子任务',
     },
     agent: {
       coordinator: '助手',
