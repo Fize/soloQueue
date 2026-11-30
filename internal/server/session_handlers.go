@@ -416,7 +416,10 @@ func (m *Mux) handleListSessions(w http.ResponseWriter, r *http.Request) {
 			// mtime is bumped by every meta.json write (temp file + rename), so
 			// using it made the list reorder itself just by being listed.
 			tlDir := filepath.Join(timelinesDir, entry.Name())
-			lastActiveAt := session.LatestTimelineWrite(tlDir)
+			lastActiveAt := loaded.LastInputAt.UTC()
+			if loaded.LastInputAt.IsZero() {
+				lastActiveAt = session.LatestTimelineWrite(tlDir)
+			}
 			createdAt := loaded.CreatedAt
 			if createdAt.IsZero() {
 				createdAt = session.FirstEventTime(tlDir)

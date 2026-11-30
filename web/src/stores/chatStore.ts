@@ -238,8 +238,16 @@ export const useChatStore = create<ChatState>((set) => ({
           const activeFromStore = prev.sessions.find((ss) => ss.id === prev.activeSessionId)
           if (activeFromStore) mapped.push(activeFromStore)
         }
-        // The server already returns this order; sorting again keeps a session
-        // touched locally in place if the list predates it.
+        // Keep the newer of the local and server input time: a list fetched
+        // before the server recorded a just-sent message must not move that
+        // session backwards (nor swap it with another concurrently active one).
+        const local = new Map(prev.sessions.map((ss) => [ss.id, ss]))
+        for (const m of mapped) {
+          const before = local.get(m.id)
+          if (before && parseTimestamp(before.last_active_at) > parseTimestamp(m.last_active_at)) {
+            m.last_active_at = before.last_active_at
+          }
+        }
         return { sessions: sortSessions(mapped), sessionsLoaded: true }
       })
     }

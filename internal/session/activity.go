@@ -132,6 +132,16 @@ func SessionMetadataWrite(dir string) time.Time {
 	return info.ModTime().UTC()
 }
 
+// orderingActivity returns the session-list ordering time: the last user input
+// when known, otherwise (sessions that predate LastInputAt) the last timeline
+// write. Agent output never moves a session that has a recorded input time.
+func orderingActivity(inputAt time.Time, tlDir string) time.Time {
+	if !inputAt.IsZero() {
+		return inputAt
+	}
+	return LatestTimelineWrite(tlDir)
+}
+
 // latestActivity picks the newest of the given timestamps.
 func latestActivity(times ...time.Time) time.Time {
 	var latest time.Time

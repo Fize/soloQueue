@@ -43,7 +43,11 @@ type SessionMeta struct {
 	CtxwinUsed    int               `json:"ctxwin_used,omitempty"`
 	CtxwinLimit   int               `json:"ctxwin_limit,omitempty"`
 	CtxwinUpdated time.Time         `json:"ctxwin_updated_at,omitempty"`
-	Usage         SessionUsage      `json:"usage,omitempty"`
+	// LastInputAt is the moment the user last submitted input. It is the sole
+	// ordering key of the session list: agent output, tool calls and background
+	// work must not move a session, or concurrent chats keep swapping places.
+	LastInputAt time.Time    `json:"last_input_at,omitempty"`
+	Usage       SessionUsage `json:"usage,omitempty"`
 }
 
 // SessionUsage stores lifetime token totals and compact-delimited cache phases.

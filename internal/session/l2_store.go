@@ -337,7 +337,7 @@ func (s *L2SessionStore) restoreFromDisk(ctx context.Context, id string) error {
 		WorkDir:    meta.WorkDir,
 		Session:    nil, // will be built lazily by Activate
 		CreatedAt:  createdAt,
-		ActivityAt: LatestTimelineWrite(tlDir),
+		ActivityAt: meta.LastInputAt,
 		GitBaseRef: meta.GitBaseRef,
 		Plans:      plans,
 	}
@@ -533,22 +533,31 @@ func (s *L2SessionStore) Get(ctx context.Context, id string) (*Session, error) {
 }
 
 // TouchActivity records the moment a user turn started for an L2 session. The
-// value only lives in memory: the timeline file mtime is the durable record of
-// activity, and it is written as soon as the turn's first event lands.
+// value is the session-list ordering key and is persisted to meta.json, so
+// agent output (timeline writes) never reorders the list.
 func (s *L2SessionStore) TouchActivity(id string, at time.Time) {
 	if at.IsZero() {
 		at = time.Now()
 	}
 	at = at.UTC()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	entry, ok := s.sessions[id]
 	if !ok {
+		s.mu.Unlock()
 		return
 	}
-	if at.After(entry.ActivityAt) {
-		entry.ActivityAt = at
+	if !at.After(entry.ActivityAt) {
+		s.mu.Unlock()
+		return
 	}
+	entry.ActivityAt = at
+	s.mu.Unlock()
+	// Persist so the order survives restarts; failure only costs the fallback.
+	_ = MergeAndSave(s.workDir, id, func(m *SessionMeta) {
+		if at.After(m.LastInputAt) {
+			m.LastInputAt = at
+		}
+	})
 }
 
 // LastActive returns the most recent known activity of an L2 session: the
@@ -562,7 +571,7 @@ func (s *L2SessionStore) LastActive(id string) time.Time {
 	}
 	activityAt := entry.ActivityAt
 	s.mu.RUnlock()
-	return latestActivity(activityAt, LatestTimelineWrite(timelineDirFor(s.workDir, id)))
+	return orderingActivity(activityAt, timelineDirFor(s.workDir, id))
 }
 
 // SetName updates the display name of an L2 session.
@@ -858,7 +867,7 @@ func (s *L2SessionStore) List() []L2SessionInfo {
 		}
 		// Activity is derived from the timeline files, never from the directory
 		// mtime, which moves on every metadata write.
-		lastActiveAt := latestActivity(entry.ActivityAt, LatestTimelineWrite(tlDir))
+		lastActiveAt := orderingActivity(entry.ActivityAt, tlDir)
 		usage := SessionUsage{}
 		if meta, err := LoadMeta(s.workDir, entry.TargetID); err == nil {
 			usage = meta.Usage
