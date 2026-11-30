@@ -187,12 +187,6 @@ func TestNotificationMalformedBindingsPreserveSelectionSemantics(t *testing.T) {
 					t.Errorf("unaffected media: called=%v err=%v", mediaCalled, err)
 				}
 			}
-			if channelType == "wechat" {
-				route, _, err := sess.NotificationRoute("wechat")
-				if err == nil || !strings.Contains(err.Error(), "wechat_notification_config_invalid") || len(route) > 0 {
-					t.Errorf("keepalive route=%s err=%v", route, err)
-				}
-			}
 		})
 	}
 }

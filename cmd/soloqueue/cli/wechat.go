@@ -3,7 +3,10 @@ package cli
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -21,8 +24,6 @@ import (
 )
 
 type WechatBotManager struct {
-	keepaliveMu   sync.Mutex
-	keepalive     *wechatKeepalive
 	mu            sync.Mutex
 	cfg           *config.GlobalService
 	mgr           *session.SessionManager
@@ -89,26 +90,14 @@ func NewWechatBotManager(cfg *config.GlobalService, mgr *session.SessionManager,
 		if err != nil {
 			return err
 		}
-		msg = m.prepareWechatNotification(ctx, msg)
-		updated, _ := json.Marshal(msg)
-		msg, client, err = m.notificationClient(ctx, updated)
-		if err != nil {
-			return err
-		}
-		return client.SendText(ctx, msg, text)
+		return m.logNotificationResult(msg, client.SendText(ctx, msg, text))
 	})
 	channel.RegisterMediaSenderFactory("wechat", func(ctx context.Context, data []byte, media []channel.OutboundMedia) error {
 		msg, client, err := m.notificationClient(ctx, data)
 		if err != nil {
 			return err
 		}
-		msg = m.prepareWechatNotification(ctx, msg)
-		updated, _ := json.Marshal(msg)
-		msg, client, err = m.notificationClient(ctx, updated)
-		if err != nil {
-			return err
-		}
-		return client.SendMedia(ctx, msg, media)
+		return m.logNotificationResult(msg, client.SendMedia(ctx, msg, media))
 	})
 
 	return m
@@ -165,7 +154,6 @@ func (m *WechatBotManager) Reload() {
 func (m *WechatBotManager) ReloadWithSettings(settings config.Settings) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.resetWechatKeepalive()
 	for _, gateway := range m.gateways {
 		gateway.Close()
 	}
@@ -213,7 +201,6 @@ func (m *WechatBotManager) ReloadWithSettings(settings config.Settings) {
 			})
 		}
 		gateway := wechat.NewGateway(wxCfg, client, channel.HandlerFunc(func(ctx context.Context, msg channel.Message) {
-			m.rememberWechatInbound(msg)
 			bridge.OnMessage(ctx, msg)
 		}), wxLog)
 		m.gateways = append(m.gateways, gateway)
@@ -228,13 +215,11 @@ func (m *WechatBotManager) ReloadWithSettings(settings config.Settings) {
 		}()
 	}
 	m.mainLog.Info(logger.CatApp, "WeChat bots hot-reloaded", "bot_count", len(m.gateways))
-	go m.runWechatKeepalive(m.wechatKeeper())
 }
 
 func (m *WechatBotManager) Shutdown() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.stopWechatKeepalive()
 	for _, gateway := range m.gateways {
 		gateway.Close()
 	}
@@ -345,4 +330,27 @@ func wechatLoginCmd(version string) *cobra.Command {
 	cmd.Flags().StringVar(&bindType, "bind-type", "l1", "session binding: l1 or l2")
 	cmd.Flags().StringVar(&bindAgent, "bind-agent", "", "L2 agent template id")
 	return cmd
+}
+
+// wechatRouteKey identifies a recipient route; wechatRouteHash is its
+// log-safe form (no recipient id).
+func wechatRouteKey(msg channel.Message) string {
+	return msg.AccountID + "\x00" + msg.ConversationID + "\x00" + msg.UserID
+}
+
+func wechatRouteHash(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:6])
+}
+
+// logNotificationResult records a rejected proactive notification distinctly.
+// ret=-2 means the saved context token no longer accepts sends: the route needs
+// a fresh inbound message (or a refresh) before any notification can land.
+func (m *WechatBotManager) logNotificationResult(msg channel.Message, err error) error {
+	var apiErr *wechat.APIError
+	if err != nil && errors.As(err, &apiErr) && apiErr.Operation == "sendmessage" {
+		m.mainLog.Warn(logger.CatApp, "wechat notification undelivered: context rejected",
+			"route_hash", wechatRouteHash(wechatRouteKey(msg)), "ret", apiErr.Ret, "errcode", apiErr.ErrCode)
+	}
+	return err
 }

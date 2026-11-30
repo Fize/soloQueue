@@ -35,10 +35,14 @@ type CronTaskStatus struct {
 // NotificationPayload is the unified payload for desktop notifications.
 // Any backend module can push a notification by calling Hub.SendNotification.
 type NotificationPayload struct {
-	Category  string `json:"category"` // "cron", "system", "agent", ...
-	Level     string `json:"level"`    // "info" | "success" | "warning" | "error"
-	Title     string `json:"title"`
-	Body      string `json:"body"`
+	Category string `json:"category"` // "cron", "system", "agent", ...
+	Level    string `json:"level"`    // "info" | "success" | "warning" | "error"
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	// Code lets the client render a localized body; Body stays as the English
+	// fallback. Detail is the untranslated technical text for the template.
+	Code      string `json:"code,omitempty"`
+	Detail    string `json:"detail,omitempty"`
 	Timestamp string `json:"timestamp"` // ISO8601
 }
 
@@ -408,6 +412,12 @@ func (h *Hub) BroadcastMessage(msg *WSMessage) {
 
 // SendNotification pushes a desktop notification to all connected clients.
 func (h *Hub) SendNotification(category, level, title, body string) {
+	h.SendCodedNotification(category, level, title, body, "", "")
+}
+
+// SendCodedNotification is SendNotification with an i18n code the client maps
+// to a localized body.
+func (h *Hub) SendCodedNotification(category, level, title, body, code, detail string) {
 	h.BroadcastMessage(&WSMessage{
 		Type: "notification",
 		Notification: &NotificationPayload{
@@ -415,6 +425,8 @@ func (h *Hub) SendNotification(category, level, title, body string) {
 			Level:     level,
 			Title:     title,
 			Body:      body,
+			Code:      code,
+			Detail:    detail,
 			Timestamp: time.Now().UTC().Format(time.RFC3339),
 		},
 	})

@@ -37,6 +37,10 @@ export interface NotificationPayload {
   level:    "info" | "success" | "warning" | "error";
   title:    string;
   body:     string;
+  /** Optional i18n code; the client renders its own localized body. */
+  code?:    string;
+  /** Untranslated technical detail used as a {{detail}} variable. */
+  detail?:  string;
   timestamp: string;  // ISO8601
 }
 

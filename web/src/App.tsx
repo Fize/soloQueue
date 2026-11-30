@@ -13,7 +13,7 @@ import { useRuntimeStore } from '@/stores/runtimeStore'
 import { useChatStore } from '@/stores/chatStore'
 import { useTranscriptStore } from '@/stores/transcriptStore'
 import { useAgentStore } from '@/stores/agentStore'
-import { useTranslation } from '@/lib/i18n'
+import { translate, useTranslation } from '@/lib/i18n'
 import { useWorkspaceCapabilities } from '@/hooks/useWorkspaceCapabilities'
 
 // Lazy-loaded route components — split into separate chunks for faster initial load
@@ -181,7 +181,19 @@ function App() {
 
     // Subscribe to notifications from the backend.
     const unsubNotify = wsManager.subscribe('notification', (payload) => {
-      notificationManager.show(payload)
+      const keys: Record<string, string> = {
+        cron_delivery_failed: 'notification.cronDeliveryFailed',
+        cron_wechat_session_expired: 'notification.cronWechatExpired',
+      }
+      const key = payload.code ? keys[payload.code] : undefined
+      notificationManager.show(
+        key
+          ? {
+              ...payload,
+              body: translate(useUIStore.getState().language, key, { detail: payload.detail ?? '' }),
+            }
+          : payload
+      )
     })
 
     // Poll the backend health endpoint so the renderer-side readiness signal

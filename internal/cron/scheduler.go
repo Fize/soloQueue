@@ -107,6 +107,10 @@ type CronStartCallback func(taskID, taskTitle string)
 // CronDoneCallback is called when a cron task execution completes.
 // taskID and taskTitle identify the task; success indicates the result;
 // summary is a brief human-readable description (first line of reply or error).
+// CronDeliveryFailedCallback reports a notification that was not delivered.
+// code is an i18n key understood by the client; detail is the raw error.
+type CronDeliveryFailedCallback func(taskID, taskTitle, code, detail string)
+
 type CronDoneCallback func(taskID, taskTitle string, success bool, summary string)
 
 // Scheduler manages executing scheduled tasks (both cron and timer-based) in the background.
@@ -135,6 +139,12 @@ type Scheduler struct {
 	// OnTaskComplete is called when a cron task finishes execution.
 	// Set from the server layer to integrate with WebSocket notifications.
 	OnTaskComplete CronDoneCallback
+
+	// OnDeliveryFailed is called when a finished task's result could not be
+	// delivered through its notification channel. The task itself succeeded;
+	// only the notification is missing, which would otherwise surface only in
+	// the logs.
+	OnDeliveryFailed CronDeliveryFailedCallback
 }
 
 // SetModelResolver configures per-run task-type model selection.
@@ -441,6 +451,21 @@ func (s *Scheduler) executeL1TaskGeneration(t Task, generation uint64) {
 }
 
 // notifyTaskStarted is a helper that calls OnTaskStart if set.
+// notifyDeliveryFailed logs a failed channel delivery and reports it through
+// OnDeliveryFailed. A rejected WeChat send gets its own code because the
+// route's context only renews when the user messages the bot.
+func (s *Scheduler) notifyDeliveryFailed(t Task, where string, err error) {
+	s.logger.Warn(logger.CatApp, "cron: "+where+" failed", "task_id", t.ID, "err", err.Error())
+	if s.OnDeliveryFailed == nil {
+		return
+	}
+	code := "cron_delivery_failed"
+	if strings.Contains(err.Error(), "wechat_api_rejected") && strings.Contains(err.Error(), "ret=-2") {
+		code = "cron_wechat_session_expired"
+	}
+	s.OnDeliveryFailed(t.ID, t.Title, code, err.Error())
+}
+
 func (s *Scheduler) notifyTaskStarted(t Task) {
 	if s.OnTaskStart == nil {
 		return
@@ -688,7 +713,7 @@ func (s *Scheduler) executeL2TaskGeneration(t Task, generation uint64) {
 	}
 	if drainErr == nil && len(result.mediaFiles) > 0 && l2Session != nil && l2Session.HasNotifyChannel() {
 		if err := l2Session.SendMediaViaChannel(ctx, result.mediaFiles); err != nil {
-			s.logger.Warn(logger.CatApp, "cron: L2 media notification failed", "task_id", t.ID, "err", err.Error())
+			s.notifyDeliveryFailed(t, "L2 media notification", err)
 		}
 	}
 
@@ -706,13 +731,13 @@ func (s *Scheduler) deliverL2ResultViaChannel(ctx context.Context, t Task, l2Ses
 			return
 		}
 		if err := l1Session.SendViaChannel(ctx, replyText); err != nil {
-			s.logger.Warn(logger.CatApp, "cron: L2 notification fallback to L1 failed", "task_id", t.ID, "err", err.Error())
+			s.notifyDeliveryFailed(t, "L2 notification fallback to L1", err)
 		}
 		return
 	}
 	err := l2Session.SendViaChannel(ctx, replyText)
 	if err != nil {
-		s.logger.Warn(logger.CatApp, "cron: L2 channel notification failed", "task_id", t.ID, "err", err.Error())
+		s.notifyDeliveryFailed(t, "L2 channel notification", err)
 	}
 }
 
@@ -724,12 +749,12 @@ func (s *Scheduler) deliverL1ResultViaChannel(ctx context.Context, t Task, reply
 	}
 	if replyText != "" {
 		if err := l1Session.SendViaChannel(ctx, replyText); err != nil {
-			s.logger.Warn(logger.CatApp, "cron: L1 notification failed", "task_id", t.ID, "err", err.Error())
+			s.notifyDeliveryFailed(t, "L1 notification", err)
 		}
 	}
 	if len(media) > 0 {
 		if err := l1Session.SendMediaViaChannel(ctx, media); err != nil {
-			s.logger.Warn(logger.CatApp, "cron: L1 media notification failed", "task_id", t.ID, "err", err.Error())
+			s.notifyDeliveryFailed(t, "L1 media notification", err)
 		}
 	}
 }

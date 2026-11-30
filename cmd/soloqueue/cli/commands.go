@@ -302,6 +302,10 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				wsHub.SendNotification("cron", lv, taskTitle, summary)
 			}
 
+			cronScheduler.OnDeliveryFailed = func(taskID, taskTitle, code, detail string) {
+				wsHub.SendCodedNotification("cron-delivery", "warning", taskTitle, "Result was not delivered: "+detail, code, detail)
+			}
+
 			// Wire onChange callbacks so Registry changes trigger WebSocket broadcasts.
 			runtimeMetrics.SetOnChange(wsHub.Notify)
 			rt.AgentRegistry.SetOnChange(wsHub.Notify)

@@ -2416,3 +2416,25 @@ func NewSchedulerForRetryTest(store *DBStore, manager SessionManager) *Scheduler
 	s.retryDelay = 250 * time.Millisecond
 	return s
 }
+
+func TestDeliveryFailureIsReportedWithCode(t *testing.T) {
+	s := newTestScheduler(t)
+	var got []string
+	s.OnDeliveryFailed = func(id, title, code, detail string) { got = append(got, id+"|"+title+"|"+code) }
+	l2 := &mockSession{hasNotifyChannel: true, sendViaChannelFn: func(context.Context, string) error {
+		return errors.New("wechat_api_rejected: sendmessage ret=-2 errcode=0; check WeChat account/session status")
+	}}
+
+	s.deliverL2ResultViaChannel(context.Background(), Task{ID: "t1", Title: "盘前计划"}, l2, "plan")
+
+	if len(got) != 1 || !strings.Contains(got[0], "t1|盘前计划|") || !strings.Contains(got[0], "cron_wechat_session_expired") {
+		t.Fatalf("delivery failures = %v", got)
+	}
+
+	got = nil
+	l2.sendViaChannelFn = func(context.Context, string) error { return errors.New("channel unavailable") }
+	s.deliverL2ResultViaChannel(context.Background(), Task{ID: "t2"}, l2, "plan")
+	if len(got) != 1 || strings.Contains(got[0], "cron_wechat_session_expired") {
+		t.Fatalf("non-WeChat failure got WeChat code: %v", got)
+	}
+}

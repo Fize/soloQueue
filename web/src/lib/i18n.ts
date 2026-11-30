@@ -1131,6 +1131,11 @@ export const translations = {
       working: 'Working',
       delegating: 'Waiting for sub-agents',
     },
+    notification: {
+      cronDeliveryFailed: 'The result was not delivered: {{detail}}',
+      cronWechatExpired:
+        'The task finished, but WeChat rejected the message because the session expired. Send the bot a message to renew it.',
+    },
     agent: {
       coordinator: 'Assistant',
       leader: 'Leader',
@@ -2375,6 +2380,10 @@ export const translations = {
       working: '工作中',
       delegating: '等待子任务',
     },
+    notification: {
+      cronDeliveryFailed: '任务结果未送达:{{detail}}',
+      cronWechatExpired: '任务已完成,但微信会话已过期,消息被拒绝。请给机器人发一条消息以恢复推送。',
+    },
     agent: {
       coordinator: '助手',
       leader: '主管',
@@ -2519,49 +2528,52 @@ export const translations = {
 
 export type TranslationKey = keyof typeof translations.en
 
+export function translate(
+  language: keyof typeof translations,
+  key: string,
+  variables?: Record<string, string | number>
+): string {
+  const parts = key.split('.')
+  let current: any = translations[language] || translations['en']
+
+  for (const part of parts) {
+    if (current && typeof current === 'object' && part in current) {
+      current = current[part]
+    } else {
+      // Fallback to English
+      let fallbackCurrent: any = translations['en']
+      for (const fbPart of parts) {
+        if (fallbackCurrent && typeof fallbackCurrent === 'object' && fbPart in fallbackCurrent) {
+          fallbackCurrent = fallbackCurrent[fbPart]
+        } else {
+          fallbackCurrent = null
+          break
+        }
+      }
+      current = fallbackCurrent || key
+      break
+    }
+  }
+
+  if (typeof current !== 'string') {
+    return key
+  }
+
+  let result = current
+  if (variables) {
+    Object.entries(variables).forEach(([k, v]) => {
+      result = result.replace(new RegExp(`{{${k}}}`, 'g'), String(v))
+    })
+  }
+  return result
+}
+
 export function useTranslation() {
   const language = useUIStore((s) => s.language)
 
   const t = useCallback(
-    (key: string, variables?: Record<string, string | number>): string => {
-      const parts = key.split('.')
-      let current: any = translations[language] || translations['en']
-
-      for (const part of parts) {
-        if (current && typeof current === 'object' && part in current) {
-          current = current[part]
-        } else {
-          // Fallback to English
-          let fallbackCurrent: any = translations['en']
-          for (const fbPart of parts) {
-            if (
-              fallbackCurrent &&
-              typeof fallbackCurrent === 'object' &&
-              fbPart in fallbackCurrent
-            ) {
-              fallbackCurrent = fallbackCurrent[fbPart]
-            } else {
-              fallbackCurrent = null
-              break
-            }
-          }
-          current = fallbackCurrent || key
-          break
-        }
-      }
-
-      if (typeof current !== 'string') {
-        return key
-      }
-
-      let result = current
-      if (variables) {
-        Object.entries(variables).forEach(([k, v]) => {
-          result = result.replace(new RegExp(`{{${k}}}`, 'g'), String(v))
-        })
-      }
-      return result
-    },
+    (key: string, variables?: Record<string, string | number>): string =>
+      translate(language, key, variables),
     [language]
   )
 
