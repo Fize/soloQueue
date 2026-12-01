@@ -93,6 +93,8 @@ type Call struct {
 	StartedAt             time.Time  `json:"started_at"`
 	FinishedAt            *time.Time `json:"finished_at,omitempty"`
 	DurationMS            int64      `json:"duration_ms"`
+	TTFTMS                int64      `json:"ttft_ms,omitempty"`
+	GenMS                 int64      `json:"gen_ms,omitempty"`
 	AttemptCount          int        `json:"attempt_count"`
 	RetryCount            int        `json:"retry_count"`
 	AttemptsReported      bool       `json:"attempts_reported"`

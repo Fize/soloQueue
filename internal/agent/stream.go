@@ -29,6 +29,11 @@ type streamAccumulator struct {
 	tcSlots   map[int]*llm.ToolCall // by ToolCallDelta.Index
 	finish    llm.FinishReason
 	usage     llm.Usage
+	// firstToken is when the first semantic delta arrived; zero if none did.
+	firstToken time.Time
+	// ttftMs/genMs come from the telemetry wrapper when present so the chat
+	// bubble and the trace report the same measurement.
+	ttftMs, genMs int64
 }
 
 func requestPushOptions(ctx context.Context) []ctxwin.PushOption {
@@ -73,6 +78,9 @@ func (a *Agent) processStreamEvents(
 			case llm.EventDelta:
 				if isSemanticModelEvent(ev) {
 					runwatch.Pulse(ctx, runwatch.ProgressSemantic, "streaming")
+					if acc.firstToken.IsZero() {
+						acc.firstToken = time.Now()
+					}
 				}
 				// Preserve reasoning before content in the event stream.
 				if ev.ReasoningContentDelta != "" {
@@ -109,6 +117,7 @@ func (a *Agent) processStreamEvents(
 				if ev.Usage != nil {
 					acc.usage = *ev.Usage
 				}
+				acc.ttftMs, acc.genMs = ev.TTFTMs, ev.GenMs
 				streamDone = true
 			case llm.EventError:
 				durMs := time.Since(start).Milliseconds()
@@ -394,10 +403,17 @@ func (a *Agent) streamLoop(ctx context.Context, out chan<- AgentEvent, strat str
 			"duration_ms", durMs,
 		)
 
+		ttftMs, genMs := acc.ttftMs, acc.genMs
+		if ttftMs == 0 && genMs == 0 && !acc.firstToken.IsZero() {
+			ttftMs = acc.firstToken.Sub(start).Milliseconds()
+			genMs = time.Since(acc.firstToken).Milliseconds()
+		}
 		if !a.emit(ctx, out, IterationDoneEvent{
 			Iter:         iter,
 			FinishReason: acc.finish,
 			Usage:        acc.usage,
+			TTFTMs:       ttftMs,
+			GenMs:        genMs,
 		}) {
 			return
 		}

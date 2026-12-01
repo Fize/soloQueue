@@ -89,6 +89,14 @@ type Segment struct {
 	AgentInstanceID string `json:"agent_instance_id,omitempty"`
 }
 
+// Metrics are the generation statistics of one assistant iteration.
+type Metrics struct {
+	TTFTMS           int64 `json:"ttft_ms,omitempty"`
+	GenMS            int64 `json:"gen_ms,omitempty"`
+	CompletionTokens int   `json:"completion_tokens,omitempty"`
+	ReasoningTokens  int   `json:"reasoning_tokens,omitempty"`
+}
+
 // Frame is one ordered transcript event. Seq and TS are assigned by
 // Journal.Publish; producers leave them empty.
 type Frame struct {
@@ -127,6 +135,9 @@ type Frame struct {
 	Segments  []Segment `json:"segments,omitempty"`
 	Ephemeral bool      `json:"ephemeral,omitempty"`
 
+	// Generation statistics carried by KindItemDone.
+	Metrics *Metrics `json:"metrics,omitempty"`
+
 	// Request lifecycle payload.
 	TaskType        string `json:"task_type,omitempty"`
 	ModelID         string `json:"model_id,omitempty"`
@@ -158,6 +169,7 @@ type Item struct {
 	ImageCount int       `json:"image_count,omitempty"`
 	Done       bool      `json:"done,omitempty"`
 	Ephemeral  bool      `json:"ephemeral,omitempty"`
+	Metrics    *Metrics  `json:"metrics,omitempty"`
 }
 
 // PendingInput is an input accepted by the session but not yet committed to

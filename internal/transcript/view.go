@@ -384,6 +384,10 @@ func (v *View) Apply(f Frame) []string {
 		if item, ok := v.Items[f.ItemID]; ok {
 			item.Done = true
 			item.LastSeq = f.Seq
+			if f.Metrics != nil {
+				m := *f.Metrics
+				item.Metrics = &m
+			}
 			delete(v.tails, item.ID)
 		}
 	case KindDelegationStarted:

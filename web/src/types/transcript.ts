@@ -83,6 +83,7 @@ export interface TranscriptFrame {
   num_tasks?: number
   segments?: TranscriptSegment[]
   ephemeral?: boolean
+  metrics?: TranscriptMetrics
   task_type?: string
   model_id?: string
   provider_id?: string
@@ -92,6 +93,14 @@ export interface TranscriptFrame {
   session_name?: string
   plans?: string[]
   compaction?: CompactionStatus
+}
+
+/** Generation statistics of one assistant iteration (sent with item_done). */
+export interface TranscriptMetrics {
+  ttft_ms?: number
+  gen_ms?: number
+  completion_tokens?: number
+  reasoning_tokens?: number
 }
 
 export type TranscriptItemKind = 'user' | 'assistant' | 'error'
@@ -109,6 +118,7 @@ export interface TranscriptItem {
   image_count?: number
   done?: boolean
   ephemeral?: boolean
+  metrics?: TranscriptMetrics
 }
 
 export interface TranscriptPendingInput {

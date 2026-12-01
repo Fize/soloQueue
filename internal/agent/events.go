@@ -73,6 +73,11 @@ type IterationDoneEvent struct {
 	Iter         int
 	FinishReason llm.FinishReason
 	Usage        llm.Usage
+	// TTFTMs is the delay from request to the first streamed token; GenMs is
+	// the time from the first token to the end of the stream. Both are zero
+	// when the model produced no token.
+	TTFTMs int64
+	GenMs  int64
 }
 
 // DoneEvent signals successful completion of the entire AskStream.

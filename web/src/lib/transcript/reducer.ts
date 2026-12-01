@@ -388,7 +388,9 @@ function applyFrame(draft: Draft, frame: TranscriptFrame) {
     }
     case 'item_done': {
       const item = frame.item_id ? draft.items[frame.item_id] : undefined
-      if (item && !item.done) draft.setItem({ ...item, done: true, last_seq: frame.seq })
+      if (item && !item.done) {
+        draft.setItem({ ...item, done: true, last_seq: frame.seq, metrics: frame.metrics ?? item.metrics })
+      }
       return
     }
     case 'delegation_started':

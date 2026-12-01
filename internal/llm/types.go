@@ -151,6 +151,10 @@ type Event struct {
 	// Done
 	FinishReason FinishReason
 	Usage        *Usage
+	// TTFTMs and GenMs are stream timings measured by the telemetry wrapper
+	// (request to first token, first token to end); zero when not measured.
+	TTFTMs int64
+	GenMs  int64
 
 	// Error
 	Err error

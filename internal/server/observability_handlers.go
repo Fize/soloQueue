@@ -61,6 +61,8 @@ func (m *Mux) handleObservationRequest(w http.ResponseWriter, r *http.Request) {
 						existing.Status = c.Status
 						existing.FinishedAt = &c.FinishedAt
 						existing.DurationMS = c.DurationMS
+						existing.TTFTMS = c.TTFTMS
+						existing.GenMS = c.GenMS
 						existing.PromptTokens = c.PromptTokens
 						existing.CompletionTokens = c.CompletionTokens
 						existing.TotalTokens = c.TotalTokens
@@ -79,7 +81,7 @@ func (m *Mux) handleObservationRequest(w http.ResponseWriter, r *http.Request) {
 					detail.Errors = append(detail.Errors, "some call details were not recorded")
 				}
 
-				detail.Calls = append(detail.Calls, observability.Call{CallID: c.CallID, SessionID: s, RequestID: q, RunID: c.RunID, AgentID: c.AgentID, ProviderID: c.ProviderID, ModelID: c.ModelID, UsageType: c.UsageType, Status: c.Status, StartedAt: c.StartedAt, FinishedAt: &c.FinishedAt, DurationMS: c.DurationMS, RetryCount: c.RetryCount, AttemptCount: c.AttemptCount, AttemptsReported: c.AttemptsReported, PromptTokens: c.PromptTokens, CompletionTokens: c.CompletionTokens, TotalTokens: c.TotalTokens, RecordingStatus: detail.RecordingStatus, MetricsOnly: true})
+				detail.Calls = append(detail.Calls, observability.Call{CallID: c.CallID, SessionID: s, RequestID: q, RunID: c.RunID, AgentID: c.AgentID, ProviderID: c.ProviderID, ModelID: c.ModelID, UsageType: c.UsageType, Status: c.Status, StartedAt: c.StartedAt, FinishedAt: &c.FinishedAt, DurationMS: c.DurationMS, TTFTMS: c.TTFTMS, GenMS: c.GenMS, RetryCount: c.RetryCount, AttemptCount: c.AttemptCount, AttemptsReported: c.AttemptsReported, PromptTokens: c.PromptTokens, CompletionTokens: c.CompletionTokens, TotalTokens: c.TotalTokens, RecordingStatus: detail.RecordingStatus, MetricsOnly: true})
 			}
 		}
 	}

@@ -10,27 +10,31 @@ import (
 // LLMCallMetric is one completed LLM request. Empty correlation fields are
 // stored without inventing identifiers, so coverage remains explicit.
 type LLMCallMetric struct {
-	CallID                   string
-	RequestID                string
-	SessionID                string
-	SegmentID                string
-	RunID                    string
-	AgentID                  string
-	TeamID                   string
-	Origin                   string
-	UsageType                string
-	TaskType                 string
-	ProviderID               string
-	ModelID                  string
-	StartedAt                time.Time
-	FinishedAt               time.Time
-	Status                   string
-	FinishReason             string
-	ErrorCode                string
-	RetryCount               int
-	AttemptCount             int
-	AttemptsReported         bool
-	DurationMS               int64
+	CallID           string
+	RequestID        string
+	SessionID        string
+	SegmentID        string
+	RunID            string
+	AgentID          string
+	TeamID           string
+	Origin           string
+	UsageType        string
+	TaskType         string
+	ProviderID       string
+	ModelID          string
+	StartedAt        time.Time
+	FinishedAt       time.Time
+	Status           string
+	FinishReason     string
+	ErrorCode        string
+	RetryCount       int
+	AttemptCount     int
+	AttemptsReported bool
+	DurationMS       int64
+	// TTFTMS and GenMS are zero when the call streamed no token (or predates
+	// the columns): time to first token, and first token to end of stream.
+	TTFTMS                   int64
+	GenMS                    int64
 	PromptTokens             int
 	CompletionTokens         int
 	ReasoningTokens          int
@@ -69,8 +73,9 @@ func (db *DB) InsertLLMCallMetric(ctx context.Context, metric LLMCallMetric) err
 			started_at, finished_at, status, finish_reason, error_code,
 			retry_count, duration_ms, prompt_tokens, completion_tokens,
 			reasoning_tokens, total_tokens, cache_hit_tokens, cache_miss_tokens,
-			reasoning_details_reported, cache_details_reported, attempt_count, attempts_reported
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			reasoning_details_reported, cache_details_reported, attempt_count, attempts_reported,
+			ttft_ms, gen_ms
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
 		metric.CallID, metric.RequestID, metric.SessionID, metric.SegmentID, metric.RunID,
 		metric.AgentID, metric.TeamID, metric.Origin,
@@ -83,6 +88,7 @@ func (db *DB) InsertLLMCallMetric(ctx context.Context, metric LLMCallMetric) err
 		metric.CompletionTokens, metric.ReasoningTokens, metric.TotalTokens,
 		metric.CacheHitTokens, metric.CacheMissTokens,
 		metric.ReasoningDetailsReported, metric.CacheDetailsReported, metric.AttemptCount, metric.AttemptsReported,
+		metric.TTFTMS, metric.GenMS,
 	)
 	if err != nil {
 		return fmt.Errorf("insert llm call metric: %w", err)

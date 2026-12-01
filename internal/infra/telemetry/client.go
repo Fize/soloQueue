@@ -46,11 +46,11 @@ func (c *TelemetryClient) Chat(ctx context.Context, req agent.LLMRequest) (*agen
 		record.appendReasoning(resp.ReasoningContent)
 	}
 	if err != nil {
-		c.logCallAsync(ctx, req, startedAt, nil, "", err)
+		c.logCallAsync(ctx, req, startedAt, nil, "", err, 0, 0)
 	} else if resp != nil {
-		c.logCallAsync(ctx, req, startedAt, &resp.Usage, string(resp.FinishReason), nil)
+		c.logCallAsync(ctx, req, startedAt, &resp.Usage, string(resp.FinishReason), nil, 0, 0)
 	} else {
-		c.logCallAsync(ctx, req, startedAt, nil, "", errors.New("provider returned no response"))
+		c.logCallAsync(ctx, req, startedAt, nil, "", errors.New("provider returned no response"), 0, 0)
 	}
 	return resp, err
 }
@@ -62,7 +62,7 @@ func (c *TelemetryClient) ChatStream(ctx context.Context, req agent.LLMRequest) 
 	ctx, record := c.begin(ctx, req, startedAt)
 	innerChan, err := c.inner.ChatStream(ctx, req)
 	if err != nil {
-		c.logCallAsync(ctx, req, startedAt, nil, "", err)
+		c.logCallAsync(ctx, req, startedAt, nil, "", err, 0, 0)
 		return nil, err
 	}
 
@@ -71,8 +71,21 @@ func (c *TelemetryClient) ChatStream(ctx context.Context, req agent.LLMRequest) 
 	go func() {
 		defer close(outChan)
 		terminalLogged := false
+		var firstToken time.Time
+		// streamTiming is the one measurement of this call: the trace record and
+		// the Done event the agent turns into the chat bubble both carry it, so
+		// the two views always agree.
+		streamTiming := func() (ttft, gen int64) {
+			if firstToken.IsZero() {
+				return 0, 0
+			}
+			return max(0, firstToken.Sub(startedAt).Milliseconds()), max(0, time.Since(firstToken).Milliseconds())
+		}
 		for event := range innerChan {
 			if event.Type == llm.EventDelta {
+				if firstToken.IsZero() && (event.ContentDelta != "" || event.ReasoningContentDelta != "" || event.ToolCallDelta != nil) {
+					firstToken = time.Now().UTC()
+				}
 				record.appendContent(event.ContentDelta)
 				record.appendReasoning(event.ReasoningContentDelta)
 			}
@@ -80,27 +93,32 @@ func (c *TelemetryClient) ChatStream(ctx context.Context, req agent.LLMRequest) 
 			// optional call snapshot before exposing that boundary; SQL aggregation remains asynchronous.
 
 			if event.Type == llm.EventDone {
-				c.logCallAsync(ctx, req, startedAt, event.Usage, string(event.FinishReason), nil)
+				ttft, gen := streamTiming()
+				event.TTFTMs, event.GenMs = ttft, gen
+				c.logCallAsync(ctx, req, startedAt, event.Usage, string(event.FinishReason), nil, ttft, gen)
 				terminalLogged = true
 			} else if event.Type == llm.EventError {
+				ttft, gen := streamTiming()
 				eventErr := event.Err
 				if eventErr == nil {
 					eventErr = errors.New("stream returned an error event")
 				}
-				c.logCallAsync(ctx, req, startedAt, event.Usage, string(event.FinishReason), eventErr)
+				c.logCallAsync(ctx, req, startedAt, event.Usage, string(event.FinishReason), eventErr, ttft, gen)
 				terminalLogged = true
 			}
 			select {
 			case outChan <- event:
 			case <-ctx.Done():
 				if !terminalLogged {
-					c.logCallAsync(ctx, req, startedAt, nil, "", ctx.Err())
+					ttft, gen := streamTiming()
+					c.logCallAsync(ctx, req, startedAt, nil, "", ctx.Err(), ttft, gen)
 				}
 				return
 			}
 		}
 		if !terminalLogged {
-			c.logCallAsync(ctx, req, startedAt, nil, "", errors.New("stream ended without terminal event"))
+			ttft, gen := streamTiming()
+			c.logCallAsync(ctx, req, startedAt, nil, "", errors.New("stream ended without terminal event"), ttft, gen)
 		}
 	}()
 
@@ -114,6 +132,7 @@ func (c *TelemetryClient) logCallAsync(
 	usage *llm.Usage,
 	finishReason string,
 	callErr error,
+	ttftMS, genMS int64,
 ) {
 	record, _ := ctx.Value(callRecordKey{}).(*callRecord)
 	callID := uuid.NewString()
@@ -147,6 +166,7 @@ func (c *TelemetryClient) logCallAsync(
 		ErrorCode:    errorCode,
 		DurationMS:   finishedAt.Sub(startedAt).Milliseconds(),
 	}
+	metric.TTFTMS, metric.GenMS = ttftMS, genMS
 	if strings.HasPrefix(metric.ModelID, metric.ProviderID+"/") && metric.ProviderID != "" {
 		metric.ModelID = strings.TrimPrefix(metric.ModelID, metric.ProviderID+"/")
 	}
@@ -172,6 +192,8 @@ func (c *TelemetryClient) logCallAsync(
 		record.call.Status = status
 		record.call.FinishedAt = &finishedAt
 		record.call.DurationMS = metric.DurationMS
+		record.call.TTFTMS = metric.TTFTMS
+		record.call.GenMS = metric.GenMS
 		record.call.PromptTokens = metric.PromptTokens
 		record.call.CompletionTokens = metric.CompletionTokens
 		record.call.TotalTokens = metric.TotalTokens

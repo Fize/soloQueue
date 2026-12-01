@@ -5,6 +5,7 @@ import { useState, useMemo, memo } from 'react'
 import { toast } from 'sonner'
 import { getModelColorVar } from '@/lib/utils'
 import { useRuntimeStore } from '@/stores/runtimeStore'
+import { TokenSpeed } from './chat/TokenSpeed'
 import { useTranscriptStore } from '@/stores/transcriptStore'
 import { useChatStore } from '@/stores/chatStore'
 import { SegmentView, LoadingIndicator } from './chat/SegmentView'
@@ -235,10 +236,22 @@ function ChatMessageViewInner({
                     )
                   }
                 })}
-                {isUser && message.queuedImageCount && message.queuedImageCount > 0 && <span className="text-xs text-muted-foreground">{t('observability.images')} ({message.queuedImageCount})</span>}
-                {isUser && message.queued && <span className="text-xs text-muted-foreground">{t('observability.queued')}</span>}
-                {isUser && message.queueCancelled && <span className="text-xs text-muted-foreground">{t('observability.cancelled')}</span>}
-                {isUser && message.queueError && <span className="text-xs text-destructive">{t('observability.callError')}</span>}
+                {isUser && message.queuedImageCount && message.queuedImageCount > 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    {t('observability.images')} ({message.queuedImageCount})
+                  </span>
+                )}
+                {isUser && message.queued && (
+                  <span className="text-xs text-muted-foreground">{t('observability.queued')}</span>
+                )}
+                {isUser && message.queueCancelled && (
+                  <span className="text-xs text-muted-foreground">
+                    {t('observability.cancelled')}
+                  </span>
+                )}
+                {isUser && message.queueError && (
+                  <span className="text-xs text-destructive">{t('observability.callError')}</span>
+                )}
                 {/* Render uploaded files/images here */}
                 {message.files && message.files.length > 0 && (
                   <div className="flex flex-wrap gap-2 mt-2 pt-1.5 border-t border-dashed border-border/10">
@@ -254,8 +267,17 @@ function ChatMessageViewInner({
             )}
           </div>
 
+          {!isUser && message.speeds && message.speeds.length > 0 && (
+            <TokenSpeed speeds={message.speeds} />
+          )}
+
           {!isUser && currentSessionId && effectiveRequestId && (
-            <ExecutionDetails sessionId={currentSessionId} requestId={effectiveRequestId} running={messageIsRunning} />
+            <ExecutionDetails
+              sessionId={currentSessionId}
+              requestId={effectiveRequestId}
+              running={messageIsRunning}
+              speedFallback={!message.speeds?.length}
+            />
           )}
 
           {/* Actions bar */}

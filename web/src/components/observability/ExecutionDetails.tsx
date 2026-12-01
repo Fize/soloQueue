@@ -16,6 +16,8 @@ import { CallInspector } from './CallDetails'
 import { TraceTimeline } from './TraceTimeline'
 import { buildTrace, isTraceError, type TraceNode } from './trace'
 import { DispatchProcess } from './DispatchProcess'
+import { TokenSpeed } from '@/components/chat/TokenSpeed'
+import type { IterationSpeed } from '@/types'
 
 // Four pages of spans. Beyond this the trace is paged on demand instead.
 const SPAN_LIMIT = 200
@@ -24,10 +26,12 @@ function ExecutionDetailsView({
   sessionId,
   requestId,
   running = false,
+  speedFallback = false,
 }: {
   sessionId: string
   requestId: string
   running?: boolean
+  speedFallback?: boolean
 }) {
   const { t } = useTranslation()
   const [data, setData] = useState<ObservedRequest | null>(null)
@@ -176,8 +180,22 @@ function ExecutionDetailsView({
   function select(node: TraceNode) {
     setSelectedID(node.id)
   }
+  // History bubbles have no live transcript metrics (the journal is in
+  // memory), so show the trace's own figures: same source as the dialog.
+  const traceSpeeds: IterationSpeed[] =
+    speedFallback && data
+      ? data.calls
+          .filter((c) => !c.kind && !c.dispatch_id && c.status !== 'running' && (c.gen_ms || c.ttft_ms))
+          .map((c) => ({
+            id: c.call_id,
+            ttftMs: c.ttft_ms,
+            genMs: c.gen_ms,
+            completionTokens: c.completion_tokens,
+          }))
+      : []
   return (
     <>
+      {traceSpeeds.length > 0 && <TokenSpeed speeds={traceSpeeds} />}
       <button
         type="button"
         onClick={() => setOpen(true)}
@@ -423,6 +441,7 @@ export function ExecutionDetails(props: {
   sessionId: string
   requestId: string
   running?: boolean
+  speedFallback?: boolean
 }) {
   return <ExecutionDetailsView key={`${props.sessionId}:${props.requestId}`} {...props} />
 }

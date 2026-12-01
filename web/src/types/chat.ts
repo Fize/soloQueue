@@ -183,6 +183,19 @@ export interface ChatRouteInfo {
   agentInstanceId?: string;
 }
 
+/** Speed figures of one assistant iteration inside a bubble. */
+export interface IterationSpeed {
+  /** Item id; stable across re-renders. */
+  id: string
+  /** Final figures from the backend (absent while the iteration streams). */
+  ttftMs?: number
+  genMs?: number
+  completionTokens?: number
+  /** Live estimate inputs, used until the final figures arrive. */
+  startedAt?: string
+  estimatedTokens?: number
+}
+
 export interface ChatMessage {
   queued?: boolean;
   queueError?: boolean;
@@ -201,6 +214,8 @@ export interface ChatMessage {
   running?: boolean;
   /** The request resumed after other items; this bubble continues its reply. */
   continuation?: boolean;
+  /** One entry per assistant iteration that produced output. */
+  speeds?: IterationSpeed[];
 }
 
 /**

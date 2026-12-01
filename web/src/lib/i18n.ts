@@ -40,6 +40,8 @@ export const translations = {
       "loadMoreEvents": "Load earlier delegation events",
       "calls": "LLM calls",
       "attempts": "Request attempts",
+      "ttft": "Time to first token",
+      "speed": "Generation speed",
       "attemptsUnknown": "Some providers did not report request attempts.",
       "duration": "Total time",
       "loading": "Loading execution details…",
@@ -1044,6 +1046,10 @@ export const translations = {
     chat: {
       returnToLatest: "Return to latest",
       continuedReply: "Continued reply",
+      speed: {
+        ttft: "TTFT",
+        perIteration: "Speed of each model round (tok/s)",
+      },
       title: 'Chat',
       newChat: 'New Chat',
       thinking: 'Thinking...',
@@ -1321,6 +1327,8 @@ export const translations = {
       "loadMoreEvents": "加载更早的委派事件",
       "calls": "LLM 调用",
       "attempts": "请求尝试",
+      "ttft": "首 token 延迟",
+      "speed": "生成速度",
       "attemptsUnknown": "部分 provider 未报告请求尝试次数。",
       "duration": "总耗时",
       "loading": "正在加载执行详情…",
@@ -2301,6 +2309,10 @@ export const translations = {
     chat: {
       returnToLatest: "返回最新",
       continuedReply: "继续回复",
+      speed: {
+        ttft: "首 token",
+        perIteration: "每轮模型调用的速度 (tok/s)",
+      },
       title: '聊天',
       newChat: '新建会话',
       thinking: '思考中...',

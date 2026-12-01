@@ -6,7 +6,7 @@
 // forms a new bubble marked as a continuation, so nothing is ever rendered
 // above content that was produced earlier.
 
-import type { ChatMessage, ChatSegment } from '@/types'
+import type { ChatMessage, ChatSegment, IterationSpeed } from '@/types'
 import type { TranscriptItem, TranscriptSegment } from '@/types/transcript'
 import type { TranscriptState } from './reducer'
 
@@ -83,6 +83,24 @@ function userMessage(item: TranscriptItem): ChatMessage {
   }
 }
 
+/** Rough token count for streamed text: CJK ~1.5 chars/token, other ~4. */
+export function estimateTokens(text: string): number {
+  let cjk = 0
+  for (const ch of text) if (ch.charCodeAt(0) > 0x2e80) cjk++
+  return Math.round(cjk / 1.5 + (text.length - cjk) / 4)
+}
+
+function iterationSpeed(item: TranscriptItem): IterationSpeed | undefined {
+  const m = item.metrics
+  if (m && m.completion_tokens) {
+    return { id: item.id, ttftMs: m.ttft_ms, genMs: m.gen_ms, completionTokens: m.completion_tokens }
+  }
+  if (item.done) return undefined
+  const text = item.segments.reduce((n, seg) => n + (seg.text ?? ''), '')
+  if (!text) return undefined
+  return { id: item.id, startedAt: item.ts, estimatedTokens: estimateTokens(text) }
+}
+
 function assistantMessage(items: TranscriptItem[], running: boolean, continuation: boolean): ChatMessage {
   return {
     id: items[0].id,
@@ -96,6 +114,7 @@ function assistantMessage(items: TranscriptItem[], running: boolean, continuatio
     timestamp: items[0].ts,
     running,
     continuation: continuation || undefined,
+    speeds: items.map(iterationSpeed).filter((v): v is IterationSpeed => !!v),
   }
 }
 

@@ -77,6 +77,18 @@ export function CallInspector({ call, sessionId, requestId }: CallProps) {
             {call.completion_tokens}
           </dd>
         </div>
+        {!!call.ttft_ms && (
+          <div>
+            <dt className="text-muted-foreground">{t('observability.ttft')}</dt>
+            <dd>{formatExecutionTime(call.ttft_ms)}</dd>
+          </div>
+        )}
+        {!!call.gen_ms && call.completion_tokens > 0 && (
+          <div>
+            <dt className="text-muted-foreground">{t('observability.speed')}</dt>
+            <dd>{((call.completion_tokens * 1000) / call.gen_ms).toFixed(1)} tok/s</dd>
+          </div>
+        )}
         <div>
           <dt className="text-muted-foreground">{t('observability.attempts')}</dt>
           <dd>

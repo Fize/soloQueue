@@ -276,7 +276,16 @@ func (t *transcriptSink) PublishAgentEvent(owner string, ev iface.AgentEvent) {
 	case agent.IterationDoneEvent:
 		itemID := transcript.OutputItemID(requestID, e.Iter)
 		if _, _, open := j.ItemOpened(itemID); open {
-			j.Publish(transcript.Frame{Kind: transcript.KindItemDone, RequestID: requestID, ItemID: itemID})
+			var metrics *transcript.Metrics
+			if e.GenMs > 0 || e.TTFTMs > 0 || e.Usage.CompletionTokens > 0 {
+				metrics = &transcript.Metrics{
+					TTFTMS:           e.TTFTMs,
+					GenMS:            e.GenMs,
+					CompletionTokens: e.Usage.CompletionTokens,
+					ReasoningTokens:  e.Usage.ReasoningTokens,
+				}
+			}
+			j.Publish(transcript.Frame{Kind: transcript.KindItemDone, RequestID: requestID, ItemID: itemID, Metrics: metrics})
 		}
 	case agent.DelegationStartedEvent:
 		j.Publish(transcript.Frame{Kind: transcript.KindDelegationStarted, RequestID: requestID,
