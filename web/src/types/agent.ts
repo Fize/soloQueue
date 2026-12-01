@@ -38,6 +38,7 @@ export interface AgentListResponse {
 
 export interface AgentProfile {
   soul: string;
+  style: string;
   rules: string;
   channels?: Record<string, string>;
   notify_channel?: string;
@@ -56,9 +57,59 @@ export interface AgentConfig {
 
 export interface UpdateAgentProfileRequest {
   soul?: string;
+  style?: string;
   rules?: string;
   channels?: Record<string, string> | null;
   notify_channel?: string | null;
+}
+
+export interface UserProfile {
+  content: string;
+  hash: string;
+  /** Recommended size in bytes: a reminder, never a limit. */
+  budget_bytes: number;
+  fields: string[];
+  can_undo: boolean;
+  ai_available: boolean;
+}
+
+export type UserProfilePatchOp = "replace" | "append" | "remove";
+
+export interface UserProfilePatch {
+  field: string;
+  op: UserProfilePatchOp;
+  old?: string;
+  new?: string;
+  /** Verbatim long-term memory quote that supports a memory-derived change. */
+  source?: string;
+}
+
+export interface UserProfilePatchProposal {
+  patches: UserProfilePatch[];
+  base_hash: string;
+  /** Profile size with every proposed change applied; compare with budget_bytes. */
+  projected_bytes?: number;
+  budget_bytes: number;
+  /** "text" when the user described the change, "memory" when derived from long-term memory. */
+  mode: "text" | "memory";
+  /** "no_evidence": memory had nothing usable; "nothing_new": nothing recorded since the profile was last saved. */
+  reason?: "no_evidence" | "nothing_new";
+}
+
+export interface UserProfileDraft {
+  content: string;
+  source: "llm" | "template";
+}
+
+export interface UserProfileDraftRequest {
+  answers?: Record<string, string>;
+  text?: string;
+}
+
+export interface SaveUserProfileRequest {
+  content?: string;
+  patches?: UserProfilePatch[];
+  expected_hash?: string;
 }
 
 export interface GlobalRuleFile {

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { getAgentProfile, updateAgentProfile, getQQBotsConfig, getWeChatBotsConfig, getTelegramBotsConfig, getWecomBotsConfig, listGlobalRules, getGlobalRule, saveGlobalRule, deleteGlobalRule } from '@/lib/api'
+import { getAgentProfile, updateAgentProfile, resetSoul, resetStyle, getQQBotsConfig, getWeChatBotsConfig, getTelegramBotsConfig, getWecomBotsConfig, listGlobalRules, getGlobalRule, saveGlobalRule, deleteGlobalRule } from '@/lib/api'
 import type { AgentProfile, GlobalRuleFile } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -7,7 +7,9 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Textarea } from '@/components/ui/textarea'
 import { MarkdownPreview } from '@/components/ui/markdown-preview'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { Save, Heart, Scale, Eye, Pencil, Loader2, FileText } from 'lucide-react'
+import { Save, Heart, Scale, Eye, Pencil, Loader2, FileText, MessageSquare, ShieldAlert } from 'lucide-react'
+import { describeProfileError } from '@/lib/profile-errors'
+import { UserProfileSection } from './UserProfileSection'
 import { useTranslation } from '@/lib/i18n'
 
 function formatFileSize(bytes: number): string {
@@ -23,9 +25,18 @@ interface EditorSectionProps {
   content: string
   onSave: (content: string) => Promise<void>
   saving: boolean
+  description?: string
+  /** Recommended size in bytes. Going over it only shows a reminder. */
+  budgetBytes?: number
+  headerExtra?: React.ReactNode
 }
 
-function EditorSection({ title, icon: Icon, content, onSave, saving }: EditorSectionProps) {
+/** Mirrors prompt.StyleBudgetBytes on the backend. */
+const STYLE_BUDGET_BYTES = 2048
+
+const byteLength = (s: string) => new TextEncoder().encode(s).length
+
+function EditorSection({ title, icon: Icon, content, onSave, saving, description, budgetBytes, headerExtra }: EditorSectionProps) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(content)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -33,6 +44,7 @@ function EditorSection({ title, icon: Icon, content, onSave, saving }: EditorSec
 
   const lineCount = draft.split('\n').length
   const charCount = draft.length
+  const overBudget = budgetBytes !== undefined && byteLength(draft) > budgetBytes
 
   const handleSave = async () => {
     setSaveError(null)
@@ -40,7 +52,7 @@ function EditorSection({ title, icon: Icon, content, onSave, saving }: EditorSec
       await onSave(draft)
       setEditing(false)
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Save failed')
+      setSaveError(describeProfileError(err, t))
     }
   }
 
@@ -64,6 +76,7 @@ function EditorSection({ title, icon: Icon, content, onSave, saving }: EditorSec
 
         {/* Edit / Preview toggle */}
         <div className="flex items-center gap-1 shrink-0">
+          {headerExtra}
           <Button
             size="sm"
             variant={editing ? 'outline' : 'default'}
@@ -87,6 +100,8 @@ function EditorSection({ title, icon: Icon, content, onSave, saving }: EditorSec
         </div>
       </div>
 
+      {description && <p className="mb-3 text-xs text-muted-foreground">{description}</p>}
+
       {/* Content area */}
       {editing ? (
         <Textarea
@@ -106,6 +121,12 @@ function EditorSection({ title, icon: Icon, content, onSave, saving }: EditorSec
         </ScrollArea>
       )}
 
+      {editing && overBudget && budgetBytes !== undefined && (
+        <p role="status" className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+          {t('profile.overBudget', { size: byteLength(draft), budget: budgetBytes })}
+        </p>
+      )}
+
       {/* Footer */}
       {editing && (
         <div className="mt-4 flex items-center gap-3 border-t border-border pt-3">
@@ -123,6 +144,11 @@ function EditorSection({ title, icon: Icon, content, onSave, saving }: EditorSec
           <Button size="sm" variant="outline" onClick={handleCancel} disabled={saving}>
             {t('common.cancel')}
           </Button>
+          {budgetBytes !== undefined && (
+            <span className={`text-[10px] ${overBudget ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>
+              {byteLength(draft)} / {budgetBytes} B
+            </span>
+          )}
           {saveError && <span className="text-[10px] text-destructive">{saveError}</span>}
         </div>
       )}
@@ -306,6 +332,78 @@ function CustomRulesSection() {
   )
 }
 
+// ─── Soul (advanced) ────────────────────────────────────────────────────────
+
+interface SoulAdvancedSectionProps {
+  soul: string
+  saving: boolean
+  onSave: (soul: string) => Promise<void>
+  onReset: () => Promise<void>
+}
+
+function SoulAdvancedSection({ soul, saving, onSave, onReset }: SoulAdvancedSectionProps) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [resetting, setResetting] = useState(false)
+
+  const handleReset = async () => {
+    setResetting(true)
+    try {
+      await onReset()
+      setConfirmReset(false)
+    } finally {
+      setResetting(false)
+    }
+  }
+
+  return (
+    <div className="border rounded-lg bg-card p-5 shadow-sm" data-testid="soul-advanced">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-foreground" />
+          <h3 className="text-sm font-bold text-foreground">{t('profile.soulAdvanced')}</h3>
+        </div>
+        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen(!open)} aria-expanded={open}>
+          {open ? t('profile.soulHide') : t('profile.soulShow')}
+        </Button>
+      </div>
+      {open && (
+        <div className="mt-4 space-y-3">
+          <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+            {t('profile.soulWarning')}
+          </p>
+          <EditorSection
+            key={`soul:${soul}`}
+            title={t('profile.soul')}
+            icon={Heart}
+            content={soul}
+            onSave={onSave}
+            saving={saving}
+            description={t('profile.soulDesc')}
+            headerExtra={
+              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setConfirmReset(true)} disabled={resetting}>
+                {t('profile.soulReset')}
+              </Button>
+            }
+          />
+        </div>
+      )}
+      <ConfirmDialog
+        open={confirmReset}
+        onOpenChange={(next) => {
+          if (!next && !resetting) setConfirmReset(false)
+        }}
+        title={t('profile.soulReset')}
+        message={t('profile.soulResetConfirm')}
+        confirmLabel={t('profile.soulReset')}
+        loading={resetting}
+        onConfirm={handleReset}
+      />
+    </div>
+  )
+}
+
 // ─── Main Component ─────────────────────────────────────────────────────────
 
 export function ProfileTab() {
@@ -313,6 +411,10 @@ export function ProfileTab() {
   const [loading, setLoading] = useState(true)
   const [savingSoul, setSavingSoul] = useState(false)
   const [savingRules, setSavingRules] = useState(false)
+  const [savingStyle, setSavingStyle] = useState(false)
+  const [confirmResetStyle, setConfirmResetStyle] = useState(false)
+  const [resettingStyle, setResettingStyle] = useState(false)
+  const [styleResetError, setStyleResetError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [qqChannel, setQqChannel] = useState('')
   const [wechatChannel, setWechatChannel] = useState('')
@@ -371,6 +473,34 @@ export function ProfileTab() {
     } finally {
       setSavingSoul(false)
     }
+  }
+
+  const handleSaveStyle = async (style: string) => {
+    setSavingStyle(true)
+    try {
+      const updated = await updateAgentProfile('main', { style })
+      setProfile(updated)
+    } finally {
+      setSavingStyle(false)
+    }
+  }
+
+  const handleResetStyle = async () => {
+    setResettingStyle(true)
+    setStyleResetError(null)
+    try {
+      setProfile(await resetStyle())
+      setConfirmResetStyle(false)
+    } catch (err) {
+      setConfirmResetStyle(false)
+      setStyleResetError(describeProfileError(err, t))
+    } finally {
+      setResettingStyle(false)
+    }
+  }
+
+  const handleResetSoul = async () => {
+    setProfile(await resetSoul())
   }
 
   const handleSaveRules = async (rules: string) => {
@@ -520,13 +650,37 @@ export function ProfileTab() {
       )}
 
       <EditorSection
-        key={`soul:${profile.soul}`}
-        title={t('profile.soul')}
-        icon={Heart}
-        content={profile.soul}
-        onSave={handleSaveSoul}
-        saving={savingSoul}
+        key={`style:${profile.style ?? ''}`}
+        title={t('profile.style')}
+        icon={MessageSquare}
+        content={profile.style ?? ''}
+        onSave={handleSaveStyle}
+        saving={savingStyle}
+        description={t('profile.styleDesc')}
+        budgetBytes={STYLE_BUDGET_BYTES}
+        headerExtra={
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setConfirmResetStyle(true)} disabled={resettingStyle}>
+            {t('profile.styleReset')}
+          </Button>
+        }
       />
+      {styleResetError && (
+        <p role="alert" className="-mt-4 text-xs text-destructive">
+          {styleResetError}
+        </p>
+      )}
+      <ConfirmDialog
+        open={confirmResetStyle}
+        onOpenChange={(open) => {
+          if (!open && !resettingStyle) setConfirmResetStyle(false)
+        }}
+        title={t('profile.styleReset')}
+        message={t('profile.styleResetConfirm')}
+        confirmLabel={t('profile.styleReset')}
+        loading={resettingStyle}
+        onConfirm={handleResetStyle}
+      />
+      <UserProfileSection />
       <EditorSection
         key={`rules:${profile.rules}`}
         title={t('profile.rules')}
@@ -534,8 +688,10 @@ export function ProfileTab() {
         content={profile.rules}
         onSave={handleSaveRules}
         saving={savingRules}
+        description={t('profile.rulesDesc')}
       />
       <CustomRulesSection />
+      <SoulAdvancedSection soul={profile.soul} saving={savingSoul} onSave={handleSaveSoul} onReset={handleResetSoul} />
     </div>
   )
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/cron"
 	"github.com/xiaobaitu/soloqueue/internal/iface"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
+	"github.com/xiaobaitu/soloqueue/internal/memory/engine"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
 	"github.com/xiaobaitu/soloqueue/internal/runtime"
 	"github.com/xiaobaitu/soloqueue/internal/server"
@@ -283,6 +284,26 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				server.WithSharedDB(rt.SharedDB),
 				server.WithEmbeddingManager(rt.Embedding),
 				server.WithClassifierManager(rt.Classifier),
+				server.WithProfileEvidence(server.ProfileEvidenceFromEngine(func() *engine.Engine { return rt.MemoryEngine })),
+				server.WithProfileLLM(func(ctx context.Context, system, user string) (string, error) {
+					if rt.FastModelProviderID == "" || rt.FastModelID == "" {
+						return "", server.ErrProfileLLMUnavailable
+					}
+					resp, err := rt.ReadLLMClient().Chat(ctx, agent.LLMRequest{
+						Messages: []agent.LLMMessage{
+							{Role: "system", Content: system},
+							{Role: "user", Content: user},
+						},
+						ProviderID:  rt.FastModelProviderID,
+						Model:       rt.FastModelID,
+						MaxTokens:   1024,
+						Temperature: 0.0,
+					})
+					if err != nil {
+						return "", err
+					}
+					return resp.Content, nil
+				}),
 			)
 
 			// Create and start WebSocket Hub for real-time state updates.

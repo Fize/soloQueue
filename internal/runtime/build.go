@@ -378,7 +378,7 @@ func (bc *buildContext) registerHotReload(rt *Stack) {
 	registerPromptHotReload(rt, bc.log, groupsDir, agentsDir)
 }
 
-// registerPromptHotReload watches the roles, groups, and agents directories and rebuilds the system prompt when soul.md, rules.md or team/agent markdown files change.
+// registerPromptHotReload watches the roles, groups, and agents directories and rebuilds the system prompt when soul.md, style.md, rules.md or team/agent markdown files change.
 func registerPromptHotReload(rt *Stack, log *logger.Logger, groupsDir, agentsDir string) {
 	if rt.PromptCfg == nil {
 		return
@@ -466,7 +466,7 @@ func registerPromptHotReload(rt *Stack, log *logger.Logger, groupsDir, agentsDir
 				absGroups, _ := filepath.Abs(groupsDir)
 				absAgents, _ := filepath.Abs(agentsDir)
 
-				isRolesFile := (absDir == absRoles) && (filename == "soul.md" || filename == "rules.md")
+				isRolesFile := (absDir == absRoles) && (filename == "soul.md" || filename == "rules.md" || filename == "style.md")
 				isGlobalFile := (absDir == absGlobal) && strings.HasSuffix(filename, ".md")
 				isGroupsFile := (absDir == absGroups) && strings.HasSuffix(filename, ".md")
 				isAgentsFile := (absDir == absAgents) && strings.HasSuffix(filename, ".md")

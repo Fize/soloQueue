@@ -468,6 +468,7 @@ type AgentListResponse struct {
 // AgentProfileResponse is the JSON response for GET /api/agents/{id}/profile.
 type AgentProfileResponse struct {
 	Soul          string            `json:"soul"`
+	Style         string            `json:"style"`
 	Rules         string            `json:"rules"`
 	Channels      map[string]string `json:"channels,omitempty"`
 	NotifyChannel string            `json:"notify_channel,omitempty"`
@@ -524,6 +525,7 @@ func (m *Mux) handleGetAgentProfile(w http.ResponseWriter, r *http.Request) {
 
 	soul, _ := os.ReadFile(soulPath)
 	rules, _ := os.ReadFile(rulesPath)
+	style, _ := os.ReadFile(filepath.Join(rolesDir, "style.md"))
 
 	// Read L1 channel config from channels.yaml
 	var channels map[string]string
@@ -541,6 +543,7 @@ func (m *Mux) handleGetAgentProfile(w http.ResponseWriter, r *http.Request) {
 
 	m.writeJSON(w, http.StatusOK, AgentProfileResponse{
 		Soul:          string(soul),
+		Style:         string(style),
 		Rules:         string(rules),
 		Channels:      channels,
 		NotifyChannel: notifyChannel,
@@ -550,6 +553,7 @@ func (m *Mux) handleGetAgentProfile(w http.ResponseWriter, r *http.Request) {
 // UpdateAgentProfileRequest is the request body for PUT /api/agents/{id}/profile.
 type UpdateAgentProfileRequest struct {
 	Soul          *string            `json:"soul,omitempty"`
+	Style         *string            `json:"style,omitempty"`
 	Rules         *string            `json:"rules,omitempty"`
 	Channels      *map[string]string `json:"channels,omitempty"`
 	NotifyChannel *string            `json:"notify_channel,omitempty"`
@@ -564,13 +568,25 @@ func (m *Mux) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Soul == nil && req.Rules == nil && req.Channels == nil && req.NotifyChannel == nil {
-		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "at least one of soul, rules, channels, or notify_channel must be provided"})
+	if req.Soul == nil && req.Style == nil && req.Rules == nil && req.Channels == nil && req.NotifyChannel == nil {
+		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "at least one of soul, style, rules, channels, or notify_channel must be provided"})
 		return
 	}
 
 	cfg := &prompt.PromptConfig{
 		RolesDir: filepath.Join(m.workDir, "persona", "roles"),
+	}
+
+	if req.Soul != nil && strings.TrimSpace(*req.Soul) == "" {
+		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "soul must not be empty; use the reset endpoint to restore the default"})
+		return
+	}
+
+	if req.Style != nil {
+		if err := cfg.WriteStyleContent(*req.Style); err != nil {
+			m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
 	}
 
 	if req.Soul != nil {
@@ -669,6 +685,7 @@ func (m *Mux) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request) {
 	rolesDir := filepath.Join(m.workDir, "persona", "roles")
 	soul, _ := os.ReadFile(filepath.Join(rolesDir, "soul.md"))
 	rules, _ := os.ReadFile(filepath.Join(rolesDir, "rules.md"))
+	style, _ := os.ReadFile(filepath.Join(rolesDir, "style.md"))
 
 	var channels map[string]string
 	var notifyChannel string
@@ -685,6 +702,7 @@ func (m *Mux) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request) {
 
 	m.writeJSON(w, http.StatusOK, AgentProfileResponse{
 		Soul:          string(soul),
+		Style:         string(style),
 		Rules:         string(rules),
 		Channels:      channels,
 		NotifyChannel: notifyChannel,

@@ -4,6 +4,13 @@ import { useConnectionStore } from '@/stores/connectionStore'
 import {
   getAgentProfile,
   updateAgentProfile,
+  getUserProfile,
+  saveUserProfile,
+  draftUserProfile,
+  proposeUserProfilePatch,
+  undoUserProfile,
+  resetSoul,
+  resetStyle,
   getAgentConfig,
   getTeams,
   getConfig,
@@ -45,10 +52,57 @@ function mockTextResponse(text: string, status = 200) {
 describe('api', () => {
   describe('agents', () => {
     it('getAgentProfile', async () => {
-      mockResponse({ soul: 'soul', rules: 'rules' })
+      mockResponse({ soul: 'soul', style: 'style', rules: 'rules' })
       const profile = await getAgentProfile('main')
       expect(fetch).toHaveBeenCalledWith('/api/agents/main/profile', expect.any(Object))
       expect(profile.soul).toBe('soul')
+    })
+
+    it('user profile endpoints use the documented routes and verbs', async () => {
+      const profile = { content: '', hash: 'h', budget_bytes: 1536, fields: [], can_undo: false, ai_available: true }
+      mockResponse(profile)
+      await getUserProfile()
+      expect(fetch).toHaveBeenLastCalledWith('/api/agents/l1/user-profile', expect.any(Object))
+
+      mockResponse(profile)
+      await saveUserProfile({ content: 'x', expected_hash: 'h' })
+      expect(fetch).toHaveBeenLastCalledWith(
+        '/api/agents/l1/user-profile',
+        expect.objectContaining({ method: 'PUT', body: JSON.stringify({ content: 'x', expected_hash: 'h' }) }),
+      )
+
+      mockResponse({ content: 'd', source: 'template' })
+      await draftUserProfile({ text: 'hi' })
+      expect(fetch).toHaveBeenLastCalledWith(
+        '/api/agents/l1/user-profile/draft',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ text: 'hi' }) }),
+      )
+
+      mockResponse({ patches: [], base_hash: 'h', mode: 'memory' })
+      await proposeUserProfilePatch()
+      expect(fetch).toHaveBeenLastCalledWith(
+        '/api/agents/l1/user-profile/patch',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ text: '' }) }),
+      )
+
+      mockResponse({ patches: [], base_hash: 'h', mode: 'text' })
+      await proposeUserProfilePatch('changed')
+      expect(fetch).toHaveBeenLastCalledWith(
+        '/api/agents/l1/user-profile/patch',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ text: 'changed' }) }),
+      )
+
+      mockResponse(profile)
+      await undoUserProfile()
+      expect(fetch).toHaveBeenLastCalledWith('/api/agents/l1/user-profile/undo', expect.objectContaining({ method: 'POST' }))
+
+      mockResponse({ soul: 'x', style: '- Name: A', rules: '' })
+      await resetStyle()
+      expect(fetch).toHaveBeenLastCalledWith('/api/agents/l1/style/reset', expect.objectContaining({ method: 'POST' }))
+
+      mockResponse({ soul: 'default', style: '', rules: '' })
+      await resetSoul()
+      expect(fetch).toHaveBeenLastCalledWith('/api/agents/l1/soul/reset', expect.objectContaining({ method: 'POST' }))
     })
 
     it('updateAgentProfile', async () => {

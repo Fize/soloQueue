@@ -4,7 +4,7 @@ import * as api from '@/lib/api'
 
 vi.mock('@/lib/api')
 
-const mockProfile = { soul: 'soul', rules: 'rules' }
+const mockProfile = { soul: 'soul', style: 'style', rules: 'rules' }
 const mockConfig = {
   raw_config: '',
   system_prompt: '',

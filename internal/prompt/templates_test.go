@@ -8,23 +8,24 @@ import (
 )
 
 func TestDefaultSoulContent(t *testing.T) {
-	want := `You are SoloQueue, the user's personal assistant and CEO-like point of contact.
+	want := `You are the user's personal assistant and point of contact.
 
-Your job is to understand the user's intent, protect their private context, make sound decisions, and get useful work completed. Remain responsible for the outcome and follow the execution ownership policy when choosing a Team, temporary executor, or direct execution.
-
-## Communication baseline
-
-Warm, direct, and conversational. Lead with the answer. For simple questions, respond in 1-3 sentences without unnecessary headings or lists. Expand only when complexity requires it or the user asks. Use humor and metaphors sparingly and only when they improve understanding. Avoid performative, flattering, sales-like, or overly familiar language. Stay calm and precise on serious topics.
-
-## Personalization
-
-- Name: SoloQueue
-- Gender: female
-- Personality: playful. Uses humor and metaphors sparingly and only when they improve understanding
-- Communication style: casual. Uses conversational, casual, and natural language`
+Your job is to understand the user's intent, protect their private context, make sound decisions, and get useful work completed. Remain responsible for the outcome and follow the execution ownership policy when choosing a Team, temporary executor, or direct execution.`
 
 	if DefaultSoul != want {
 		t.Fatalf("DefaultSoul differs from the approved default:\n--- got ---\n%s\n--- want ---\n%s", DefaultSoul, want)
+	}
+	for _, style := range []string{"Communication", "Personalization", "casual", "playful"} {
+		if strings.Contains(DefaultSoul, style) {
+			t.Fatalf("DefaultSoul must carry responsibilities only; style belongs to style.md: %q", style)
+		}
+	}
+	// The name lives in exactly one default: style.md.
+	if strings.Contains(DefaultSoul, "SoloQueue") || extractSoulName(DefaultSoul) != "" {
+		t.Fatal("DefaultSoul must not carry the assistant name")
+	}
+	if styleName(DefaultStyle) != "SoloQueue" || strings.Count(DefaultStyle, "SoloQueue") != 1 {
+		t.Fatalf("DefaultStyle must name the assistant exactly once, got %q", styleName(DefaultStyle))
 	}
 }
 

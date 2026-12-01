@@ -24,11 +24,6 @@ func (p *PromptConfig) RulesPath() string {
 	return filepath.Join(p.RolesDir, "rules.md")
 }
 
-// userCtxPath returns the global/user.md path.
-func (p *PromptConfig) userCtxPath() string {
-	return filepath.Join(p.GlobalDir, "user.md")
-}
-
 // BuildPrompt assembles the complete system prompt.
 // leaders come from the runtime agent registry and are used to build the routing table.
 // groups provide team workspace directory info displayed in the routing table.
@@ -41,8 +36,9 @@ func (p *PromptConfig) BuildPrompt(leaders []LeaderInfo, groups map[string]Group
 		return "", fmt.Errorf("load soul: %w", err)
 	}
 
-	// 2. Load user context (optional, skip if missing)
-	userCtx, _ := readMD(p.userCtxPath())
+	// 2. Load user profile (optional, skip if missing) and communication style (optional)
+	userProfile, _ := readMD(p.UserProfilePath())
+	style, _ := readMD(p.StylePath())
 
 	// 3. Load rules (required)
 	rules, err := readMD(p.RulesPath())
@@ -63,7 +59,12 @@ func (p *PromptConfig) BuildPrompt(leaders []LeaderInfo, groups map[string]Group
 	userRules, _ := LoadGlobalRules(p.GlobalDir)
 
 	// 7. Assemble XML
-	return assembleWithXML(soul, userCtx, recentMemory, permanentMemory, routingTable, rules, planDir, workDir, exploreDir, mcpServers, userRules), nil
+	return assemble(promptInput{
+		profile: soul, style: style, userProfile: userProfile,
+		recentMemory: recentMemory, permanentMemory: permanentMemory,
+		routingTable: routingTable, rules: rules, planDir: planDir, workDir: workDir, exploreDir: exploreDir,
+		mcpServers: mcpServers, userRules: userRules,
+	}), nil
 }
 
 // EnsureFiles checks and fills in any missing prompt files.
@@ -153,7 +154,9 @@ func (p *PromptConfig) WriteDefaultSoul() error {
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("close soul: %w", err)
 	}
-	return nil
+	// A new Soul carries responsibilities only; the style lives in its own file.
+	// Existing installs keep their Soul untouched and get no style file.
+	return p.writeDefaultStyle()
 }
 
 // WriteSoulContent writes raw content to the soul.md file.
@@ -215,11 +218,14 @@ func LoadGlobalRules(globalDir string) (map[string]string, error) {
 	return rules, nil
 }
 
-// ReadSoulName reads soul.md and extracts the assistant name.
+// ReadSoulName extracts the assistant name from style.md, falling back to soul.md.
 // It first checks the "- Name:" field in the Personalization section;
 // if not found, falls back to "You are <name>," from the first line.
 // Returns an empty string if the file doesn't exist or no name is found.
 func ReadSoulName(promptCfg *PromptConfig) string {
+	if name := styleName(promptCfg.ReadStyle()); name != "" {
+		return name
+	}
 	data, err := os.ReadFile(promptCfg.soulPath())
 	if err != nil {
 		return ""
@@ -242,28 +248,36 @@ func extractSoulName(content string) string {
 		}
 	}
 
-	// 2. Fallback: "You are <name>, ..."
+	// 2. Fallback: "You are <name>, ..." on the first line. The default Soul
+	// ("You are the user's personal assistant ...") has no name, and its first
+	// comma sits on a later line, so only the first line is considered.
 	const youPrefix = "You are "
 	idx := strings.Index(content, youPrefix)
 	if idx == -1 {
 		return ""
 	}
 	after := content[idx+len(youPrefix):]
+	if nl := strings.IndexByte(after, '\n'); nl >= 0 {
+		after = after[:nl]
+	}
 	// e.g. "You are AgentX, a personal assistant" or "You are one of AgentX,AgentY, an assistant"
 	for _, sep := range []string{", a ", ", an "} {
 		if commaIdx := strings.Index(after, sep); commaIdx != -1 {
-			name := strings.TrimSpace(after[:commaIdx])
-			if name != "" {
-				return name
-			}
+			return plausibleName(after[:commaIdx])
 		}
 	}
-	commaIdx := strings.Index(after, ",")
-	if commaIdx == -1 {
-		return ""
+	if commaIdx := strings.Index(after, ","); commaIdx != -1 {
+		return plausibleName(after[:commaIdx])
 	}
-	name := strings.TrimSpace(after[:commaIdx])
-	if name == "" {
+	return ""
+}
+
+// plausibleName rejects a candidate that starts with an article: "the user's
+// personal assistant" is a description, not a name.
+func plausibleName(candidate string) string {
+	name := strings.TrimSpace(candidate)
+	lower := strings.ToLower(name)
+	if name == "" || strings.HasPrefix(lower, "the ") || strings.HasPrefix(lower, "a ") || strings.HasPrefix(lower, "an ") {
 		return ""
 	}
 	return name

@@ -99,8 +99,8 @@ func TestBuildPrompt_Integration(t *testing.T) {
 	if !contains(result, "<identity>") {
 		t.Error("missing <identity> tag")
 	}
-	if !contains(result, "<user_context>") {
-		t.Error("missing <user_context> tag")
+	if !contains(result, "<user_profile>") {
+		t.Error("missing <user_profile> tag")
 	}
 	if !contains(result, "<available_teams>") {
 		t.Error("missing <available_teams> tag")
@@ -135,8 +135,8 @@ func TestBuildPrompt_NoUserCtx(t *testing.T) {
 		t.Fatalf("BuildPrompt: %v", err)
 	}
 
-	if contains(result, "<user_context>") {
-		t.Error("should not contain <user_context> when user.md is missing")
+	if contains(result, "<user_profile>") {
+		t.Error("should not contain <user_profile> when user.md is missing")
 	}
 	if !contains(result, "No Teams are currently available") {
 		t.Error("should contain fallback routing message for empty leaders")

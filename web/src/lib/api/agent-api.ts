@@ -21,6 +21,11 @@ import type {
   CronHistoryDetail,
   GlobalRuleFile,
   GlobalRuleContent,
+  UserProfile,
+  UserProfileDraft,
+  UserProfileDraftRequest,
+  UserProfilePatchProposal,
+  SaveUserProfileRequest,
 } from "@/types";
 import { request } from "./core";
 
@@ -81,6 +86,51 @@ export async function deleteGlobalRule(filename: string): Promise<void> {
   await request<void>(`/agents/l1/global-rules/${encodeURIComponent(filename)}`, {
     method: 'DELETE',
   });
+}
+
+// ─── L1 user profile (user.md) & Soul ──────────────────────────────────────
+
+export async function getUserProfile(): Promise<UserProfile> {
+  return request<UserProfile>('/agents/l1/user-profile');
+}
+
+export async function saveUserProfile(data: SaveUserProfileRequest): Promise<UserProfile> {
+  return request<UserProfile>('/agents/l1/user-profile', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+/** Drafts a profile without saving it. */
+export async function draftUserProfile(data: UserProfileDraftRequest): Promise<UserProfileDraft> {
+  return request<UserProfileDraft>('/agents/l1/user-profile/draft', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+/**
+ * Proposes field-level changes without saving them. With empty text the
+ * proposal is derived from long-term memory.
+ */
+export async function proposeUserProfilePatch(text = ''): Promise<UserProfilePatchProposal> {
+  return request<UserProfilePatchProposal>('/agents/l1/user-profile/patch', {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  });
+}
+
+export async function undoUserProfile(): Promise<UserProfile> {
+  return request<UserProfile>('/agents/l1/user-profile/undo', { method: 'POST' });
+}
+
+/** Restores the default style guidance; the assistant's current name is kept. */
+export async function resetStyle(): Promise<AgentProfile> {
+  return request<AgentProfile>('/agents/l1/style/reset', { method: 'POST' });
+}
+
+export async function resetSoul(): Promise<AgentProfile> {
+  return request<AgentProfile>('/agents/l1/soul/reset', { method: 'POST' });
 }
 
 // ─── Team CRUD APIs ─────────────────────────────────────────────────────────

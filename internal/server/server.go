@@ -99,6 +99,8 @@ type Mux struct {
 	statusFS          fs.FS
 	frontendMode      FrontendMode
 	chatGPTAccount    *chatgpt.Manager
+	profileLLM        ProfileLLM      // fast model for user-profile drafting; nil when unavailable
+	profileEvidence   ProfileEvidence // long-term memory source for profile updates; may be nil
 }
 
 // FrontendMode controls which browser bundle is exposed by the API mux.
@@ -397,6 +399,15 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 	r.Get("/api/agents/l1/global-rules/{filename}", m.handleGetGlobalRule)
 	r.Put("/api/agents/l1/global-rules/{filename}", m.handleSaveGlobalRule)
 	r.Delete("/api/agents/l1/global-rules/{filename}", m.handleDeleteGlobalRule)
+
+	// User profile (user.md), AI-assisted drafting, and Soul reset for the L1 agent
+	r.Get("/api/agents/l1/user-profile", m.handleGetUserProfile)
+	r.Put("/api/agents/l1/user-profile", m.handleUpdateUserProfile)
+	r.Post("/api/agents/l1/user-profile/draft", m.handleDraftUserProfile)
+	r.Post("/api/agents/l1/user-profile/patch", m.handlePatchUserProfile)
+	r.Post("/api/agents/l1/user-profile/undo", m.handleUndoUserProfile)
+	r.Post("/api/agents/l1/soul/reset", m.handleResetSoul)
+	r.Post("/api/agents/l1/style/reset", m.handleResetStyle)
 
 	// Agent config/profile routes (specific sub-paths registered before {name} catch-all)
 	r.Get("/api/agents/{id}/profile", m.handleGetAgentProfile)
