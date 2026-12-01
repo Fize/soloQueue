@@ -63,6 +63,22 @@ export interface UpdateAgentProfileRequest {
   notify_channel?: string | null;
 }
 
+export interface PersonaState {
+  exists: boolean;
+  familiarity?: string;
+  humor?: string;
+  patience?: string;
+  tone?: string;
+  because?: string;
+  mood?: string;
+  set_at?: string;
+}
+
+export interface PersonaRefreshResult extends PersonaState {
+  /** What moved, e.g. "familiarity: 0.5 -> 0.6"; "no field changes" or "initialized" otherwise. */
+  changed: string;
+}
+
 export interface UserProfile {
   content: string;
   hash: string;

@@ -1607,13 +1607,8 @@ func (s *Session) SetMemoryManager(mm *conversation.Manager) {
 func (s *Session) SetPersonaStatePath(p string) {
 	s.personaStatePath = p
 	if s.cw != nil {
-		s.cw.SetPersonaStateSource(func() string {
-			data, err := os.ReadFile(p)
-			if err != nil {
-				return ""
-			}
-			return strings.TrimSpace(string(data))
-		})
+		// Only the behavioural part of state.md reaches the context window.
+		s.cw.SetPersonaStateSource(func() string { return readPersonaStateForContext(p) })
 	}
 }
 
@@ -1657,11 +1652,9 @@ func (s *Session) maybeInjectPersonaState() {
 		s.cw.EnsurePersonaState("")
 		return
 	}
-	data, err := os.ReadFile(s.personaStatePath)
-	if err != nil {
-		return
-	}
-	s.cw.EnsurePersonaState(strings.TrimSpace(string(data)))
+	// The same behavioural subset is used here and when the block is re-injected
+	// after compaction; the raw file is never sent to the model.
+	s.cw.EnsurePersonaState(readPersonaStateForContext(s.personaStatePath))
 }
 
 // runPersonaReflection runs the state.md reflection asynchronously on the
@@ -1707,6 +1700,64 @@ func (s *Session) runPersonaReflection(ctx context.Context, raw string) <-chan s
 		}
 	}()
 	return done
+}
+
+// ErrPersonaUnavailable means this session cannot reflect: no model, no state
+// file, or it is not the main assistant's session.
+var ErrPersonaUnavailable = errors.New("persona reflection is not available")
+
+// ErrNoPersonaEvidence means there is nothing to learn from yet: no conversation
+// in the current context and no recent daily memory.
+var ErrNoPersonaEvidence = errors.New("no conversation or recent memory to reflect on")
+
+// ReflectNow runs the persona reflection immediately, for a user who asked for
+// it. It reads the current conversation and the recent daily memory, ignores the
+// once-a-day gate (but not the manual cooldown), waits for the result and
+// returns a short summary of what changed.
+func (s *Session) ReflectNow(ctx context.Context) (string, error) {
+	if s.personaLLM == nil || s.personaStatePath == "" || s.cw == nil {
+		return "", ErrPersonaUnavailable
+	}
+	model := s.personaModelRef()
+	if model.IsZero() {
+		return "", ErrPersonaUnavailable
+	}
+
+	s.mu.Lock()
+	payload := s.cw.BuildPayload()
+	s.mu.Unlock()
+	var parts []string
+	for _, g := range groupPayloadByDate(payload) {
+		if text := formatPayloadForMemory(g.msgs); strings.TrimSpace(text) != "" {
+			parts = append(parts, text)
+		}
+	}
+	raw := strings.Join(parts, "\n")
+	var daily string
+	if s.memoryManager != nil {
+		daily, _ = s.memoryManager.ReadRecentMemory(1)
+	}
+	if strings.TrimSpace(raw) == "" && strings.TrimSpace(daily) == "" {
+		return "", ErrNoPersonaEvidence
+	}
+
+	// Close must not return while a reflection is still running.
+	s.reflectionMu.Lock()
+	if s.closed.Load() {
+		s.reflectionMu.Unlock()
+		return "", ErrPersonaUnavailable
+	}
+	s.reflectionWG.Add(1)
+	s.reflectionMu.Unlock()
+	defer s.reflectionWG.Done()
+
+	name := "assistant"
+	if s.personaName != nil {
+		if n := s.personaName(); n != "" {
+			name = n
+		}
+	}
+	return UpdatePersonaStateNow(ctx, s.logger, s.personaLLM, s.personaStatePath, name, raw, daily, time.Now(), model)
 }
 
 // Clear performs a soft clear: appends /clear control event to timeline, resets ContextWindow
@@ -3709,6 +3760,18 @@ func (m *SessionManager) Init(ctx context.Context, teamID string) (*Session, err
 	)
 
 	return s, nil
+}
+
+// ErrNoSession is returned when there is no active session yet.
+var ErrNoSession = errors.New("no active session")
+
+// ReflectNow runs the persona reflection on the current session.
+func (m *SessionManager) ReflectNow(ctx context.Context) (string, error) {
+	s := m.Session()
+	if s == nil {
+		return "", ErrNoSession
+	}
+	return s.ReflectNow(ctx)
 }
 
 // Session returns the current session; returns nil if uninitialized

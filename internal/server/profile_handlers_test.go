@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
+	"github.com/xiaobaitu/soloqueue/internal/session"
 )
 
 type profileHarness struct {
@@ -263,6 +264,53 @@ func TestResetSoulRestoresDefaultAndKeepsStyle(t *testing.T) {
 	}
 }
 
+func TestPersonaStateIsReadOnlyAndResettable(t *testing.T) {
+	h := newProfileHarness(t, nil)
+
+	empty := decode[session.PersonaState](t, h.do(http.MethodGet, "/api/agents/l1/persona-state", nil))
+	if empty.Exists {
+		t.Fatalf("no state yet: %+v", empty)
+	}
+
+	statePath := filepath.Join(h.workDir, "persona", "roles", "state.md")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := "## Personality Drift (slow, long-term)\n- familiarity: 0.6\n- humor: 0.3\n- patience: 0.7\n- topic_affinity: [\"go\"]\n- tone: calm and supportive\n- because: 2026-12-01 asked for shorter answers\n## Emotional State (transient)\n- mood: calm\n- set_at: 2026-12-01T21:00:00+08:00\n"
+	if err := os.WriteFile(statePath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := h.do(http.MethodGet, "/api/agents/l1/persona-state", nil)
+	if strings.Contains(rec.Body.String(), "topic") {
+		t.Fatalf("topics are not part of the state any more: %s", rec.Body.String())
+	}
+	got := decode[session.PersonaState](t, rec)
+	if !got.Exists || got.Familiarity != "0.6" || got.Tone != "calm and supportive" || !strings.Contains(got.Because, "shorter") {
+		t.Fatalf("state = %+v", got)
+	}
+
+	// There is no write endpoint for the state: only the nightly reflection writes it.
+	for _, method := range []string{http.MethodPut, http.MethodPost, http.MethodDelete} {
+		if rec := h.do(method, "/api/agents/l1/persona-state", map[string]any{"content": "x"}); rec.Code < 400 {
+			t.Errorf("%s on persona-state must not be accepted, got %d", method, rec.Code)
+		}
+	}
+	if data, _ := os.ReadFile(statePath); string(data) != body {
+		t.Fatal("the state file must be untouched by rejected requests")
+	}
+
+	reset := decode[session.PersonaState](t, h.do(http.MethodPost, "/api/agents/l1/persona-state/reset", nil))
+	if reset.Exists {
+		t.Fatalf("reset must clear the state: %+v", reset)
+	}
+	if _, err := os.Stat(statePath); !os.IsNotExist(err) {
+		t.Fatal("state.md must be deleted")
+	}
+	if rec := h.do(http.MethodPost, "/api/agents/l1/persona-state/reset", nil); rec.Code != http.StatusOK {
+		t.Fatalf("resetting twice must be harmless, got %d", rec.Code)
+	}
+}
+
 func memoryHarness(t *testing.T, evidence ProfileEvidence, llm ProfileLLM) *profileHarness {
 	t.Helper()
 	h := &profileHarness{t: t, workDir: t.TempDir()}
@@ -491,6 +539,94 @@ func TestSecretsAreStillRefused(t *testing.T) {
 	rec = h.do(http.MethodPut, "/api/agents/l1/user-profile", map[string]any{"content": "token: abcdef123456"})
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("a secret must not be saved, status=%d", rec.Code)
+	}
+}
+
+func personaRefreshHarness(t *testing.T, fn PersonaRefresh) *profileHarness {
+	t.Helper()
+	h := &profileHarness{t: t, workDir: t.TempDir()}
+	opts := []MuxOption{}
+	if fn != nil {
+		opts = append(opts, WithPersonaRefresh(fn))
+	}
+	h.m = NewMux(h.workDir, nil, opts...)
+	t.Cleanup(func() { _ = h.m.Close() })
+	return h
+}
+
+func TestPersonaStateRefreshReturnsTheNewStateAndWhatChanged(t *testing.T) {
+	var h *profileHarness
+	h = personaRefreshHarness(t, func(ctx context.Context) (string, error) {
+		// What the reflection does: rewrite state.md.
+		statePath := filepath.Join(h.workDir, "persona", "roles", "state.md")
+		if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
+			return "", err
+		}
+		body := "## Personality Drift (slow, long-term)\n- familiarity: 0.6\n- humor: 0.3\n- patience: 0.7\n- tone: dry wit\n- because: 2026-12-01 asked for shorter answers\n## Emotional State (transient)\n- mood: calm\n- set_at: 2026-12-01T21:00:00+08:00\n"
+		return "familiarity: 0.5 -> 0.6", os.WriteFile(statePath, []byte(body), 0o644)
+	})
+	rec := h.do(http.MethodPost, "/api/agents/l1/persona-state/refresh", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	got := decode[PersonaRefreshResponse](t, rec)
+	if !got.Exists || got.Familiarity != "0.6" || got.Tone != "dry wit" || got.Changed != "familiarity: 0.5 -> 0.6" {
+		t.Fatalf("response = %+v", got)
+	}
+}
+
+func TestPersonaStateRefreshSaysSoWhenNothingChanged(t *testing.T) {
+	h := personaRefreshHarness(t, func(context.Context) (string, error) { return "", nil })
+	got := decode[PersonaRefreshResponse](t, h.do(http.MethodPost, "/api/agents/l1/persona-state/refresh", nil))
+	if got.Changed != "no field changes" {
+		t.Fatalf("changed = %q", got.Changed)
+	}
+}
+
+func TestPersonaStateRefreshExplainsEachRefusal(t *testing.T) {
+	cases := []struct {
+		name     string
+		err      error
+		status   int
+		code     string
+		retryMin int
+	}{
+		{"nothing to learn from", session.ErrNoPersonaEvidence, http.StatusConflict, "no_evidence", 0},
+		{"no session yet", session.ErrNoSession, http.StatusConflict, "no_evidence", 0},
+		{"no model", session.ErrPersonaUnavailable, http.StatusServiceUnavailable, "ai_unavailable", 0},
+		{"too soon", &session.PersonaTooSoonError{RetryAfter: 25 * time.Minute}, http.StatusTooManyRequests, "too_soon", 25 * 60},
+		{"the model failed", errors.New("persona reflection: llm call: boom"), http.StatusBadGateway, "reflection_failed", 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := personaRefreshHarness(t, func(context.Context) (string, error) { return "", tc.err })
+			rec := h.do(http.MethodPost, "/api/agents/l1/persona-state/refresh", nil)
+			var body map[string]any
+			_ = json.Unmarshal(rec.Body.Bytes(), &body)
+			if rec.Code != tc.status || body["code"] != tc.code {
+				t.Fatalf("status=%d body=%v", rec.Code, body)
+			}
+			if tc.retryMin > 0 && int(body["retry_after_seconds"].(float64)) != tc.retryMin+1 {
+				t.Errorf("retry_after_seconds = %v, want %d", body["retry_after_seconds"], tc.retryMin+1)
+			}
+			if strings.Contains(rec.Body.String(), "boom") {
+				t.Error("an internal failure must not leak its text to the page")
+			}
+		})
+	}
+}
+
+func TestPersonaStateRefreshIsUnavailableWithoutAModel(t *testing.T) {
+	h := personaRefreshHarness(t, nil)
+	rec := h.do(http.MethodPost, "/api/agents/l1/persona-state/refresh", nil)
+	var body map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if rec.Code != http.StatusServiceUnavailable || body["code"] != "ai_unavailable" {
+		t.Fatalf("status=%d body=%v", rec.Code, body)
+	}
+	// And the state endpoints must still work.
+	if rec := h.do(http.MethodGet, "/api/agents/l1/persona-state", nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET status=%d", rec.Code)
 	}
 }
 

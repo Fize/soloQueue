@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   draftUserProfile: vi.fn(),
   proposeUserProfilePatch: vi.fn(),
   undoUserProfile: vi.fn(),
+  getPersonaState: vi.fn(),
+  resetPersonaState: vi.fn(),
 }))
 
 vi.mock('@/lib/api', () => mocks)
@@ -64,6 +66,7 @@ describe('ProfileTab custom rule deletion', () => {
     mocks.getTelegramBotsConfig.mockResolvedValue([])
     mocks.getWecomBotsConfig.mockResolvedValue([])
     mocks.listGlobalRules.mockResolvedValue([{ filename: 'custom.md', size: 42 }])
+    mocks.getPersonaState.mockResolvedValue({ exists: false })
   })
 
   it('uses a custom confirmation, keeps cancel safe, and prevents duplicate deletion while pending', async () => {
@@ -108,6 +111,7 @@ describe('ProfileTab sections', () => {
     mocks.getTelegramBotsConfig.mockResolvedValue([])
     mocks.getWecomBotsConfig.mockResolvedValue([])
     mocks.listGlobalRules.mockResolvedValue([])
+    mocks.getPersonaState.mockResolvedValue({ exists: false })
   })
 
   it('orders style, about me, and rules before the collapsed Soul, each with an explanation', async () => {
@@ -117,7 +121,7 @@ describe('ProfileTab sections', () => {
     expect(await screen.findByText('profile.aboutDesc')).toBeInTheDocument()
 
     const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-    const order = ['profile.style', 'profile.aboutTitle', 'profile.rules', 'profile.customRules', 'profile.soulAdvanced']
+    const order = ['profile.style', 'profile.aboutTitle', 'profile.rules', 'profile.customRules', 'profile.personaTitle', 'profile.soulAdvanced']
     expect(order.map((h) => headings.indexOf(h))).toEqual([...order.map((h) => headings.indexOf(h))].sort((a, b) => a - b))
     expect(order.every((h) => headings.includes(h))).toBe(true)
 

@@ -101,6 +101,7 @@ type Mux struct {
 	chatGPTAccount    *chatgpt.Manager
 	profileLLM        ProfileLLM      // fast model for user-profile drafting; nil when unavailable
 	profileEvidence   ProfileEvidence // long-term memory source for profile updates; may be nil
+	personaRefresh    PersonaRefresh  // runs the persona reflection on demand; nil when unavailable
 }
 
 // FrontendMode controls which browser bundle is exposed by the API mux.
@@ -408,6 +409,9 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 	r.Post("/api/agents/l1/user-profile/undo", m.handleUndoUserProfile)
 	r.Post("/api/agents/l1/soul/reset", m.handleResetSoul)
 	r.Post("/api/agents/l1/style/reset", m.handleResetStyle)
+	r.Get("/api/agents/l1/persona-state", m.handleGetPersonaState)
+	r.Post("/api/agents/l1/persona-state/reset", m.handleResetPersonaState)
+	r.Post("/api/agents/l1/persona-state/refresh", m.handleRefreshPersonaState)
 
 	// Agent config/profile routes (specific sub-paths registered before {name} catch-all)
 	r.Get("/api/agents/{id}/profile", m.handleGetAgentProfile)

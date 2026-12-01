@@ -67,9 +67,22 @@ func TestBuildPersonaReflectionPrompt(t *testing.T) {
 		t.Error("prompt should contain the observable-signal evidence rule")
 	}
 
-	// Mood reset.
-	if !strings.Contains(prompt, "- mood: calm") {
-		t.Error("prompt should contain the mood reset line '- mood: calm'")
+	// Mood and timestamp belong to the system, not to the model.
+	for _, owned := range []string{"- mood:", "## Emotional State", "- set_at:"} {
+		if strings.Contains(prompt, owned) {
+			t.Errorf("the model must not be asked to write %q", owned)
+		}
+	}
+	if !strings.Contains(prompt, "set by the system") {
+		t.Error("prompt should say mood and timestamp are set by the system")
+	}
+
+	// Topics are not part of the state any more.
+	if strings.Contains(prompt, "topic_affinity") || !strings.Contains(prompt, "Do not record topics") {
+		t.Error("prompt must not ask for topics and must say not to record them")
+	}
+	if !strings.Contains(prompt, "at most 120 characters") {
+		t.Error("prompt should bound the evidence note")
 	}
 
 	// Fixed tone set entries.
@@ -83,9 +96,6 @@ func TestBuildPersonaReflectionPrompt(t *testing.T) {
 	if !strings.Contains(prompt, "## Personality Drift") {
 		t.Error("prompt should contain '## Personality Drift' header")
 	}
-	if !strings.Contains(prompt, "## Emotional State") {
-		t.Error("prompt should contain '## Emotional State' header")
-	}
 
 	// Inputs are embedded.
 	if !strings.Contains(prompt, "User: hello") {
@@ -94,8 +104,8 @@ func TestBuildPersonaReflectionPrompt(t *testing.T) {
 	if !strings.Contains(prompt, "user was friendly") {
 		t.Error("prompt should contain the daily memory")
 	}
-	if !strings.Contains(prompt, now.Format(time.RFC3339)) {
-		t.Error("prompt should contain the set_at timestamp")
+	if !strings.Contains(prompt, now.Format("2006-01-02")) {
+		t.Error("prompt should contain today's date")
 	}
 
 	// Defaults for empty inputs.
@@ -454,7 +464,7 @@ func TestFlushMemoryWaitsForCancelableReflection(t *testing.T) {
 
 func TestPersonaStateIsSyntheticUserBeforeHistoryAndInsertedOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.md")
-	if err := os.WriteFile(path, []byte("tone: calm"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("- tone: warm and direct"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cw := ctxwin.NewContextWindow(10000, 1000, 0, ctxwin.NewTokenizer())
@@ -468,14 +478,14 @@ func TestPersonaStateIsSyntheticUserBeforeHistoryAndInsertedOnce(t *testing.T) {
 		t.Fatalf("messages: %d", cw.Len())
 	}
 	state, _ := cw.MessageAt(1)
-	if state.Role != ctxwin.RoleUser || !state.IsPersonaState || !strings.Contains(state.Content, "tone: calm") {
+	if state.Role != ctxwin.RoleUser || !state.IsPersonaState || !strings.Contains(state.Content, "tone: warm and direct") {
 		t.Fatalf("persona: %+v", state)
 	}
 }
 
 func TestPersonaStateUnchangedDuringConversationAndClearReloads(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.md")
-	if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("- tone: dry wit"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cw := ctxwin.NewContextWindow(10000, 1000, 0, ctxwin.NewTokenizer())
@@ -483,24 +493,24 @@ func TestPersonaStateUnchangedDuringConversationAndClearReloads(t *testing.T) {
 	s := NewSession("s", "l1", nil, cw, nil, newReflectionTestLogger(t))
 	s.SetPersonaStatePath(path)
 	s.maybeInjectPersonaState()
-	if err := os.WriteFile(path, []byte("new"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("- tone: playful"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	s.maybeInjectPersonaState()
 	old, _ := cw.MessageAt(1)
-	if !strings.Contains(old.Content, "old") {
+	if !strings.Contains(old.Content, "dry wit") {
 		t.Fatalf("changed during session: %+v", old)
 	}
 	cw.Reset()
 	s.maybeInjectPersonaState()
 	next, _ := cw.MessageAt(1)
-	if !next.IsPersonaState || !strings.Contains(next.Content, "new") {
+	if !next.IsPersonaState || !strings.Contains(next.Content, "playful") {
 		t.Fatalf("reload: %+v", next)
 	}
 }
 func TestQuotedPersonaMarkerIsNotSynthetic(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.md")
-	if err := os.WriteFile(path, []byte("actual state"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("- tone: dry wit"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cw := ctxwin.NewContextWindow(10000, 1000, 0, ctxwin.NewTokenizer())
@@ -511,14 +521,14 @@ func TestQuotedPersonaMarkerIsNotSynthetic(t *testing.T) {
 	s.maybeInjectPersonaState()
 	state, _ := cw.MessageAt(1)
 	user, _ := cw.MessageAt(2)
-	if !state.IsPersonaState || !strings.Contains(state.Content, "actual state") || user.IsPersonaState {
+	if !state.IsPersonaState || !strings.Contains(state.Content, "dry wit") || user.IsPersonaState {
 		t.Fatalf("state=%+v user=%+v", state, user)
 	}
 }
 
 func TestLegacySystemPersonaNormalizesWithoutMistakingUserQuote(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.md")
-	if err := os.WriteFile(path, []byte("new"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("- tone: playful"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cw := ctxwin.NewContextWindow(10000, 1000, 0, ctxwin.NewTokenizer())
@@ -532,5 +542,122 @@ func TestLegacySystemPersonaNormalizesWithoutMistakingUserQuote(t *testing.T) {
 	q, _ := cw.MessageAt(2)
 	if p.Role != ctxwin.RoleUser || !p.IsPersonaState || !strings.Contains(p.Content, "legacy") || q.Content != "ordinary user" {
 		t.Fatalf("persona=%+v user=%+v", p, q)
+	}
+}
+
+func TestReflectionPromptUsesStyleAsBaselineAndProfileAsEvidence(t *testing.T) {
+	now := time.Date(2026, 12, 1, 21, 0, 0, 0, time.Local)
+	got := BuildPersonaReflectionPromptFor(PersonaReflectionInput{
+		Name: "Solo", Soul: "soul text", Style: "- Tone: formal", UserProfile: "- Role / occupation: dev",
+		RawConversation: "User: hi", Now: now,
+	})
+	for _, want := range []string{
+		"<current_style>\n- Tone: formal\n</current_style>",
+		"<user_profile>\n- Role / occupation: dev\n</user_profile>",
+		"it wins over any drift",
+		"read-only evidence, never change it",
+		"never contradict soul.md or style.md",
+		"keep tone and humor consistent with it",
+		"the style is silent",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("reflection prompt missing %q", want)
+		}
+	}
+
+	empty := BuildPersonaReflectionPromptFor(PersonaReflectionInput{Soul: "soul text", Now: now})
+	for _, want := range []string{"(none; the Soul alone sets the baseline)", "<user_profile>\n(none)\n</user_profile>"} {
+		if !strings.Contains(empty, want) {
+			t.Errorf("legacy installs without style/user.md need the placeholder %q", want)
+		}
+	}
+	if legacy := BuildPersonaReflectionPrompt("Solo", "soul", "", "", "", now); !strings.Contains(legacy, "<current_style>") {
+		t.Error("the legacy builder must still produce a complete prompt")
+	}
+}
+
+func TestUpdatePersonaState_ReadsStyleAndUserProfile(t *testing.T) {
+	now := time.Now()
+	root := t.TempDir()
+	rolesDir := filepath.Join(root, "persona", "roles")
+	globalDir := filepath.Join(root, "persona", "global")
+	for _, d := range []string{rolesDir, globalDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{
+		filepath.Join(rolesDir, "soul.md"):  "core responsibilities",
+		filepath.Join(rolesDir, "style.md"): "- Tone: dry and formal",
+		filepath.Join(globalDir, "user.md"): "- Role / occupation: backend engineer",
+	}
+	for path, body := range files {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var userPrompt, system string
+	llm := &agenttest.FakeLLM{Responses: []string{validPersonaState(now)}}
+	llm.Hook = func(req agent.LLMRequest) {
+		system, userPrompt = req.Messages[0].Content, req.Messages[1].Content
+	}
+	statePath := filepath.Join(rolesDir, "state.md")
+	if err := UpdatePersonaState(context.Background(), newReflectionTestLogger(t), llm, statePath, "Solo", "User: hi", "", now, "p", "m"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"- Tone: dry and formal", "- Role / occupation: backend engineer", "core responsibilities"} {
+		if !strings.Contains(userPrompt, want) {
+			t.Errorf("reflection input missing %q", want)
+		}
+	}
+	if !strings.Contains(system, "Never contradict soul.md or style.md") {
+		t.Errorf("system message must lock both baselines: %q", system)
+	}
+}
+
+func TestUpdatePersonaState_WorksWithoutStyleOrProfile(t *testing.T) {
+	now := time.Now()
+	rolesDir := filepath.Join(t.TempDir(), "persona", "roles")
+	if err := os.MkdirAll(rolesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rolesDir, "soul.md"), []byte("legacy soul with embedded style"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	llm := &agenttest.FakeLLM{Responses: []string{validPersonaState(now)}}
+	if err := UpdatePersonaState(context.Background(), newReflectionTestLogger(t), llm, filepath.Join(rolesDir, "state.md"), "Solo", "User: hi", "", now, "p", "m"); err != nil {
+		t.Fatalf("legacy installs must keep working: %v", err)
+	}
+}
+
+func TestReadAndResetPersonaState(t *testing.T) {
+	now := time.Now()
+	path := filepath.Join(t.TempDir(), "state.md")
+
+	missing, err := ReadPersonaState(path)
+	if err != nil || missing.Exists {
+		t.Fatalf("missing file: %+v %v", missing, err)
+	}
+
+	if err := os.WriteFile(path, []byte(validPersonaState(now)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadPersonaState(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Exists || got.Familiarity != "0.5" || got.Humor != "0.4" || got.Patience != "0.6" || got.Tone != "warm and direct" || got.Mood != "calm" || !strings.Contains(got.Because, "follow-up") || got.SetAt == "" {
+		t.Fatalf("parsed state = %+v", got)
+	}
+
+	if err := ResetPersonaState(path); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := ReadPersonaState(path); after.Exists {
+		t.Error("state must be gone after reset")
+	}
+	if err := ResetPersonaState(path); err != nil {
+		t.Errorf("resetting a missing state must not fail: %v", err)
 	}
 }

@@ -22,6 +22,8 @@ import type {
   GlobalRuleFile,
   GlobalRuleContent,
   UserProfile,
+  PersonaState,
+  PersonaRefreshResult,
   UserProfileDraft,
   UserProfileDraftRequest,
   UserProfilePatchProposal,
@@ -122,6 +124,24 @@ export async function proposeUserProfilePatch(text = ''): Promise<UserProfilePat
 
 export async function undoUserProfile(): Promise<UserProfile> {
   return request<UserProfile>('/agents/l1/user-profile/undo', { method: 'POST' });
+}
+
+/** Read-only view of what the assistant has inferred about the user. */
+export async function getPersonaState(): Promise<PersonaState> {
+  return request<PersonaState>('/agents/l1/persona-state');
+}
+
+/**
+ * Runs the reflection now on the current conversation and recent memory instead
+ * of waiting for the next compaction. Refused with a coded error when there is
+ * nothing to learn from, when it ran moments ago, or when no model is usable.
+ */
+export async function refreshPersonaState(): Promise<PersonaRefreshResult> {
+  return request<PersonaRefreshResult>('/agents/l1/persona-state/refresh', { method: 'POST' });
+}
+
+export async function resetPersonaState(): Promise<PersonaState> {
+  return request<PersonaState>('/agents/l1/persona-state/reset', { method: 'POST' });
 }
 
 /** Restores the default style guidance; the assistant's current name is kept. */

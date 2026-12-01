@@ -11,6 +11,9 @@ import {
   undoUserProfile,
   resetSoul,
   resetStyle,
+  getPersonaState,
+  resetPersonaState,
+  refreshPersonaState,
   getAgentConfig,
   getTeams,
   getConfig,
@@ -103,6 +106,18 @@ describe('api', () => {
       mockResponse({ soul: 'default', style: '', rules: '' })
       await resetSoul()
       expect(fetch).toHaveBeenLastCalledWith('/api/agents/l1/soul/reset', expect.objectContaining({ method: 'POST' }))
+    })
+
+    it('persona state is read via GET and cleared via POST only', async () => {
+      mockResponse({ exists: false })
+      await getPersonaState()
+      expect(fetch).toHaveBeenLastCalledWith('/api/agents/l1/persona-state', expect.any(Object))
+      mockResponse({ exists: true, changed: 'no field changes' })
+      await refreshPersonaState()
+      expect(fetch).toHaveBeenLastCalledWith('/api/agents/l1/persona-state/refresh', expect.objectContaining({ method: 'POST' }))
+      mockResponse({ exists: false })
+      await resetPersonaState()
+      expect(fetch).toHaveBeenLastCalledWith('/api/agents/l1/persona-state/reset', expect.objectContaining({ method: 'POST' }))
     })
 
     it('updateAgentProfile', async () => {

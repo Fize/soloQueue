@@ -288,6 +288,7 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				server.WithSharedDB(rt.SharedDB),
 				server.WithEmbeddingManager(rt.Embedding),
 				server.WithClassifierManager(rt.Classifier),
+				server.WithPersonaRefresh(mgr.ReflectNow),
 				server.WithProfileEvidence(server.ProfileEvidenceFromEngine(func() *engine.Engine { return rt.MemoryEngine })),
 				server.WithProfileLLM(func(ctx context.Context, system, user string) (string, error) {
 					model := rt.BackgroundModel()

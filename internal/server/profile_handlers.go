@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
+	"github.com/xiaobaitu/soloqueue/internal/session"
 )
 
 // ErrProfileLLMUnavailable is returned by a ProfileLLM when no fast model is configured.
@@ -342,4 +343,85 @@ func (m *Mux) handleResetSoul(w http.ResponseWriter, r *http.Request) {
 	}
 	m.rebuildAfterProfileChange()
 	m.handleGetAgentProfile(w, r)
+}
+
+func (m *Mux) personaStatePath() string {
+	return filepath.Join(m.workDir, "persona", "roles", "state.md")
+}
+
+// GET /api/agents/l1/persona-state — read-only view of what the assistant has
+// inferred about the user. state.md is written only by the nightly reflection.
+func (m *Mux) handleGetPersonaState(w http.ResponseWriter, r *http.Request) {
+	state, err := session.ReadPersonaState(m.personaStatePath())
+	if err != nil {
+		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	m.writeJSON(w, http.StatusOK, state)
+}
+
+// POST /api/agents/l1/persona-state/reset clears the inferred state; the next
+// reflection starts again from the Soul and Style baselines.
+func (m *Mux) handleResetPersonaState(w http.ResponseWriter, r *http.Request) {
+	if err := session.ResetPersonaState(m.personaStatePath()); err != nil {
+		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	m.handleGetPersonaState(w, r)
+}
+
+// PersonaRefresh runs the persona reflection now and returns what changed.
+type PersonaRefresh func(ctx context.Context) (changed string, err error)
+
+// WithPersonaRefresh sets the function behind "update now" on the persona state.
+func WithPersonaRefresh(fn PersonaRefresh) MuxOption {
+	return func(m *Mux) { m.personaRefresh = fn }
+}
+
+const personaRefreshTimeout = 90 * time.Second
+
+// PersonaRefreshResponse is the result of a manual update.
+type PersonaRefreshResponse struct {
+	session.PersonaState
+	// Changed summarizes what moved, e.g. "familiarity: 0.8 -> 0.9"; it reads
+	// "no field changes" when the reflection found nothing to adjust.
+	Changed string `json:"changed"`
+}
+
+// POST /api/agents/l1/persona-state/refresh runs the reflection immediately on
+// the current conversation and recent memory, instead of waiting for the next
+// compaction. The once-a-day gate does not apply; a short cooldown does.
+func (m *Mux) handleRefreshPersonaState(w http.ResponseWriter, r *http.Request) {
+	if m.personaRefresh == nil {
+		m.writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ai_unavailable", "code": "ai_unavailable"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), personaRefreshTimeout)
+	defer cancel()
+	changed, err := m.personaRefresh(ctx)
+	if err != nil {
+		var tooSoon *session.PersonaTooSoonError
+		switch {
+		case errors.As(err, &tooSoon):
+			m.writeJSON(w, http.StatusTooManyRequests, map[string]any{
+				"error": err.Error(), "code": "too_soon", "retry_after_seconds": int(tooSoon.RetryAfter.Seconds()) + 1,
+			})
+		case errors.Is(err, session.ErrNoPersonaEvidence), errors.Is(err, session.ErrNoSession):
+			m.writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "no_evidence"})
+		case errors.Is(err, session.ErrPersonaUnavailable):
+			m.writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error(), "code": "ai_unavailable"})
+		default:
+			m.writeJSON(w, http.StatusBadGateway, map[string]string{"error": "reflection failed", "code": "reflection_failed"})
+		}
+		return
+	}
+	state, err := session.ReadPersonaState(m.personaStatePath())
+	if err != nil {
+		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if changed == "" {
+		changed = "no field changes"
+	}
+	m.writeJSON(w, http.StatusOK, PersonaRefreshResponse{PersonaState: state, Changed: changed})
 }

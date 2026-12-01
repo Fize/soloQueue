@@ -10,6 +10,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Save, Heart, Scale, Eye, Pencil, Loader2, FileText, MessageSquare, ShieldAlert } from 'lucide-react'
 import { describeProfileError } from '@/lib/profile-errors'
 import { UserProfileSection } from './UserProfileSection'
+import { PersonaStateSection } from './PersonaStateSection'
 import { useTranslation } from '@/lib/i18n'
 
 function formatFileSize(bytes: number): string {
@@ -691,6 +692,7 @@ export function ProfileTab() {
         description={t('profile.rulesDesc')}
       />
       <CustomRulesSection />
+      <PersonaStateSection />
       <SoulAdvancedSection soul={profile.soul} saving={savingSoul} onSave={handleSaveSoul} onReset={handleResetSoul} />
     </div>
   )
