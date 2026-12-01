@@ -83,6 +83,7 @@ describe('SessionTree', () => {
   })
 
   beforeEach(() => {
+    localStorage.clear()
     mocks.chatState.sessions = [
       { id: 'alpha-session', type: 'l2', group: 'alpha', name: 'Alpha chat' },
       { id: 'beta-session', type: 'l2', group: 'beta', name: 'Beta chat' },
@@ -128,6 +129,23 @@ describe('SessionTree', () => {
 
     await waitFor(() =>
       expect(container.querySelector('[data-session-id="alpha-session"]')).not.toBeInTheDocument()
+    )
+    expect(container.querySelector('[data-session-id="beta-session"]')).toBeInTheDocument()
+  })
+
+  it('restores expansion from storage after a page reload', async () => {
+    mocks.chatState.activeSessionId = 'alpha-session'
+    localStorage.setItem(
+      'soloqueue_session_tree_state',
+      JSON.stringify({ groups: { alpha: true, beta: true }, projects: {}, lists: {} })
+    )
+    const { container } = render(
+      <MemoryRouter>
+        <SessionTree />
+      </MemoryRouter>
+    )
+    await waitFor(() =>
+      expect(container.querySelector('[data-session-id="alpha-session"]')).toBeInTheDocument()
     )
     expect(container.querySelector('[data-session-id="beta-session"]')).toBeInTheDocument()
   })

@@ -21,6 +21,26 @@ import { cn, pathsMatch } from '@/lib/utils'
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip'
 import { useTranslation } from '@/lib/i18n'
 
+const TREE_STATE_KEY = 'soloqueue_session_tree_state'
+
+interface TreeState {
+  groups: Record<string, boolean>
+  projects: Record<string, boolean>
+  lists: Record<string, boolean>
+}
+
+function loadTreeState(): TreeState | null {
+  try {
+    const raw = localStorage.getItem(TREE_STATE_KEY)
+    if (!raw) return null
+    const v = JSON.parse(raw)
+    if (!v || typeof v !== 'object') return null
+    return { groups: v.groups ?? {}, projects: v.projects ?? {}, lists: v.lists ?? {} }
+  } catch {
+    return null
+  }
+}
+
 interface GroupInfo {
   name: string
   projects: Project[]
@@ -44,10 +64,35 @@ export function SessionTree() {
 
   const [groups, setGroups] = useState<GroupInfo[]>([])
   // All groups expanded by default; projects collapsed by default.
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
-  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({})
+  // Restored from localStorage so a refresh keeps the last tree state.
+  const [restored] = useState(loadTreeState)
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
+    () => restored?.groups ?? {}
+  )
+  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>(
+    () => restored?.projects ?? {}
+  )
   // Per-container "show all" disclosure for session lists > 5 items.
-  const [expandedSessionLists, setExpandedSessionLists] = useState<Record<string, boolean>>({})
+  const [expandedSessionLists, setExpandedSessionLists] = useState<Record<string, boolean>>(
+    () => restored?.lists ?? {}
+  )
+  // When state was restored, the first focus pass must not overwrite it.
+  const skipFirstFocusRef = useRef(restored !== null)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        TREE_STATE_KEY,
+        JSON.stringify({
+          groups: expandedGroups,
+          projects: expandedProjects,
+          lists: expandedSessionLists,
+        })
+      )
+    } catch {
+      // best-effort persistence
+    }
+  }, [expandedGroups, expandedProjects, expandedSessionLists])
   const focusedSessionPathRef = useRef<string | null>(null)
 
   const { t } = useTranslation()
@@ -139,6 +184,10 @@ export function SessionTree() {
     const focusedPath = `${activeSessionId}:${activeGroupName || ''}:${activeProjectId || ''}`
     if (focusedSessionPathRef.current === focusedPath) return
     focusedSessionPathRef.current = focusedPath
+    if (skipFirstFocusRef.current) {
+      skipFirstFocusRef.current = false
+      return
+    }
 
     // Merge-update groups: active → true, others → false.
     setExpandedGroups((prev) => {
