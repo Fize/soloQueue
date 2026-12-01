@@ -1291,9 +1291,15 @@ func (s *Session) recordUsage(segment int, usage telemetryctx.Usage) {
 	}
 	s.usageMu.Lock()
 	defer s.usageMu.Unlock()
+	// A call that belongs to a segment compaction already closed describes a
+	// prefix that no longer exists.
+	current := segment == s.usageIndex
 	if err := MergeAndSavePath(s.usageMetaPath, func(m *SessionMeta) {
 		m.Usage.add(segment, usage.InputTokens, usage.OutputTokens, usage.TotalTokens,
 			usage.CacheHitTokens, usage.CacheMissTokens, usage.CacheDetailsReported)
+		if current && usage.UsageType == "chat" && usage.InputTokens > 0 {
+			m.LastCall = nextLastCall(m.LastCall, usage, time.Now().UTC())
+		}
 	}); err != nil {
 		s.logger.Warn(logger.CatApp, "session token usage persistence failed", "err", err.Error())
 	}
@@ -1314,6 +1320,7 @@ func (s *Session) advanceUsageSegment() {
 		m.CtxwinUsed = used
 		m.CtxwinLimit = limit
 		m.CtxwinUpdated = time.Now().UTC()
+		m.LastCall = nil
 		for len(m.Usage.Segments) <= next {
 			m.Usage.Segments = append(m.Usage.Segments, UsageSegment{Index: len(m.Usage.Segments)})
 		}
@@ -1725,6 +1732,7 @@ func (s *Session) Clear() error {
 	}
 	s.clearAttachments()
 	s.mu.Unlock()
+	s.clearLastCall()
 	s.PublishTranscriptReset("clear")
 
 	// Trigger persona reflection on the cleared conversation (L1-only).
@@ -1952,6 +1960,7 @@ func (s *Session) ClearSilent() error {
 		s.cw.SetReplayMode(false)
 	}
 	s.mu.Unlock()
+	s.clearLastCall()
 
 	// Call memory hook for each date group (outside lock)
 	if s.memoryHook != nil && len(dateGroups) > 0 {

@@ -143,10 +143,21 @@ export async function getSessionModel(sessionId?: string): Promise<SessionModelS
 export async function setSessionModel(
   sessionId: string | undefined,
   selection: SessionModelSelection,
+  options: { confirmCacheLoss?: boolean } = {},
 ): Promise<SessionModelState> {
   return request<SessionModelState>(sessionModelPath(sessionId), {
     method: 'PUT',
-    body: JSON.stringify(selection),
+    body: JSON.stringify(
+      options.confirmCacheLoss ? { ...selection, confirm_cache_loss: true } : selection,
+    ),
+  })
+}
+
+/** Summarizes older context so a following model switch has little to re-read. */
+export async function compactSession(sessionId: string): Promise<void> {
+  await request('/session/compact', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId }),
   })
 }
 

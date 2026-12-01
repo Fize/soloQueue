@@ -204,6 +204,7 @@ func (c *TelemetryClient) logCallAsync(
 				InputTokens: usage.PromptTokens, OutputTokens: usage.CompletionTokens,
 				TotalTokens: usage.TotalTokens, CacheHitTokens: usage.PromptCacheHitTokens,
 				CacheMissTokens: usage.PromptCacheMissTokens, CacheDetailsReported: usage.CacheDetailsReported,
+				UsageType: metric.UsageType, ProviderID: metric.ProviderID, ModelID: metric.ModelID,
 			})
 		}
 	}()

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/session"
@@ -179,5 +180,50 @@ func TestL2SessionModelOnCreatedSession(t *testing.T) {
 	recorder = httpRecord(t, m, http.MethodPut, "/api/session/l2/missing/model", strings.NewReader(`{"provider_id":"","model_id":""}`))
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("missing PUT status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestL2SessionModelAsksBeforeDiscardingWarmCache(t *testing.T) {
+	m, workDir := newL2ModelTestMux(t)
+	if err := session.MergeAndSave(workDir, "abc", func(meta *session.SessionMeta) {
+		meta.Model = session.ModelSelection{ProviderID: "deepseek", ModelID: "deepseek-v4-flash"}
+		meta.LastCall = &session.LastCall{At: time.Now().UTC(), InputTokens: 30000, CacheHitTokens: 29000, CacheReported: true, CacheProven: true, ProviderID: "deepseek", ModelID: "deepseek-v4-flash"}
+	}); err != nil {
+		t.Fatalf("seed meta: %v", err)
+	}
+	put := func(body string) *httptest.ResponseRecorder {
+		return httpRecord(t, m, http.MethodPut, "/api/session/l2/abc/model", strings.NewReader(body))
+	}
+
+	// Another API model: the cache is lost, so the server asks first.
+	recorder := put(`{"provider_id":"deepseek","model_id":"deepseek-v4-pro"}`)
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
+	var conflict struct {
+		Code  string              `json:"code"`
+		Cache session.CacheAdvice `json:"cache"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &conflict); err != nil {
+		t.Fatalf("decode conflict: %v", err)
+	}
+	if conflict.Code != "cache_loss" || conflict.Cache.State != session.CacheWarm || conflict.Cache.Model == "" {
+		t.Fatalf("conflict = %+v", conflict)
+	}
+	meta, err := session.LoadMeta(workDir, "abc")
+	if err != nil {
+		t.Fatalf("LoadMeta: %v", err)
+	}
+	if meta.Model.ModelID != "deepseek-v4-flash" {
+		t.Fatalf("selection changed to %q without confirmation", meta.Model.ModelID)
+	}
+
+	// Same API model with another effort keeps the cache and needs no consent.
+	if recorder = put(`{"provider_id":"deepseek","model_id":"deepseek-v4-flash-thinking","reasoning_effort":"max"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("effort-only status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
+	// Confirmation lets the switch through.
+	if recorder = put(`{"provider_id":"deepseek","model_id":"deepseek-v4-pro","confirm_cache_loss":true}`); recorder.Code != http.StatusOK {
+		t.Fatalf("confirmed status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
 }

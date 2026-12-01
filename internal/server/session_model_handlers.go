@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -34,6 +35,8 @@ type sessionModelRequest struct {
 	ProviderID      string `json:"provider_id"`
 	ModelID         string `json:"model_id"`
 	ReasoningEffort string `json:"reasoning_effort"`
+	// ConfirmCacheLoss acknowledges that the switch discards a live prefix cache.
+	ConfirmCacheLoss bool `json:"confirm_cache_loss,omitempty"`
 }
 
 func (m *Mux) sessionModelResponseFor(sel session.ModelSelection) sessionModelResponse {
@@ -75,10 +78,10 @@ func (m *Mux) sessionModelResponseFor(sel session.ModelSelection) sessionModelRe
 }
 
 // decodeSessionModelRequest reads and validates a model selection body.
-func (m *Mux) decodeSessionModelRequest(r *http.Request) (session.ModelSelection, error) {
+func (m *Mux) decodeSessionModelRequest(r *http.Request) (session.ModelSelection, bool, error) {
 	var req sessionModelRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return session.ModelSelection{}, err
+		return session.ModelSelection{}, false, err
 	}
 	sel, err := session.NormalizeModelSelection(session.ModelSelection{
 		ProviderID:      req.ProviderID,
@@ -86,9 +89,18 @@ func (m *Mux) decodeSessionModelRequest(r *http.Request) (session.ModelSelection
 		ReasoningEffort: req.ReasoningEffort,
 	}, session.ModelLookupForConfig(m.configSvc))
 	if err != nil {
-		return session.ModelSelection{}, err
+		return session.ModelSelection{}, false, err
 	}
-	return sel, nil
+	return sel, req.ConfirmCacheLoss, nil
+}
+
+// writeCacheLoss answers a switch that needs the user's confirmation first.
+func (m *Mux) writeCacheLoss(w http.ResponseWriter, loss *session.CacheLossError) {
+	m.writeJSON(w, http.StatusConflict, map[string]any{
+		"error": loss.Error(),
+		"code":  "cache_loss",
+		"cache": loss.Advice,
+	})
 }
 
 // GET /api/session/model
@@ -124,12 +136,16 @@ func (m *Mux) handleSetSessionModel(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusNotFound, map[string]string{"error": "no active session"})
 		return
 	}
-	sel, err := m.decodeSessionModelRequest(r)
+	sel, confirm, err := m.decodeSessionModelRequest(r)
 	if err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := sess.SetModelSelection(sel); err != nil {
+	if err := sess.ChangeModelSelection(sel, confirm); err != nil {
+		if loss, ok := session.IsCacheLoss(err); ok {
+			m.writeCacheLoss(w, loss)
+			return
+		}
 		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
@@ -155,9 +171,14 @@ func (m *Mux) l2SessionModelSelection(id string) (session.ModelSelection, bool) 
 
 // persistL2SessionModel stores a validated selection. A session that is not
 // loaded keeps its choice on disk so the next activation picks it up.
-func (m *Mux) persistL2SessionModel(id string, sel session.ModelSelection) error {
+func (m *Mux) persistL2SessionModel(id string, sel session.ModelSelection, confirm bool) error {
 	if sess := m.activatedL2Session(id); sess != nil {
-		return sess.SetModelSelection(sel)
+		return sess.ChangeModelSelection(sel, confirm)
+	}
+	if !confirm {
+		if err := m.checkInactiveL2CacheLoss(id, sel); err != nil {
+			return err
+		}
 	}
 	if m.l2Store != nil {
 		return m.l2Store.SetModelSelection(id, sel)
@@ -200,12 +221,16 @@ func (m *Mux) handleSetL2SessionModel(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "session id is required"})
 		return
 	}
-	sel, err := m.decodeSessionModelRequest(r)
+	sel, confirm, err := m.decodeSessionModelRequest(r)
 	if err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := m.persistL2SessionModel(id, sel); err != nil {
+	if err := m.persistL2SessionModel(id, sel, confirm); err != nil {
+		if loss, ok := session.IsCacheLoss(err); ok {
+			m.writeCacheLoss(w, loss)
+			return
+		}
 		if errors.Is(err, session.ErrL2SessionNotFound) {
 			m.writeJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
 			return
@@ -221,4 +246,19 @@ func (m *Mux) activatedL2Session(id string) *session.Session {
 		return nil
 	}
 	return m.l2Store.GetActivated(id)
+}
+
+// checkInactiveL2CacheLoss applies the cache-loss rule to a session that is not
+// loaded, from the call history its meta.json kept.
+func (m *Mux) checkInactiveL2CacheLoss(id string, next session.ModelSelection) error {
+	meta, err := session.LoadMeta(m.workDir, id)
+	if err != nil || meta == nil || meta.LastCall == nil || m.configSvc == nil {
+		return nil
+	}
+	advice := session.AssessModelSwitch(meta.LastCall, meta.Model, next,
+		session.ModelLookupForConfig(m.configSvc), session.DefaultModelLookupForConfig(m.configSvc), time.Now())
+	if advice.NeedsConfirmation() {
+		return &session.CacheLossError{Advice: advice}
+	}
+	return nil
 }

@@ -1,11 +1,28 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getSessionModel, setSessionModel } from '@/lib/api'
+import { compactSession, getSessionModel, setSessionModel } from '@/lib/api'
+import { APIError } from '@/transport/http-client'
 import { isDraftSessionId, useChatStore } from '@/stores/chatStore'
 import type {
+  CacheAdvice,
   SessionModelSelection,
   SessionModelState,
   SessionModelView,
 } from '@/types'
+
+/** A switch the server held back because it would discard a live prefix cache. */
+export interface PendingCacheLoss {
+  selection: SessionModelSelection
+  cache: CacheAdvice
+}
+
+/** `select` resolves to this when the user has to confirm before anything changes. */
+export const NEEDS_CONFIRMATION = 'needs-confirmation' as const
+
+function cacheLossOf(err: unknown): CacheAdvice | null {
+  if (!(err instanceof APIError) || err.status !== 409 || err.code !== 'cache_loss') return null
+  const cache = err.details?.cache as CacheAdvice | undefined
+  return cache ?? null
+}
 
 /** The view a composer reports for a selection the server has not seen yet. */
 function unstartedStateFor(selection: SessionModelSelection | null): SessionModelState {
@@ -48,6 +65,7 @@ export function useSessionModel(sessionId?: string) {
   )
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [pendingLoss, setPendingLoss] = useState<PendingCacheLoss | null>(null)
 
   useEffect(() => {
     // Nothing to ask: there is no session endpoint for an unstarted chat, and a
@@ -76,24 +94,27 @@ export function useSessionModel(sessionId?: string) {
     }
   }, [sessionId, unstarted, setSessionModelState])
 
-  const select = useCallback(
-    async (selection: SessionModelSelection): Promise<SessionModelState | null> => {
-      if (unstarted) {
-        const next = cleared(selection) ? null : selection
-        // The placeholder owns the choice until its session exists; the welcome
-        // screen keeps one pending choice for the chat it is about to create.
-        if (draft && sessionId) setDraftModel(sessionId, next)
-        else setPendingModel(next)
-        return unstartedStateFor(next)
-      }
+  const apply = useCallback(
+    async (
+      selection: SessionModelSelection,
+      confirmCacheLoss: boolean,
+    ): Promise<SessionModelState | typeof NEEDS_CONFIRMATION | null> => {
       setSaving(true)
       setError(null)
       try {
-        const next = await setSessionModel(sessionId, selection)
+        const next = confirmCacheLoss
+          ? await setSessionModel(sessionId, selection, { confirmCacheLoss: true })
+          : await setSessionModel(sessionId, selection)
         setState(next)
         if (sessionId) setSessionModelState(sessionId, next)
         return next
       } catch (err) {
+        const cache = cacheLossOf(err)
+        if (cache) {
+          // Nothing changed on the server; ask the user before retrying.
+          setPendingLoss({ selection, cache })
+          return NEEDS_CONFIRMATION
+        }
         setError(err instanceof Error ? err.message : String(err))
         // Roll the UI back to what the server actually holds.
         try {
@@ -108,8 +129,57 @@ export function useSessionModel(sessionId?: string) {
         setSaving(false)
       }
     },
-    [draft, sessionId, setDraftModel, setPendingModel, setSessionModelState, unstarted]
+    [sessionId, setSessionModelState]
   )
+
+  useEffect(() => {
+    // A held-back switch belongs to the chat it was made in.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPendingLoss(null)
+  }, [sessionId])
+
+  const select = useCallback(
+    async (
+      selection: SessionModelSelection,
+    ): Promise<SessionModelState | typeof NEEDS_CONFIRMATION | null> => {
+      if (unstarted) {
+        const next = cleared(selection) ? null : selection
+        // The placeholder owns the choice until its session exists; the welcome
+        // screen keeps one pending choice for the chat it is about to create.
+        if (draft && sessionId) setDraftModel(sessionId, next)
+        else setPendingModel(next)
+        return unstartedStateFor(next)
+      }
+      return apply(selection, false)
+    },
+    [apply, draft, sessionId, setDraftModel, setPendingModel, unstarted]
+  )
+
+  /** Applies the held-back switch, optionally compacting first to shrink the re-read. */
+  const confirmCacheLoss = useCallback(
+    async (options: { compact?: boolean } = {}): Promise<boolean> => {
+      const held = pendingLoss
+      if (!held || !sessionId) return false
+      if (options.compact) {
+        setSaving(true)
+        try {
+          await compactSession(sessionId)
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err))
+          setSaving(false)
+          return false
+        }
+        setSaving(false)
+      }
+      setPendingLoss(null)
+      // After a compaction the cache is gone anyway, so the switch is confirmed.
+      const next = await apply(held.selection, true)
+      return next !== null && next !== NEEDS_CONFIRMATION
+    },
+    [apply, pendingLoss, sessionId]
+  )
+
+  const dismissCacheLoss = useCallback(() => setPendingLoss(null), [])
 
   const chosen = draft ? draftModel : pendingModel
   return {
@@ -117,5 +187,8 @@ export function useSessionModel(sessionId?: string) {
     saving: unstarted ? false : saving,
     error,
     select,
+    pendingCacheLoss: pendingLoss,
+    confirmCacheLoss,
+    dismissCacheLoss,
   }
 }

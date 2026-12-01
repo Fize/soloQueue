@@ -673,6 +673,27 @@ func (m *Mux) handleCancelSession(w http.ResponseWriter, r *http.Request) {
 	m.writeJSON(w, http.StatusOK, map[string]string{"status": "cancelled"})
 }
 
+// handleCompactSession summarizes older context so a model switch has little
+// left to re-read. It is the "compact first" branch of the cache-loss prompt.
+func (m *Mux) handleCompactSession(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SessionID string `json:"session_id"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	sess := m.resolveSession(r.Context(), req.SessionID)
+	if sess == nil {
+		m.writeJSON(w, http.StatusNotFound, map[string]string{"error": "no active session"})
+		return
+	}
+	if _, err := sess.Compact(r.Context()); err != nil {
+		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	m.persistL2ContextUsage(req.SessionID, sess)
+	m.writeJSON(w, http.StatusOK, map[string]string{"status": "compacted"})
+}
+
 func (m *Mux) handleClearSession(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		SessionID string `json:"session_id"`

@@ -52,6 +52,12 @@ type Usage struct {
 	InputTokens, OutputTokens, TotalTokens int
 	CacheHitTokens, CacheMissTokens        int
 	CacheDetailsReported                   bool
+	// UsageType is the call's usage dimension ("chat", "compactor", ...), so a
+	// consumer can tell the main conversation apart from side calls.
+	UsageType string
+	// ProviderID and ModelID identify who served the call, so a consumer can
+	// tell a prefix cache built by one model from another's.
+	ProviderID, ModelID string
 }
 
 func WithContext(ctx context.Context, teamID, usageType string) context.Context {

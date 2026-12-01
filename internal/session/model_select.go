@@ -25,7 +25,10 @@ func (m ModelSelection) IsAuto() bool { return m.ModelID == "" }
 // ModelSpec is the resolved shape of a selectable model. It keeps the session
 // layer free of the settings schema.
 type ModelSpec struct {
-	ProviderID    string
+	ProviderID string
+	// BaseURL is the provider endpoint. It identifies who serves the model,
+	// which decides how long that provider keeps a prompt prefix cached.
+	BaseURL       string
 	APIModel      string
 	Name          string
 	ContextWindow int
@@ -52,7 +55,7 @@ func ModelLookupForConfig(cfg *config.GlobalService) ModelLookup {
 		return nil
 	}
 	return func(providerID, modelID string) (ModelSpec, bool) {
-		return modelSpecFromConfig(cfg.EnabledModel(providerID, modelID))
+		return modelSpecFromConfig(cfg, cfg.EnabledModel(providerID, modelID))
 	}
 }
 
@@ -63,7 +66,7 @@ func DefaultModelLookupForConfig(cfg *config.GlobalService) DefaultModelLookup {
 		return nil
 	}
 	return func() (ModelSpec, bool) {
-		return modelSpecFromConfig(cfg.DefaultModel())
+		return modelSpecFromConfig(cfg, cfg.DefaultModel())
 	}
 }
 
@@ -83,9 +86,13 @@ func DefaultModelLookupForStack(rt *runtime.Stack) DefaultModelLookup {
 	return DefaultModelLookupForConfig(rt.Settings)
 }
 
-func modelSpecFromConfig(model *config.LLMModel) (ModelSpec, bool) {
+func modelSpecFromConfig(cfg *config.GlobalService, model *config.LLMModel) (ModelSpec, bool) {
 	if model == nil {
 		return ModelSpec{}, false
+	}
+	baseURL := ""
+	if provider := cfg.ProviderByID(model.ProviderID); provider != nil {
+		baseURL = provider.BaseURL
 	}
 	apiModel := model.APIModel
 	if apiModel == "" {
@@ -93,6 +100,7 @@ func modelSpecFromConfig(model *config.LLMModel) (ModelSpec, bool) {
 	}
 	return ModelSpec{
 		ProviderID:       model.ProviderID,
+		BaseURL:          baseURL,
 		APIModel:         apiModel,
 		Name:             model.Name,
 		ContextWindow:    model.ContextWindow,
@@ -279,28 +287,43 @@ func modelOverrideFromSpec(spec ModelSpec, reasoningEffort string) iface.ModelOv
 // ModelCommand applies a /model argument and returns the reply text. It is
 // shared by the Web Console and every channel bridge.
 func (s *Session) ModelCommand(arg string) string {
-	arg = strings.TrimSpace(arg)
-	if arg == "" || strings.EqualFold(arg, "show") {
+	fields := strings.Fields(arg)
+	confirm := false
+	kept := fields[:0:0]
+	for _, f := range fields {
+		if f == "--yes" || f == "-y" {
+			confirm = true
+			continue
+		}
+		kept = append(kept, f)
+	}
+	fields = kept
+	if len(fields) == 0 || strings.EqualFold(fields[0], "show") {
 		return s.describeModelSelection()
 	}
-	if strings.EqualFold(arg, "auto") || strings.EqualFold(arg, "reset") {
-		if err := s.SetModelSelection(ModelSelection{}); err != nil {
+	if strings.EqualFold(fields[0], "auto") || strings.EqualFold(fields[0], "reset") {
+		if err := s.ChangeModelSelection(ModelSelection{}, confirm); err != nil {
+			if loss, ok := IsCacheLoss(err); ok {
+				return cacheLossReply(loss, "/model auto --yes")
+			}
 			return "Model was not reset: " + err.Error()
 		}
 		return "Model: auto (configured default)"
 	}
 
-	fields := strings.Fields(arg)
 	providerID, modelID, ok := strings.Cut(fields[0], ":")
 	if !ok || providerID == "" || modelID == "" {
-		return fmt.Sprintf("Usage: /model <provider:model> [%s] (model-declared), /model auto. Unrecognized reference %q.",
+		return fmt.Sprintf("Usage: /model <provider:model> [%s] (model-declared) [--yes], /model auto. Unrecognized reference %q.",
 			strings.Join(config.ReasoningEffortVocabulary, "|"), fields[0])
 	}
 	sel := ModelSelection{ProviderID: providerID, ModelID: modelID}
 	if len(fields) > 1 {
 		sel.ReasoningEffort = fields[1]
 	}
-	if err := s.SetModelSelection(sel); err != nil {
+	if err := s.ChangeModelSelection(sel, confirm); err != nil {
+		if loss, ok := IsCacheLoss(err); ok {
+			return cacheLossReply(loss, "/model "+sel.ProviderID+":"+sel.ModelID+effortSuffixPlain(sel.ReasoningEffort)+" --yes")
+		}
 		return "Model not changed: " + err.Error()
 	}
 	if !sel.IsAuto() {
@@ -315,6 +338,18 @@ func (s *Session) describeModelSelection() string {
 		return "Model: auto (configured default)"
 	}
 	return "Model: " + sel.ProviderID + ":" + sel.ModelID + effortSuffix(sel.ReasoningEffort)
+}
+
+func cacheLossReply(loss *CacheLossError, repeat string) string {
+	return fmt.Sprintf("Model not changed: this conversation's cache was built by %s, and switching model discards it. Repeat to confirm: %s",
+		loss.Advice.Model, repeat)
+}
+
+func effortSuffixPlain(effort string) string {
+	if effort == "" {
+		return ""
+	}
+	return " " + effort
 }
 
 func effortSuffix(effort string) string {

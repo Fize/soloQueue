@@ -11,12 +11,15 @@ export type ConditionalResponse<T> =
 export class APIError extends Error {
   status: number
   code?: string
+  /** Structured fields of a JSON error body beyond `error` and `code`. */
+  details?: Record<string, unknown>
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, details?: Record<string, unknown>) {
     super(message)
     this.name = 'APIError'
     this.status = status
     this.code = code
+    this.details = details
   }
 }
 
@@ -42,15 +45,18 @@ async function throwAPIError(response: Response): Promise<never> {
   const body = await response.text()
   let message = response.statusText || `HTTP ${response.status}`
   let code: string | undefined
+  let details: Record<string, unknown> | undefined
   try {
-    const parsed = JSON.parse(body) as { error?: string; code?: string }
+    const parsed = JSON.parse(body) as { error?: string; code?: string } & Record<string, unknown>
     if (parsed.error) message = parsed.error
     code = parsed.code
+    const { error: _error, code: _code, ...rest } = parsed
+    if (Object.keys(rest).length > 0) details = rest
   } catch {
     // Do not surface arbitrary non-JSON response bodies in the UI. They may
     // contain proxy diagnostics, HTML, or other data unrelated to the API.
   }
-  throw new APIError(message, response.status, code)
+  throw new APIError(message, response.status, code, details)
 }
 
 async function send(

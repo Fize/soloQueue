@@ -48,6 +48,10 @@ type SessionMeta struct {
 	// work must not move a session, or concurrent chats keep swapping places.
 	LastInputAt time.Time    `json:"last_input_at,omitempty"`
 	Usage       SessionUsage `json:"usage,omitempty"`
+	// LastCall describes the latest main-conversation LLM call of the current
+	// context. It is cleared by compaction and clear, because both rewrite the
+	// prefix a provider could have cached.
+	LastCall *LastCall `json:"last_call,omitempty"`
 }
 
 // SessionUsage stores lifetime token totals and compact-delimited cache phases.

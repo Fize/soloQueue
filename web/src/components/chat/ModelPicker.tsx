@@ -38,8 +38,8 @@ export interface ModelPickerProps {
   disabled?: boolean
   /** Composer width tier; narrows the trigger and hides the effort text. */
   tier?: ComposerTier
-  /** Resolves false when the server rejected the change. */
-  onSelect: (selection: SessionModelSelection) => Promise<boolean> | boolean | void
+  /** Resolves false when the server rejected the change; undefined while it waits on the user. */
+  onSelect: (selection: SessionModelSelection) => Promise<boolean | void> | boolean | void
 }
 
 function effortLabel(value: string): string {

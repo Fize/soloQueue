@@ -1,12 +1,14 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useSessionModel } from './useSessionModel'
-import { getSessionModel, setSessionModel } from '@/lib/api'
+import { NEEDS_CONFIRMATION, useSessionModel } from './useSessionModel'
+import { compactSession, getSessionModel, setSessionModel } from '@/lib/api'
+import { APIError } from '@/transport/http-client'
 import { useChatStore } from '@/stores/chatStore'
 
 vi.mock('@/lib/api', () => ({
   getSessionModel: vi.fn(),
   setSessionModel: vi.fn(),
+  compactSession: vi.fn(),
 }))
 
 const serverState = {
@@ -132,5 +134,94 @@ describe('useSessionModel', () => {
 
     await waitFor(() => expect(getSessionModel).toHaveBeenCalledTimes(2))
     expect(second.result.current.state?.selection?.model_id).toBe('kimi-k3')
+  })
+
+  describe('cache loss confirmation', () => {
+    const cache = { state: 'warm' as const, model: 'Kimi K3.1 Pro' }
+    const target = { provider_id: 'tencent', model_id: 'kimi-k3' }
+    const held = () =>
+      new APIError('switching model discards cached tokens', 409, 'cache_loss', { cache })
+
+    it('holds the switch back and keeps the displayed model', async () => {
+      vi.mocked(setSessionModel).mockRejectedValueOnce(held())
+      const { result } = renderHook(() => useSessionModel('l1'))
+      await waitFor(() => expect(getSessionModel).toHaveBeenCalled())
+
+      let outcome: unknown
+      await act(async () => {
+        outcome = await result.current.select(target)
+      })
+
+      expect(outcome).toBe(NEEDS_CONFIRMATION)
+      expect(result.current.pendingCacheLoss).toEqual({ selection: target, cache })
+      expect(result.current.error).toBeNull()
+    })
+
+    it('retries with the confirmation flag once the user agrees', async () => {
+      vi.mocked(setSessionModel).mockRejectedValueOnce(held()).mockResolvedValueOnce(serverState)
+      const { result } = renderHook(() => useSessionModel('l1'))
+      await act(async () => {
+        await result.current.select(target)
+      })
+
+      await act(async () => {
+        await result.current.confirmCacheLoss()
+      })
+
+      expect(compactSession).not.toHaveBeenCalled()
+      expect(setSessionModel).toHaveBeenLastCalledWith('l1', target, { confirmCacheLoss: true })
+      expect(result.current.pendingCacheLoss).toBeNull()
+      expect(result.current.state).toEqual(serverState)
+    })
+
+    it('compacts before switching when asked to', async () => {
+      vi.mocked(setSessionModel).mockRejectedValueOnce(held()).mockResolvedValueOnce(serverState)
+      vi.mocked(compactSession).mockResolvedValueOnce(undefined)
+      const { result } = renderHook(() => useSessionModel('l1'))
+      await act(async () => {
+        await result.current.select(target)
+      })
+
+      await act(async () => {
+        await result.current.confirmCacheLoss({ compact: true })
+      })
+
+      expect(compactSession).toHaveBeenCalledWith('l1')
+      expect(vi.mocked(compactSession).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(setSessionModel).mock.invocationCallOrder[1],
+      )
+      expect(setSessionModel).toHaveBeenLastCalledWith('l1', target, { confirmCacheLoss: true })
+    })
+
+    it('does not switch when compaction fails', async () => {
+      vi.mocked(setSessionModel).mockRejectedValueOnce(held())
+      vi.mocked(compactSession).mockRejectedValueOnce(new Error('compact failed'))
+      const { result } = renderHook(() => useSessionModel('l1'))
+      await act(async () => {
+        await result.current.select(target)
+      })
+
+      let ok = true
+      await act(async () => {
+        ok = await result.current.confirmCacheLoss({ compact: true })
+      })
+
+      expect(ok).toBe(false)
+      expect(setSessionModel).toHaveBeenCalledTimes(1)
+      expect(result.current.error).toBe('compact failed')
+    })
+
+    it('drops a held-back switch on cancel', async () => {
+      vi.mocked(setSessionModel).mockRejectedValueOnce(held())
+      const { result } = renderHook(() => useSessionModel('l1'))
+      await act(async () => {
+        await result.current.select(target)
+      })
+
+      act(() => result.current.dismissCacheLoss())
+
+      expect(result.current.pendingCacheLoss).toBeNull()
+      expect(setSessionModel).toHaveBeenCalledTimes(1)
+    })
   })
 })

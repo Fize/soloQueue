@@ -146,6 +146,13 @@ export interface SessionModelView {
   name?: string;
 }
 
+/** What switching away from the current model would cost in prefix cache. */
+export interface CacheAdvice {
+  state: 'none' | 'cold' | 'partial' | 'warm';
+  /** Display name of the model the conversation cache was built by. */
+  model?: string;
+}
+
 export interface SessionModelState {
   selection: SessionModelView | null;
   effective: SessionModelView | null;

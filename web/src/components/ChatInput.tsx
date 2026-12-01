@@ -11,6 +11,8 @@ import { useRuntimeStore } from '@/stores/runtimeStore'
 import { useWorkspaceCapabilities } from '@/hooks/useWorkspaceCapabilities'
 import { ChatInputAutocomplete, BUILTIN_SLASH_COMMANDS, type ChatInputAutocompleteHandle } from './ChatInputAutocomplete'
 import { ModelPicker, type ComposerTier } from './chat/ModelPicker'
+import { CacheLossDialog } from './chat/CacheLossDialog'
+import { NEEDS_CONFIRMATION } from '@/hooks/useSessionModel'
 import { useSessionModel } from '@/hooks/useSessionModel'
 import { ChatInputAttachments, type Attachment } from './ChatInputAttachments'
 import { clearChatDraft, getChatDraft, setChatDraft } from './chat/chatDrafts'
@@ -1043,8 +1045,18 @@ export function ChatInput({
             disabled={disabled}
             onSelect={async (selection) => {
               const next = await sessionModel.select(selection)
+              // A held-back switch is neither a failure nor applied yet: the
+              // cache-loss dialog owns the next step, so report nothing.
+              if (next === NEEDS_CONFIRMATION) return undefined
               return !!next
             }}
+          />
+          <CacheLossDialog
+            cache={sessionModel.pendingCacheLoss?.cache ?? null}
+            busy={sessionModel.saving}
+            onSwitch={() => void sessionModel.confirmCacheLoss()}
+            onCompactAndSwitch={() => void sessionModel.confirmCacheLoss({ compact: true })}
+            onCancel={sessionModel.dismissCacheLoss}
           />
 
           {ctxwinLimit > 0 && (

@@ -373,6 +373,7 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 		r.Get("/transcript", m.handleSessionTranscript)
 		r.Post("/cancel", m.handleCancelSession)
 		r.Post("/clear", m.handleClearSession)
+		r.Post("/compact", m.handleCompactSession)
 		r.Post("/rewind", m.handleRewindSession)
 		r.Post("/delete", m.handleDeleteSessionMessages)
 		r.Get("/list", m.handleListSessions)
