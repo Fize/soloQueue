@@ -117,11 +117,8 @@ func TestBuildPrompt_Integration(t *testing.T) {
 	if !contains(result, "Test User") {
 		t.Error("missing user context")
 	}
-	if !contains(result, "<plan_before_action>") {
-		t.Error("missing <plan_before_action> section when planDir is provided")
-	}
-	if !contains(result, "/home/user/.soloqueue/plan") {
-		t.Error("missing plan directory path in plan_before_action section")
+	if !contains(result, "/home/user/.soloqueue/plan/YYYY-MM-DD/<slug>.md") {
+		t.Error("missing plan directory path in shared rules when planDir is provided")
 	}
 }
 
@@ -144,8 +141,8 @@ func TestBuildPrompt_NoUserCtx(t *testing.T) {
 	if !contains(result, "No Teams are currently available") {
 		t.Error("should contain fallback routing message for empty leaders")
 	}
-	if !contains(result, "<plan_before_action>") {
-		t.Error("missing <plan_before_action> section when planDir is provided")
+	if !contains(result, "YYYY-MM-DD/<slug>.md") {
+		t.Error("missing plan location in shared rules when planDir is provided")
 	}
 }
 

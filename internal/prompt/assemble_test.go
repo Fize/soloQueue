@@ -49,11 +49,11 @@ func TestAssembleWithXML_Full(t *testing.T) {
 	if strings.Contains(result, "### User-Facing Boundary") || strings.Contains(result, "### Memory Boundary") {
 		t.Error("prompt should not expose internal boundary headings")
 	}
-	if !strings.Contains(result, "<plan_before_action>") {
-		t.Error("missing plan_before_action section when planDir is provided")
+	if strings.Contains(result, "<plan_before_action>") {
+		t.Error("plan_before_action is replaced by the shared rules")
 	}
-	if !strings.Contains(result, "/home/user/.soloqueue/plan") {
-		t.Error("missing plan directory path in plan_before_action section")
+	if !strings.Contains(result, "/home/user/.soloqueue/plan/YYYY-MM-DD/<slug>.md") {
+		t.Error("missing plan directory path in shared rules")
 	}
 }
 
@@ -141,18 +141,13 @@ func TestAssembleWithXML_EmptyPlanDir(t *testing.T) {
 		nil,
 	)
 
-	if strings.Contains(result, "<plan_before_action>") {
-		t.Error("plan_before_action section should be omitted when planDir is empty")
+	// The explore directory is rendered regardless of planDir; an empty planDir
+	// falls back to .soloqueue/plan.
+	if !strings.Contains(result, "/home/user/.soloqueue/explore/<task-slug>.md") {
+		t.Error("shared rules should contain explore directory path")
 	}
-	// exploration_artifacts is always injected regardless of planDir
-	if !strings.Contains(result, "<exploration_artifacts>") {
-		t.Error("exploration_artifacts section should always be present")
-	}
-	if !strings.Contains(result, "/home/user/.soloqueue/explore") {
-		t.Error("exploration_artifacts should contain explore directory path")
-	}
-	if !strings.Contains(result, "same-day") {
-		t.Error("exploration_artifacts should mention same-day freshness window")
+	if !strings.Contains(result, ".soloqueue/plan/YYYY-MM-DD/<slug>.md") {
+		t.Error("empty planDir should fall back to .soloqueue/plan")
 	}
 }
 
@@ -171,17 +166,17 @@ func TestAssembleWithXML_ContainsExplorationArtifacts(t *testing.T) {
 		nil,
 	)
 
-	if !strings.Contains(result, "<exploration_artifacts>") {
-		t.Error("exploration_artifacts section should be present")
+	if strings.Contains(result, "<exploration_artifacts>") {
+		t.Error("exploration_artifacts is replaced by the shared rules")
 	}
-	if !strings.Contains(result, "/home/user/.soloqueue/explore") {
-		t.Error("exploration_artifacts should contain explore directory path")
+	if !strings.Contains(result, "/home/user/.soloqueue/explore/<task-slug>.md") {
+		t.Error("shared rules should contain explore directory path")
 	}
-	if !strings.Contains(result, "same-day") {
-		t.Error("exploration_artifacts should mention same-day freshness window")
+	if !strings.Contains(result, "Reuse a same-day artifact") {
+		t.Error("shared rules should mention same-day reuse")
 	}
-	if !strings.Contains(result, "Complex investigations") {
-		t.Error("exploration_artifacts should mention when to save")
+	if !strings.Contains(result, "need no plan or artifact") {
+		t.Error("shared rules should say when no artifact is needed")
 	}
 }
 
@@ -252,13 +247,8 @@ func TestAssembleWithXML_PermanentMemoryIsSelective(t *testing.T) {
 	if strings.Contains(result, "At the start of a session") || strings.Contains(result, "Auto-Search") {
 		t.Fatal("permanent memory instructions should not require automatic recall")
 	}
-	for _, instructions := range []string{result} {
-		if !strings.Contains(instructions, "replaces_content_hash") {
-			t.Fatal("permanent memory instructions should explain explicit replacement")
-		}
-		if !strings.Contains(instructions, "as_of") {
-			t.Fatal("permanent memory instructions should explain historical recall")
-		}
+	if !strings.Contains(result, "recall the current subject first") {
+		t.Fatal("permanent memory instructions should explain explicit replacement")
 	}
 }
 
@@ -377,7 +367,7 @@ func TestAssembledContractsDoNotOverrideRoutingOrReadOnlyWork(t *testing.T) {
 			t.Errorf("contradictory instruction: %s", obsolete)
 		}
 	}
-	for _, required := range []string{"Available Teams for matching-domain work or explicit Team requests", "research-lead", "Follow the executor-selection policy first", "read-only", "PLAN_REVIEW_REQUIRED", "optional", "### Memory Use"} {
+	for _, required := range []string{"Available Teams for matching-domain work or explicit Team requests", "research-lead", "read-only", "PLAN_REVIEW_REQUIRED", "self-contained", "### Memory Use"} {
 		if !strings.Contains(got, required) {
 			t.Errorf("missing instruction: %s", required)
 		}
@@ -410,17 +400,15 @@ func TestAssembledL1PromptOmitsSupervisorSkillSteps(t *testing.T) {
 		}
 	}
 	for _, required := range []string{
-		"before proceeding with execution or producing the requested analysis, advice, design, or other content",
-		"Reassess when the goal, scope, or required method changes materially",
-		"Reuse instructions already available when they cover the work",
-		"load only missing applicable instructions or required dependencies",
+		"If one clearly applies and its instructions are not already loaded, invoke it first",
+		"follow the supplied instructions without restarting it",
 	} {
 		if !strings.Contains(got, required) {
 			t.Errorf("assembled L1 prompt missing %q", required)
 		}
 	}
-	if strings.Count(got, "# Skill Use\n") != 1 {
-		t.Fatal("L1 prompt should inject the shared Skill Use policy exactly once")
+	if strings.Count(got, "- Skills: before the work") != 1 {
+		t.Fatal("L1 prompt should inject the shared Skill rule exactly once")
 	}
 	for _, forbidden := range []string{
 		"# Skill Selection",
@@ -433,10 +421,10 @@ func TestAssembledL1PromptOmitsSupervisorSkillSteps(t *testing.T) {
 			t.Errorf("L1 prompt retains conflicting Skill instruction %q", forbidden)
 		}
 	}
-	if strings.Count(got, "# Strict Scope Adherence") != 1 {
-		t.Fatalf("L1 prompt should inject strict-scope guidance once, got %d", strings.Count(got, "# Strict Scope Adherence"))
+	if strings.Count(got, "do not expand scope or change unrelated behavior") != 1 {
+		t.Fatal("L1 prompt should inject strict-scope guidance once")
 	}
-	if !strings.Contains(got, "delegate to a suitable listed Team") || !strings.Contains(got, "dynamic_worker=true") {
+	if !strings.Contains(got, "delegate to a suitable listed Team") || !strings.Contains(got, "create a temporary executor") {
 		t.Fatal("L1 prompt should describe delegation and temporary executor policy")
 	}
 }

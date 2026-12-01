@@ -1125,7 +1125,7 @@ func buildL2SystemPrompt(tmpl AgentTemplate, templates map[string]AgentTemplate,
 	// ── Stable identity and framework prefix ─────────────────────────────
 	// Keep the immutable contract before the dynamic target catalogs so repeated
 	// turns can reuse the largest stable prompt prefix.
-	b.WriteString("# Working Directory\n\nAll file and tool operations execute in the current working directory (CWD) by default. Relative file paths and shell commands operate natively in this directory. If needed, you can use `pwd` or directory inspection commands to verify the absolute path.\n\n")
+	b.WriteString("# Working Directory\n\nFile and shell operations run in the current working directory by default; relative paths resolve against it.\n\n")
 
 	// Inject the supervisor-specific executor policy. The dynamic worker and
 	// visible-target sections below provide data only; they do not redefine it.
@@ -1143,16 +1143,8 @@ func buildL2SystemPrompt(tmpl AgentTemplate, templates map[string]AgentTemplate,
 		b.WriteString(prompt.MemoryEngineSection)
 		b.WriteString("\n\n")
 	}
-	b.WriteString(strings.ReplaceAll(prompt.SharedAgentRules, "{{EXPLORE_DIR}}", exploreDir))
-	b.WriteString(prompt.L2SkillExecutionContract)
-	b.WriteString(strings.ReplaceAll(prompt.L2EnforcedDirectivesPart1, "{{PLAN_DIR}}", planDir))
-	if planDir != "" {
-		planSection := strings.ReplaceAll(prompt.L2EnforcedPlanSection, "{{PLAN_DIR}}", planDir)
-		planSection = strings.ReplaceAll(planSection, "{{PLAN_DOC_FORMAT}}", prompt.PlanDocumentFormat)
-		b.WriteString(planSection)
-	}
-	b.WriteString(strings.ReplaceAll(prompt.L2EnforcedDirectivesPart2, "{{PLAN_DIR}}", planDir))
-	b.WriteString(strings.ReplaceAll(prompt.L2EnforcedPostPlan, "{{PLAN_DIR}}", planDir))
+	b.WriteString(prompt.RenderSharedRules(planDir, exploreDir))
+	b.WriteString(prompt.L2Directives)
 	if hasMCPServer(tmpl.MCPServers, "builtin-lsp") {
 		b.WriteString(prompt.LSPToolAwarenessSection)
 	}
@@ -1268,14 +1260,13 @@ func buildL3SystemPrompt(tmpl AgentTemplate, groups map[string]prompt.GroupFile,
 	}
 
 	// ── Working Directory (Static instructions for 100% prompt cache hit rate) ──
-	b.WriteString("# Working Directory\n\nAll file and tool operations execute in the current working directory (CWD) by default. Relative file paths and shell commands operate natively in this directory. If needed, you can use `pwd` or directory inspection commands to verify the absolute path.\n\n")
+	b.WriteString("# Working Directory\n\nFile and shell operations run in the current working directory by default; relative paths resolve against it.\n\n")
 
 	// ── Segment 2: Framework Mandatory Area ──────────────────────────────
 	b.WriteString(prompt.EnvSection(workDir, exploreDir, false, false))
 	b.WriteString("\n\n")
-	b.WriteString(strings.ReplaceAll(prompt.SharedAgentRules, "{{EXPLORE_DIR}}", exploreDir))
-	b.WriteString(strings.ReplaceAll(prompt.L3EnforcedDirectives, "{{PLAN_DIR}}", planDir))
-	b.WriteString(strings.ReplaceAll(prompt.L3EnforcedPostPlan, "{{PLAN_DIR}}", planDir))
+	b.WriteString(prompt.RenderSharedRules(planDir, exploreDir))
+	b.WriteString(prompt.L3Directives)
 	if hasMCPServer(tmpl.MCPServers, "builtin-lsp") {
 		b.WriteString(prompt.LSPToolAwarenessSection)
 	}

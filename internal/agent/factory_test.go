@@ -713,23 +713,14 @@ func TestDefaultFactory_Create_NoResolver_SkipsValidation(t *testing.T) {
 
 // ─── L2 System Prompt Clarification Rule tests ────────────────────────
 
-func TestL2EnforcedDirectives_ContainsClarificationRule(t *testing.T) {
-	if !strings.Contains(prompt.L2EnforcedDirectivesPart2, "Clarification Before Delegation") {
-		t.Error("prompt.L2EnforcedDirectivesPart2 should contain 'Clarification Before Delegation'")
-	}
+func TestL2Policy_ContainsClarificationRule(t *testing.T) {
 	for _, required := range []string{
-		"resolve missing information from available context or tools first",
-		"only for critical information that blocks correct execution",
-		"cannot be reasonably inferred or defaulted",
-		"Never delegate ambiguous tasks",
-		"concise natural-language questions for both users and agents",
-		"no fixed response schema is required",
-		"all blocking questions at once, at most 5",
-		"short options only when they help",
-		"only the blocker, necessary questions, and context the recipient lacks",
-		"Omit repeated task summaries, conversation history, and redundant acknowledgments",
+		"Resolve missing information from context or tools first",
+		"only unresolved blocking questions",
+		"together in one turn, in concise natural language",
+		"send only the blocker and the context the recipient lacks",
 	} {
-		if !strings.Contains(prompt.L2EnforcedDirectivesPart2, required) {
+		if !strings.Contains(prompt.L2ExecutionOwnershipPolicy, required) {
 			t.Errorf("clarification rule missing %q", required)
 		}
 	}
@@ -823,11 +814,11 @@ func TestBuildL2SystemPrompt_ContainsClarificationProtocol(t *testing.T) {
 	}
 
 	// Segment 3: clarification protocol
-	if !strings.Contains(prompt, "Clarification Before Delegation") {
+	if !strings.Contains(prompt, "Resolve missing information from context or tools first") {
 		t.Error("L2 prompt should contain clarification rule")
 	}
-	if !strings.Contains(prompt, "concise natural-language questions for both users and agents") {
-		t.Error("L2 prompt should use concise clarification for both users and agents")
+	if !strings.Contains(prompt, "together in one turn, in concise natural language") {
+		t.Error("L2 prompt should use concise clarification")
 	}
 	for _, retired := range []string{"need_clarification", "return a structured clarification request", `"status":`, `"questions":`} {
 		if strings.Contains(prompt, retired) {
@@ -836,68 +827,49 @@ func TestBuildL2SystemPrompt_ContainsClarificationProtocol(t *testing.T) {
 	}
 
 	// Segment 3: exploration artifacts
-	if !strings.Contains(prompt, "Exploration Artifacts") {
-		t.Error("L2 prompt should contain exploration artifacts rule")
+	if !strings.Contains(prompt, "exploration artifacts at explore//<task-slug>.md") {
+		t.Error("L2 prompt should contain the explore directory path")
 	}
-	if !strings.Contains(prompt, "explore/") {
-		t.Error("L2 prompt should contain explore directory path")
-	}
-	if !strings.Contains(prompt, "same-day") {
-		t.Error("L2 prompt should mention same-day freshness window")
+	if !strings.Contains(prompt, "same-day artifact") {
+		t.Error("L2 prompt should mention same-day reuse")
 	}
 }
 
 // ─── L2/L3 Enforced Directives: "Plan Before Action" rule tests ───────────
 
-func TestL2EnforcedDirectives_ContainsPlanBeforeExecutionRule(t *testing.T) {
-	combined := prompt.L2EnforcedDirectivesPart1 + prompt.L2EnforcedPlanSection + prompt.L2EnforcedDirectivesPart2 + prompt.L2EnforcedPostPlan
-	if !strings.Contains(combined, "MANDATORY Plan Before Execution") {
-		t.Error("L2 enforced directives should contain 'MANDATORY Plan Before Execution' rule")
+func TestL2Directives_ContainsPlanContract(t *testing.T) {
+	for _, required := range []string{"# Plans", "PLAN_REVIEW_REQUIRED", "Plan <path> approved", "run in parallel"} {
+		if !strings.Contains(prompt.L2Directives, required) {
+			t.Errorf("L2 directives missing %q", required)
+		}
 	}
 }
 
-func TestL2EnforcedDirectives_ContainsExploreDirPlaceholder(t *testing.T) {
-	if !strings.Contains(prompt.SharedAgentRules, "{{EXPLORE_DIR}}") {
-		t.Error("SharedAgentRules should contain '{{EXPLORE_DIR}}' placeholder")
+func TestSharedAgentRules_ContainsExplorePlaceholders(t *testing.T) {
+	for _, placeholder := range []string{"{{EXPLORE_DIR}}", "{{PLAN_DIR}}"} {
+		if !strings.Contains(prompt.SharedAgentRules, placeholder) {
+			t.Errorf("SharedAgentRules should contain %q placeholder", placeholder)
+		}
 	}
 }
 
-func TestL2EnforcedDirectives_ContainsDesignDocumentStructure(t *testing.T) {
-	combined := prompt.L2EnforcedDirectivesPart1 + prompt.L2EnforcedPlanSection + prompt.L2EnforcedDirectivesPart2 + prompt.L2EnforcedPostPlan
-	if !strings.Contains(combined, "Tasks") {
-		t.Error("L2 enforced directives should contain 'Tasks' in checklist structure")
+func TestL3Directives_ContainsWorkerContract(t *testing.T) {
+	for _, required := range []string{"Follow a supplied plan", "keep its task status current", "report options to the leader"} {
+		if !strings.Contains(prompt.L3Directives, required) {
+			t.Errorf("L3 directives missing %q", required)
+		}
 	}
-}
-
-func TestL3EnforcedDirectives_ContainsFollowThePlanRule(t *testing.T) {
-	combined := prompt.L3EnforcedDirectives + prompt.L3EnforcedPostPlan
-	if !strings.Contains(combined, "Follow the Plan") {
-		t.Error("L3 enforced directives should contain 'Follow the Plan' rule")
-	}
-}
-
-func TestL3EnforcedDirectives_ContainsExploreDirPlaceholder(t *testing.T) {
-	if !strings.Contains(prompt.SharedAgentRules, "{{EXPLORE_DIR}}") {
-		t.Error("SharedAgentRules should contain '{{EXPLORE_DIR}}' placeholder")
-	}
-}
-
-func TestL3EnforcedDirectives_ContainsDesignDocumentStructure(t *testing.T) {
-	combined := prompt.L3EnforcedDirectives + prompt.L3EnforcedPostPlan
-	if !strings.Contains(combined, "Tasks") {
-		t.Error("L3 enforced directives should contain 'Tasks' in checklist structure")
-	}
-}
-
-func TestL2L3Directives_UseSharedSkillPolicy(t *testing.T) {
-	if !strings.Contains(prompt.L2EnforcedDirectivesPart1, "Use the delegation policy for target choice") {
-		t.Error("prompt.L2EnforcedDirectivesPart1 should reference the shared delegation policy")
-	}
-	if !strings.Contains(prompt.L2SkillExecutionContract, "shared Skill Use rules") {
-		t.Error("supervisor handoff must defer Skill selection to the shared policy")
-	}
-	if strings.Contains(prompt.L3EnforcedDirectives, "# Skill") {
+	if strings.Contains(prompt.L3Directives, "# Skill") {
 		t.Error("worker directives must not duplicate the shared Skill policy")
+	}
+}
+
+func TestL2Directives_UseSharedSkillPolicy(t *testing.T) {
+	if strings.Contains(prompt.L2Directives, "Execution Ownership and Delegation") {
+		t.Error("supervisor directives must not repeat the shared delegation policy")
+	}
+	if !strings.Contains(prompt.L2Directives, "name the Skill and step") {
+		t.Error("supervisor handoff must carry Skill and step through delegation")
 	}
 }
 
@@ -907,25 +879,21 @@ func TestBuildSystemPromptsSkillInjectionBoundaries(t *testing.T) {
 	if !strings.Contains(l2, "visible Worker from your own Team") || !strings.Contains(l2, "visible peer Team") || !strings.Contains(l2, "dynamic Worker only when no suitable Worker or peer Team exists") {
 		t.Error("L2 prompt should receive the supervisor target-order policy")
 	}
-	if strings.Count(l2, "# Skill Handoff\n") != 1 || !strings.Contains(l2, "identify the Skill and step") {
+	if strings.Count(l2, "name the Skill and step") != 1 {
 		t.Error("L2 prompt should receive the supervisor Skill handoff contract once")
 	}
-	if strings.Contains(l3, "# Skill Handoff") {
+	if strings.Contains(l3, "name the Skill and step") {
 		t.Error("L3 prompt must not receive the supervisor-only Skill handoff contract")
 	}
 	for name, got := range map[string]string{"L2": l2, "L3": l3} {
 		t.Run(name, func(t *testing.T) {
-			if strings.Count(got, "# Skill Use\n") != 1 {
-				t.Error("assembled prompt must inject the shared Skill Use policy exactly once")
+			if strings.Count(got, "- Skills: before the work") != 1 {
+				t.Error("assembled prompt must inject the shared Skill rule exactly once")
 			}
 			for _, required := range []string{
-				"including for independently delegated tasks",
-				"before proceeding with execution or producing the requested analysis, advice, design, or other content",
-				"Reassess when the goal, scope, or required method changes materially",
-				"Reuse instructions already available when they cover the work",
-				"load only missing applicable instructions or required dependencies",
-				"without restarting or replacing the workflow",
-				"load supporting guidance only when needed for that step",
+				"If one clearly applies and its instructions are not already loaded, invoke it first",
+				"follow the supplied instructions without restarting it",
+				"do not invent Skill IDs or load overlapping Skills",
 			} {
 				if !strings.Contains(got, required) {
 					t.Errorf("assembled prompt missing shared Skill requirement %q", required)
@@ -952,8 +920,8 @@ func TestL2L3Directives_OmitSkillManagement(t *testing.T) {
 		name string
 		text string
 	}{
-		{"L2", prompt.L2EnforcedDirectivesPart1},
-		{"L3", prompt.L3EnforcedDirectives},
+		{"L2", prompt.L2Directives},
+		{"L3", prompt.L3Directives},
 	}
 	for _, check := range checks {
 		t.Run(check.name, func(t *testing.T) {
@@ -1074,7 +1042,7 @@ func TestBuildL2SystemPrompt_EmptyPlanDir(t *testing.T) {
 	}
 
 	// exploration artifacts should still be present even when planDir is empty
-	if !strings.Contains(prompt, "Exploration Artifacts") {
+	if !strings.Contains(prompt, "exploration artifacts at explore//<task-slug>.md") {
 		t.Error("L2 prompt should contain exploration artifacts rule even when planDir is empty")
 	}
 	if !strings.Contains(prompt, "explore/") {
@@ -1205,7 +1173,7 @@ func TestBuildL2SystemPrompt_StableFrameworkPrefixPrecedesDynamicCatalog(t *test
 	if firstMarker < 0 || secondMarker < 0 {
 		t.Fatal("expected dynamic worker catalog in both prompts")
 	}
-	framework := strings.Index(first, "========================================\nEXECUTION RULES")
+	framework := strings.Index(first, "# Rules\n")
 	if framework < 0 || framework > firstMarker {
 		t.Fatalf("framework contract should precede dynamic worker catalog: framework=%d workers=%d", framework, firstMarker)
 	}
@@ -1226,19 +1194,16 @@ func TestBuildL3SystemPrompt_ContainsFollowThePlanRule(t *testing.T) {
 	prompt := buildL3SystemPrompt(tmpl, nil, planDir, "/home/user/.soloqueue", "explore/")
 
 	// Verify L3 prompt contains "Follow the Plan" rule
-	if !strings.Contains(prompt, "Follow the Plan") {
-		t.Error("L3 prompt should contain 'Follow the Plan' rule")
+	if !strings.Contains(prompt, "Follow a supplied plan") {
+		t.Error("L3 prompt should contain the worker plan rule")
 	}
 
-	// Verify L3 prompt contains Exploration Artifacts rule
-	if !strings.Contains(prompt, "Exploration Artifacts") {
+	// Verify L3 prompt contains the exploration artifact rule
+	if !strings.Contains(prompt, "exploration artifacts at explore//<task-slug>.md") {
 		t.Error("L3 prompt should contain exploration artifacts rule")
 	}
-	if !strings.Contains(prompt, "explore/") {
-		t.Error("L3 prompt should contain explore directory path")
-	}
-	if !strings.Contains(prompt, "same-day") {
-		t.Error("L3 prompt should mention same-day freshness window")
+	if !strings.Contains(prompt, "same-day artifact") {
+		t.Error("L3 prompt should mention same-day reuse")
 	}
 }
 
@@ -1275,7 +1240,7 @@ func TestBuildL3SystemPrompt_EmptyPlanDir(t *testing.T) {
 	}
 
 	// exploration artifacts should still be present even when planDir is empty
-	if !strings.Contains(prompt, "Exploration Artifacts") {
+	if !strings.Contains(prompt, "exploration artifacts at explore//<task-slug>.md") {
 		t.Error("L3 prompt should contain exploration artifacts rule even when planDir is empty")
 	}
 	if !strings.Contains(prompt, "explore/") {
@@ -1399,22 +1364,22 @@ func TestBuildSystemPrompt_LSPToolAwareness(t *testing.T) {
 	groups := map[string]prompt.GroupFile{}
 
 	promptWithLSP := buildL2SystemPrompt(devWithLSP, templates, groups, "/plan", "/workdir", "/explore", nil, false)
-	if !strings.Contains(promptWithLSP, "LSP Code Intelligence & Navigation Tools") {
+	if !strings.Contains(promptWithLSP, "# Code Navigation") {
 		t.Error("L2 prompt should contain LSP section when builtin-lsp is in MCPServers")
 	}
 
 	promptWithoutLSP := buildL2SystemPrompt(devWithoutLSP, templates, groups, "/plan", "/workdir", "/explore", nil, false)
-	if strings.Contains(promptWithoutLSP, "LSP Code Intelligence & Navigation Tools") {
+	if strings.Contains(promptWithoutLSP, "# Code Navigation") {
 		t.Error("L2 prompt should NOT contain LSP section when builtin-lsp is omitted from MCPServers")
 	}
 
 	workerWithLSP := buildL3SystemPrompt(devWithLSP, groups, "/plan", "/workdir", "/explore")
-	if !strings.Contains(workerWithLSP, "LSP Code Intelligence & Navigation Tools") {
+	if !strings.Contains(workerWithLSP, "# Code Navigation") {
 		t.Error("L3 prompt should contain LSP section when builtin-lsp is in MCPServers")
 	}
 
 	workerWithoutLSP := buildL3SystemPrompt(devWithoutLSP, groups, "/plan", "/workdir", "/explore")
-	if strings.Contains(workerWithoutLSP, "LSP Code Intelligence & Navigation Tools") {
+	if strings.Contains(workerWithoutLSP, "# Code Navigation") {
 		t.Error("L3 prompt should NOT contain LSP section when builtin-lsp is omitted from MCPServers")
 	}
 }

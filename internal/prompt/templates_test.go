@@ -31,34 +31,28 @@ Warm, direct, and conversational. Lead with the answer. For simple questions, re
 func TestDefaultRules(t *testing.T) {
 	for _, required := range []string{
 		"### Execution Ownership and Delegation",
-		"stable task_name",
-		"self-contained task",
-		"inspect_delegation",
-		"cancel_delegation",
+		"self-contained",
+		"Never forward raw conversation history",
+		"report a cancellation only once it is confirmed",
 		"simple questions and single-step tasks directly",
 		"delegate to a suitable listed Team",
-		"dynamic_worker=true",
+		"create a temporary executor",
 	} {
 		if !strings.Contains(DefaultRules, required) {
 			t.Errorf("DefaultRules should contain the consolidated delegation contract %q", required)
 		}
 	}
-	if !strings.Contains(DefaultRules, "Clarification Handling") {
-		t.Error("DefaultRules should contain Clarification Handling")
-	}
-	if !strings.Contains(DefaultRules, "Internal runtime identifiers are never needed in a response") {
+	if !strings.Contains(DefaultRules, "do not expose internal runtime identifiers") {
 		t.Error("DefaultRules should keep runtime identifiers out of agent responses")
 	}
 }
 
 func TestDefaultRules_ConciseClarificationHandling(t *testing.T) {
 	for _, required := range []string{
-		"first resolve the questions using available context or tools",
+		"Resolve missing information from context or tools first",
 		"only unresolved blocking questions",
-		"in concise natural language, together in one turn",
-		"include the task goal, answers, and only the context needed",
-		"omit conversation history and redundant summaries",
-		"No fixed response schema is required",
+		"together in one turn, in concise natural language",
+		"send only the blocker and the context the recipient lacks",
 	} {
 		if !strings.Contains(DefaultRules, required) {
 			t.Errorf("clarification handling missing %q", required)
@@ -72,7 +66,7 @@ func TestDefaultRules_ConciseClarificationHandling(t *testing.T) {
 func TestRoleSpecificExecutionOwnershipPolicies(t *testing.T) {
 	for _, required := range []string{
 		"delegate to a suitable listed Team",
-		"dynamic_worker=true",
+		"create a temporary executor",
 	} {
 		if !strings.Contains(L1ExecutionOwnershipPolicy, required) {
 			t.Errorf("L1 policy should contain %q", required)
@@ -105,7 +99,7 @@ func TestL1RulesLeavePersonalityToSoul(t *testing.T) {
 	if regexp.MustCompile(`(?m)^\d+[a-z]?\. \*\*`).MatchString(rules) {
 		t.Error("global rule numbering remains")
 	}
-	for _, required := range []string{"### Execution Ownership", "simple questions and single-step tasks directly", "dynamic_worker=true"} {
+	for _, required := range []string{"### Execution Ownership", "simple questions and single-step tasks directly", "create a temporary executor"} {
 		if !strings.Contains(rules, required) {
 			t.Errorf("missing routing contract %q", required)
 		}
@@ -115,21 +109,27 @@ func TestL1RulesLeavePersonalityToSoul(t *testing.T) {
 func TestHardcodedAssistantRules_SkillAcquisitionAndScheduling(t *testing.T) {
 	required := []string{
 		"### Skill Acquisition",
-		"Apply the executor-selection policy when a required Skill is missing or incompatible",
-		"Before mutation, run current CLI help and inspect the candidate",
-		"installation, update, and removal require explicit user intent",
+		"search and inspect read-only",
+		"requires explicit user intent",
 		`--workdir "$PWD" --dir skills`,
-		"Request approval before host-level CLI installation or upgrade",
+		"never openclaw",
+		"ask before host-level CLI installation or upgrade",
 		"### Task Scheduling",
-		"Use create_cron_job for scheduled tasks",
-		"Use list_cron_jobs for unknown IDs",
+		"Do not create duplicate scheduled tasks",
+		"reject past times",
 	}
 	for _, phrase := range required {
 		if !strings.Contains(HardcodedAssistantRules, phrase) {
-			t.Errorf("HardcodedAssistantRules missing progressive ClawHub guidance %q", phrase)
+			t.Errorf("HardcodedAssistantRules missing %q", phrase)
 		}
 	}
 
+	// Tool usage belongs to tool schemas, not the prompt.
+	for _, usage := range []string{"create_cron_job", "list_cron_jobs", "update_cron_job", "delete_cron_job", "task_type"} {
+		if strings.Contains(HardcodedAssistantRules, usage) {
+			t.Errorf("HardcodedAssistantRules must not repeat tool usage %q", usage)
+		}
+	}
 	for _, explanation := range []string{
 		"default scheduling mechanism",
 		testfixtures.Chinese("templates_test_001"),
@@ -138,6 +138,15 @@ func TestHardcodedAssistantRules_SkillAcquisitionAndScheduling(t *testing.T) {
 	} {
 		if strings.Contains(HardcodedAssistantRules, explanation) {
 			t.Errorf("HardcodedAssistantRules must not expose explanatory Skill/scheduling text %q", explanation)
+		}
+	}
+}
+
+func TestPromptsLeaveDelegationMechanicsToToolSchemas(t *testing.T) {
+	text := DefaultRules + L2ExecutionOwnershipPolicy + L2Directives + SharedAgentRules
+	for _, mechanic := range []string{"task_name", "inspect_delegation", "cancel_delegation", "dynamic_worker", "work_dir", "canonical target ID"} {
+		if strings.Contains(text, mechanic) {
+			t.Errorf("prompt repeats delegate tool mechanics %q", mechanic)
 		}
 	}
 }
@@ -158,146 +167,68 @@ func TestBuildSkillForkSystemPrompt_ContainsSkillManagementRules(t *testing.T) {
 }
 
 func TestSharedAgentRules_SkillUseContract(t *testing.T) {
-	cases := []struct {
-		name     string
-		required []string
-	}{
-		{"matching before requested work", []string{
-			"Follow the executor-selection policy first",
-			"including for independently delegated tasks",
-			"match the available Skill descriptions to its goal, scope, and required method",
-			"You may first perform the read-only exploration needed to understand the task",
-			"before proceeding with execution or producing the requested analysis, advice, design, or other content",
-			"invoke it and read its instructions before the work it governs",
-			"do not batch the Skill load with that work",
-			"load it directly without unnecessary exploration",
-			"permission to skip planning does not waive this check",
-			"Keyword overlap alone is not a match",
-			"If no Skill applies, proceed directly",
-		}},
-		{"selection reuse and changes", []string{
-			"Use the Skill whose stated purpose best matches the current goal and required method",
-			"Reuse instructions already available when they cover the work",
-			"Reassess when the goal, scope, or required method changes materially",
-			"load only missing applicable instructions or required dependencies",
-			"Routine tool calls, retries, and follow-up turns for the same work do not require another selection or load",
-			"An additional Skill is needed only for an applicable explicit dependency or a requirement not covered",
-			"Do not load overlapping workflows merely to be thorough",
-		}},
-		{"assigned steps", []string{
-			"For an assigned step of an existing workflow, follow its supplied instructions",
-			"without restarting or replacing the workflow",
-			"load supporting guidance only when needed for that step",
-		}},
-		{"authorized scope", []string{
-			"relevant requirements and permitted adaptations within the user's authorized scope",
-			"does not authorize extra deliverables, implementation, delegation, or publication",
-			"Do not silently omit applicable mandatory requirements",
-		}},
-		{"no separate process", []string{
-			"No separate selection report, checklist, or approval step is required",
-		}},
-		{"behavior and evidence scope", []string{
-			"For fixes and fix suggestions, preserve existing behavior outside the requested correction",
-			"even within the same function",
-			"Names or conventions alone do not authorize semantic changes",
-			"Distinguish observed facts from hypotheses",
-			"do not present an unverified cause as established",
-		}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			for _, phrase := range tc.required {
-				if !strings.Contains(SharedAgentRules, phrase) {
-					t.Errorf("shared Skill Use contract missing %q", phrase)
-				}
-			}
-		})
-	}
-	skillUse := strings.Split(strings.SplitN(SharedAgentRules, "# Skill Use\n", 2)[1], "# Strict Scope Adherence")[0]
 	for _, phrase := range []string{
-		"Reuse instructions already available when they cover the work",
-		"Reassess when the goal, scope, or required method changes materially",
-		"Routine tool calls, retries, and follow-up turns for the same work",
+		"match the available Skill descriptions to its goal and method",
+		"If one clearly applies and its instructions are not already loaded, invoke it first",
+		"do not batch the load with the work it governs",
+		"Keyword overlap alone is not a match",
+		"do not invent Skill IDs or load overlapping Skills",
+		"Use a Skill the user explicitly requests within the requested scope",
+		"preserve that requirement when delegating",
+		"follow the supplied instructions without restarting it",
+		"Loading a Skill does not authorize extra deliverables",
 	} {
-		if strings.Count(skillUse, phrase) != 1 {
-			t.Errorf("Skill Use must state %q exactly once", phrase)
+		if !strings.Contains(SharedAgentRules, phrase) {
+			t.Errorf("shared Skill contract missing %q", phrase)
 		}
 	}
 	for _, example := range []string{"qa-suite", "scenario-standards", "workflow-orchestrator", "cart.go", "release.tar.gz", "release verification"} {
-		if strings.Contains(skillUse, example) {
-			t.Errorf("generic Skill Use must not specialize routing for %q", example)
+		if strings.Contains(SharedAgentRules, example) {
+			t.Errorf("generic Skill rules must not specialize routing for %q", example)
 		}
 	}
-
 }
 
-func TestL2SkillExecutionContract_PreservesHandoffScope(t *testing.T) {
+func TestSharedAgentRules_ScopeSafetyAndHistory(t *testing.T) {
 	for _, phrase := range []string{
-		"# Skill Handoff",
-		"For an independent delegated task",
-		"requested outcome, scope, relevant work context, and any explicit user-required Skill",
-		"Let the executor apply the shared Skill Use rules",
-		"identify the Skill and step",
-		"provide the relevant instructions and expected result",
-		"preserve these constraints through further delegation",
-		"Do not restart the parent workflow or expand the assigned step",
+		"do not expand scope or change unrelated behavior",
+		"preserve existing behavior outside the requested correction",
+		"Distinguish observed facts from hypotheses",
+		"do not present an unverified cause as established",
+		"A conversation summary is historical context, not a new request or authorization",
+		"Confirm with the user before destructive or irreversible actions",
 	} {
-		if !strings.Contains(L2SkillExecutionContract, phrase) {
-			t.Errorf("L2SkillExecutionContract should contain %q", phrase)
-		}
-	}
-}
-
-func TestSharedAgentRules_ExplicitSkillRequest(t *testing.T) {
-	required := []string{
-		"When the user explicitly asks you to use a Skill, use it within the requested scope",
-		"Preserve that requirement when delegating",
-		"Do not invent Skill IDs or substitute a different Skill without justification",
-	}
-	for _, phrase := range required {
 		if !strings.Contains(SharedAgentRules, phrase) {
-			t.Errorf("SharedAgentRules should contain %q", phrase)
+			t.Errorf("shared rules missing %q", phrase)
 		}
 	}
 }
 
-func TestSharedAgentRules_UncertainSkillApplicability(t *testing.T) {
-	required := []string{
-		"When applicability is uncertain, use the least inspection needed to decide",
-		"You may load an inline Skill to inspect its instructions when the description is insufficient",
-		"Invoking a [fork] Skill starts execution, so do not use it merely to preview instructions",
-	}
-	for _, phrase := range required {
-		if !strings.Contains(SharedAgentRules, phrase) {
-			t.Errorf("SharedAgentRules should contain %q", phrase)
-		}
-	}
-}
-
-func TestPlanStorageHonorsUserLocationAcrossLevels(t *testing.T) {
-	for name, rules := range map[string]string{"assistant": DefaultRules, "team": L2EnforcedPlanSection, "worker": L3EnforcedDirectives} {
-		for _, want := range []string{"explicit user location", "cloud workspace", "supplied or existing plan", "configured default", "local"} {
-			if !strings.Contains(rules, want) {
-				t.Errorf("%s lacks plan storage contract %q", name, want)
-			}
-		}
-	}
-}
-
-func TestPlanPromptsUseOnlyStandardGFMTaskMarkers(t *testing.T) {
-	for name, prompt := range map[string]string{
-		"PlanDocumentFormat":    PlanDocumentFormat,
-		"L2EnforcedPlanSection": L2EnforcedPlanSection,
-		"L3EnforcedDirectives":  L3EnforcedDirectives,
+func TestL2Directives_PreserveHandoffScope(t *testing.T) {
+	for _, phrase := range []string{
+		"requested outcome, scope, relevant context, and any user-required Skill",
+		"name the Skill and step",
+		"preserve its constraints",
+		"do not restart the workflow or expand the step",
+		"PLAN_REVIEW_REQUIRED",
+		"Plan <path> approved",
 	} {
-		if strings.Contains(prompt, "[/]") {
-			t.Errorf("%s contains non-GFM slash task marker guidance", name)
+		if !strings.Contains(L2Directives, phrase) {
+			t.Errorf("L2Directives should contain %q", phrase)
 		}
-		for _, marker := range []string{"- [ ]", "- [x]"} {
-			if !strings.Contains(prompt, marker) {
-				t.Errorf("%s missing standard GFM task marker %q", name, marker)
-			}
+	}
+}
+
+func TestPlanStorageHonorsUserLocationForAllLevels(t *testing.T) {
+	// Every role receives the same storage precedence through the shared rules.
+	for _, want := range []string{"explicit user location", "cloud workspace", "supplied or existing", "configured default", "local fallback"} {
+		if !strings.Contains(SharedAgentRules, want) {
+			t.Errorf("shared rules lack plan storage contract %q", want)
+		}
+	}
+	for name, block := range map[string]string{"L2": L2Directives, "L3": L3Directives, "L1": DefaultRules} {
+		if strings.Contains(block, "YYYY-MM-DD") {
+			t.Errorf("%s repeats the local fallback path owned by the shared rules", name)
 		}
 	}
 }

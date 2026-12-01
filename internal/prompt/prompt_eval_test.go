@@ -51,7 +51,7 @@ func TestPromptExamplesMatchDelegateContract(t *testing.T) {
 	for _, text := range []string{
 		buildRoutingTable([]LeaderInfo{{ID: "dev", Name: "Dev", Group: "engineering"}}, nil),
 		assembleWithXML("soul", "", "", "", "teams", "", "/plans", "/work", "/explore", nil, nil),
-		L2EnforcedDirectivesPart1,
+		L2Directives,
 	} {
 		for _, line := range strings.Split(text, "\n") {
 			if strings.Contains(line, "delegate(target=") && !strings.Contains(line, "task_name=") {
@@ -75,12 +75,21 @@ func TestDelegationPolicyIsAuthoritativeAndReferenced(t *testing.T) {
 }
 
 func TestL2DelegationPolicyIsNotRepeatedInEnforcedDirectives(t *testing.T) {
-	for _, redundant := range []string{"# Delegation Mechanics", "# Atomic Delegation", "# Skill Delegation Handoff"} {
-		if strings.Contains(L2EnforcedDirectivesPart1, redundant) {
-			t.Fatalf("L2 enforced directives repeat shared delegation policy: %q", redundant)
+	for _, redundant := range []string{"# Delegation Mechanics", "# Atomic Delegation", "# Skill Delegation Handoff", "Execution Ownership and Delegation"} {
+		if strings.Contains(L2Directives, redundant) {
+			t.Fatalf("L2 directives repeat shared delegation policy: %q", redundant)
 		}
 	}
-	if got := strings.Count(L2EnforcedDirectivesPart1, "Use the delegation policy for target choice"); got != 1 {
-		t.Fatalf("expected one short reference to the shared delegation policy, got %d", got)
+}
+
+func TestPlanLocationIsStatedOnce(t *testing.T) {
+	assembled := assembleWithXML("soul", "", "", "", "teams", "", "/plans", "/work", "/explore", nil, nil)
+	if got := strings.Count(assembled, "Never duplicate a cloud document locally"); got != 1 {
+		t.Fatalf("plan/artifact storage precedence must appear once in L1, got %d", got)
+	}
+	for _, removed := range []string{"<plan_before_action>", "<exploration_artifacts>"} {
+		if strings.Contains(assembled, removed) {
+			t.Fatalf("redundant section %q must not be injected", removed)
+		}
 	}
 }
