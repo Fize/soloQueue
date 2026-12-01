@@ -43,7 +43,7 @@ model_routes:
 | --- | --- |
 | `providers` | OpenAI 兼容 API Endpoint 定义与重试参数 |
 | `models` | 模型定义、上下文窗口、生成参数、思考参数及视觉能力 |
-| `model_routes` | 所有对话轮次可选的首选模型；不可用时自动回退 |
+| `model_routes` | 对话可选的首选模型和可选的后台模型，各带一个可选的思考强度 |
 | `tools` | 文件路径、Shell 过滤、HTTP Host 白名单、输出限制及图像生成模型 (`image_models`) |
 | `agent` | 内置工具与 MCP Server 授权许可 |
 | `qqbots` / `wechat_bots` / `telegram_bots` / `wecom_bots` | QQ、微信、Telegram 和企业微信渠道的凭据及 Session 绑定 |
@@ -86,6 +86,9 @@ model_routes:
 | YAML 字段 | 说明 |
 | --- | --- |
 | `model_routes.default` | 对话、定时任务和辅助分类器可选的首选模型。为空或不可用时，使用第一个已启用 Provider 下的第一个已启用 Model。旧键 `fallback` 仍会被读取，并在下次保存时丢弃。 |
+| `model_routes.default_effort` | 默认模型可选的思考强度：留空由服务商决定，`off` 关闭思考，否则取该模型已声明的 `reasoning_efforts` 之一。 |
+| `model_routes.background` | 没人等待结果的工作（人格反思、对话摘要、资料助手）可选使用的模型。留空则使用默认模型。 |
+| `model_routes.background_effort` | 后台工作可选的思考强度。留空保持关闭思考；否则取该模型已声明的 `reasoning_efforts` 之一。 |
 
 删除 Provider 会同时删除其名下全部模型。不会因为模型被路由或会话选中而拒绝删除；下一次请求按上述回退规则解析。
 

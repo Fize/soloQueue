@@ -90,6 +90,10 @@ func Build(workDir string, cfg *config.GlobalService, log *logger.Logger) (*Stac
 
 	// Phase 5: Assemble Stack
 	rt := bc.assembleStack()
+	// Summaries use the background model as configured now, not as at startup.
+	if rt.MemoryManager != nil {
+		rt.MemoryManager.SetModelSource(rt.BackgroundModel)
+	}
 
 	// Phase 6: Post-build hooks (hot-reload wiring)
 	bc.registerHotReload(rt)
@@ -173,7 +177,7 @@ func BuildModelResolver(cfg *config.GlobalService) agent.ModelResolver {
 		if apiModel == "" {
 			apiModel = m.ID
 		}
-		return agent.ModelInfo{
+		info := agent.ModelInfo{
 			ProviderID:      m.ProviderID,
 			APIModel:        apiModel,
 			ContextWindow:   m.ContextWindow,
@@ -182,7 +186,13 @@ func BuildModelResolver(cfg *config.GlobalService) agent.ModelResolver {
 			ThinkingEnabled: config.ThinkingCapable(m.Thinking.ReasoningEfforts),
 			ThinkingType:    m.Thinking.ThinkingType,
 			Vision:          m.Vision,
-		}, nil
+		}
+		// The effort chosen for the default model applies wherever that model is
+		// the one in use (agents run on it unless told otherwise).
+		if route := config.ResolveDefaultRoute(cfg.Get()); route.Model != nil && route.Model.ProviderID == m.ProviderID && route.Model.ID == m.ID {
+			info.ThinkingEnabled, info.ThinkingType, info.ReasoningEffort = route.ThinkingParams()
+		}
+		return info, nil
 	}
 }
 
@@ -212,10 +222,10 @@ type buildContext struct {
 	log      *logger.Logger
 
 	// Resolved config
-	provider            *config.LLMProvider
-	defaultModel        *config.LLMModel
-	fastModelID         string
-	fastModelProviderID string
+	provider      *config.LLMProvider
+	defaultModel  *config.LLMModel
+	background    agent.ModelRef
+	defaultEffort string
 
 	// Constructed values
 	llmClient         agent.LLMClient
@@ -268,8 +278,8 @@ func (bc *buildContext) resolveConfig() error {
 	}
 	bc.defaultModel = defaultModel
 
-	bc.fastModelID = defaultModel.ID
-	bc.fastModelProviderID = defaultModel.ProviderID
+	bc.background = backgroundModelRef(bc.cfg.Get())
+	bc.defaultEffort = config.ResolveDefaultRoute(bc.cfg.Get()).Effort
 
 	bc.memoryDir = filepath.Join(bc.workDir, "memory")
 
@@ -326,39 +336,38 @@ func (bc *buildContext) initSharedDB() error {
 
 func (bc *buildContext) assembleStack() *Stack {
 	return &Stack{
-		workDir:             bc.workDir,
-		Settings:            bc.cfg,
-		LLMClient:           bc.llmClient,
-		FastModelProviderID: bc.fastModelProviderID,
-		FastModelID:         bc.fastModelID,
-		Log:                 bc.log,
-		AgentRegistry:       bc.agentRegistry,
-		AgentFactory:        bc.agentFactory,
-		Supervisors:         bc.supervisors,
-		Leaders:             bc.leaders,
-		AllTemplates:        bc.allTemplates,
-		Groups:              bc.groups,
-		SystemPrompt:        bc.systemPrompt,
-		PromptCfg:           bc.promptCfg,
-		DefaultModel:        bc.defaultModel,
-		Tokenizer:           bc.tokenizer,
-		Compactor:           bc.compactorInstance,
-		ToolsCfg:            bc.toolsCfg,
-		Executor:            bc.executor,
-		TaskRouter:          bc.taskRouter,
-		SkillRegistry:       bc.skillReg,
-		MemoryManager:       bc.memoryMgr,
-		MemoryEngine:        bc.memoryEngine,
-		Embedding:           bc.embeddingManager,
-		Classifier:          bc.classifierManager,
-		SharedDB:            bc.sharedDB,
-		MCPManager:          bc.mcpMgr,
-		LSPManager:          bc.lspMgr,
-		TeamStore:           bc.teamstore,
-		L1Channels:          bc.l1Channels,
-		L1NotifyChannel:     bc.l1NotifyChannel,
-		RunWatch:            bc.runWatch,
-		compactorInstance:   bc.compactorInstance,
+		workDir:           bc.workDir,
+		Settings:          bc.cfg,
+		LLMClient:         bc.llmClient,
+		background:        bc.background,
+		Log:               bc.log,
+		AgentRegistry:     bc.agentRegistry,
+		AgentFactory:      bc.agentFactory,
+		Supervisors:       bc.supervisors,
+		Leaders:           bc.leaders,
+		AllTemplates:      bc.allTemplates,
+		Groups:            bc.groups,
+		SystemPrompt:      bc.systemPrompt,
+		PromptCfg:         bc.promptCfg,
+		DefaultModel:      bc.defaultModel,
+		Tokenizer:         bc.tokenizer,
+		Compactor:         bc.compactorInstance,
+		ToolsCfg:          bc.toolsCfg,
+		Executor:          bc.executor,
+		TaskRouter:        bc.taskRouter,
+		SkillRegistry:     bc.skillReg,
+		MemoryManager:     bc.memoryMgr,
+		MemoryEngine:      bc.memoryEngine,
+		Embedding:         bc.embeddingManager,
+		Classifier:        bc.classifierManager,
+		SharedDB:          bc.sharedDB,
+		MCPManager:        bc.mcpMgr,
+		LSPManager:        bc.lspMgr,
+		TeamStore:         bc.teamstore,
+		L1Channels:        bc.l1Channels,
+		L1NotifyChannel:   bc.l1NotifyChannel,
+		RunWatch:          bc.runWatch,
+		compactorInstance: bc.compactorInstance,
 	}
 }
 
@@ -376,6 +385,32 @@ func (bc *buildContext) registerHotReload(rt *Stack) {
 	groupsDir := filepath.Join(bc.workDir, "groups")
 	agentsDir := filepath.Join(bc.workDir, "agents")
 	registerPromptHotReload(rt, bc.log, groupsDir, agentsDir)
+}
+
+// backgroundModelRef resolves the model and thinking parameters for work the
+// user is not waiting on: persona reflection, conversation summaries and the
+// profile helper. The model name must be the one the provider knows (APIModel):
+// the config ID is only our own label, and sending it fails with "model does not
+// exist" whenever the two differ. Like the compactor and the classifier, fall
+// back to the ID only when no API name is configured. Thinking stays off unless
+// a background reasoning effort was chosen.
+func backgroundModelRef(settings config.Settings) agent.ModelRef {
+	route := config.ResolveBackgroundRoute(settings)
+	if route.Model == nil {
+		return agent.ModelRef{}
+	}
+	model := route.Model.APIModel
+	if model == "" {
+		model = route.Model.ID
+	}
+	enabled, thinkingType, effort := route.BackgroundThinkingParams()
+	return agent.ModelRef{
+		ProviderID:      route.Model.ProviderID,
+		Model:           model,
+		ThinkingEnabled: enabled,
+		ThinkingType:    thinkingType,
+		ReasoningEffort: effort,
+	}
 }
 
 // registerPromptHotReload watches the roles, groups, and agents directories and rebuilds the system prompt when soul.md, style.md, rules.md or team/agent markdown files change.

@@ -43,7 +43,7 @@ model_routes:
 | --- | --- |
 | `providers` | OpenAI-compatible API endpoint definitions and retries |
 | `models` | Model definitions, context windows, generation, thinking parameters, and vision support |
-| `model_routes` | Optional preferred model used by every conversation turn; falls back to the first enabled model |
+| `model_routes` | Optional preferred model for conversations and an optional background model, each with an optional thinking effort |
 | `tools` | File paths, shell filters, HTTP host allowlists, output limits, and image-generation models (`image_models`) |
 | `agent` | Internal agent tool and MCP server settings |
 | `qqbots` / `wechat_bots` / `telegram_bots` / `wecom_bots` | Credentials and session bindings for QQ, WeChat, Telegram, and WeCom channels |
@@ -86,6 +86,9 @@ Route values use `provider-id:model-id`. A route is a preference: when it is emp
 | YAML key | Purpose |
 | --- | --- |
 | `model_routes.default` | Optional model used for conversations, scheduled tasks, and the auxiliary classifier. If empty or unavailable, the first enabled model of the first enabled provider is used. The legacy key `fallback` is still read and is dropped on the next save. |
+| `model_routes.default_effort` | Optional reasoning effort for the default model: empty lets the provider decide, `off` disables thinking, otherwise one of the model's declared `reasoning_efforts`. |
+| `model_routes.background` | Optional model for work nobody waits on (persona reflection, conversation summaries, the profile helper). Empty uses the default model. |
+| `model_routes.background_effort` | Optional reasoning effort for background work. Empty keeps thinking off; otherwise one of that model's declared `reasoning_efforts`. |
 
 Deleting a provider also deletes every model it owns. Deletion is never rejected because a model is selected by a route or session; the next request resolves through the fallback rule above.
 

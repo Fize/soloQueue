@@ -184,6 +184,7 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 	if effectiveModelID == "" {
 		effectiveModelID = defModel.ID
 	}
+	thinkingEnabled, thinkingType, reasoningEffort := config.ThinkingParams(defModel, b.RT.ReadDefaultEffort())
 	def := agent.Definition{
 		ID:              agentID,
 		Name:            prompt.ReadSoulName(b.RT.PromptCfg),
@@ -191,7 +192,9 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 		ModelID:         effectiveModelID,
 		Temperature:     defModel.Generation.Temperature,
 		MaxTokens:       defModel.Generation.MaxTokens,
-		ThinkingEnabled: config.ThinkingCapable(defModel.Thinking.ReasoningEfforts),
+		ThinkingEnabled: thinkingEnabled,
+		ThinkingType:    thinkingType,
+		ReasoningEffort: reasoningEffort,
 		MaxIterations:   200,
 		ProviderID:      defModel.ProviderID,
 		ContextWindow:   defModel.ContextWindow,
@@ -607,7 +610,7 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 			daily, _ = b.RT.MemoryManager.ReadRecentMemory(1)
 		}
 		statePath := filepath.Join(b.WorkDir, "persona", "roles", "state.md")
-		if err := UpdatePersonaState(ctx, sessLog, b.RT.ReadLLMClient(), statePath, prompt.ReadSoulName(b.RT.PromptCfg), raw.String(), daily, time.Now(), b.RT.FastModelProviderID, b.RT.FastModelID); err != nil {
+		if err := UpdatePersonaStateAs(ctx, sessLog, b.RT.ReadLLMClient(), statePath, prompt.ReadSoulName(b.RT.PromptCfg), raw.String(), daily, time.Now(), b.RT.BackgroundModel()); err != nil {
 			sessLog.Error(logger.CatApp, "persona reflection failed", "err", err.Error())
 		}
 

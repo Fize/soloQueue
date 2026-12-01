@@ -30,6 +30,9 @@ export function ModelsTab() {
   const [deleteModelTarget, setDeleteModelTarget] = useState<LLMModel | null>(null)
 	const [modelRoutes, setModelRoutes] = useState<ModelRoutesConfig>({
 		default: '',
+		defaultEffort: '',
+		background: '',
+		backgroundEffort: '',
 	})
 	const [providerFilter, setProviderFilter] = useState('all')
 	const [classifier, setClassifier] = useState<ClassifierConfig>({ engine: 'llm' })
@@ -47,7 +50,7 @@ export function ModelsTab() {
 			if (dbClassifier) setClassifier(dbClassifier)
 			setProviders(dbProviders || [])
 			setModels(dbModels || [])
-			setModelRoutes(dbDefaults || { default: '' })
+			setModelRoutes({ defaultEffort: '', background: '', backgroundEffort: '', ...dbDefaults, default: dbDefaults?.default ?? '' })
 		} catch (err) {
       toast.error((err as Error).message)
       setLoadError((err as Error).message)

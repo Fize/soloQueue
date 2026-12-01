@@ -38,6 +38,10 @@ type ModelSpec struct {
 	ThinkingEnabled  bool
 	ReasoningEfforts []string
 	ThinkingType     string
+	// DefaultEffort is the reasoning effort configured for the default model. It
+	// is only set by the default lookup: an explicitly selected model carries the
+	// effort of its session selection instead.
+	DefaultEffort string
 }
 
 // ModelLookup resolves an enabled model. It reports false when the provider or
@@ -66,7 +70,10 @@ func DefaultModelLookupForConfig(cfg *config.GlobalService) DefaultModelLookup {
 		return nil
 	}
 	return func() (ModelSpec, bool) {
-		return modelSpecFromConfig(cfg, cfg.DefaultModel())
+		route := config.ResolveDefaultRoute(cfg.Get())
+		spec, ok := modelSpecFromConfig(cfg, route.Model)
+		spec.DefaultEffort = route.Effort
+		return spec, ok
 	}
 }
 
@@ -254,7 +261,7 @@ func (s *Session) modelOverrideParams() (iface.ModelOverrideParams, bool) {
 
 	if defaultLookup != nil {
 		if spec, ok := defaultLookup(); ok {
-			return modelOverrideFromSpec(spec, ""), true
+			return modelOverrideFromSpec(spec, spec.DefaultEffort), true
 		}
 	}
 

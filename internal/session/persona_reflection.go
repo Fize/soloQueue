@@ -90,6 +90,12 @@ Output ONLY the complete state.md, exactly in this format:
 // call, validates the strict output format, and atomically replaces the file.
 // Any failure keeps the previous state.md intact.
 func UpdatePersonaState(ctx context.Context, log *logger.Logger, llm agent.LLMClient, statePath, name, rawConversation, dailyMemory string, now time.Time, providerID, modelID string) error {
+	return UpdatePersonaStateAs(ctx, log, llm, statePath, name, rawConversation, dailyMemory, now, agent.ModelRef{ProviderID: providerID, Model: modelID})
+}
+
+// UpdatePersonaStateAs is UpdatePersonaState with the full model reference, so
+// the reflection runs with the configured background model and thinking effort.
+func UpdatePersonaStateAs(ctx context.Context, log *logger.Logger, llm agent.LLMClient, statePath, name, rawConversation, dailyMemory string, now time.Time, model agent.ModelRef) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -129,16 +135,16 @@ func UpdatePersonaState(ctx context.Context, log *logger.Logger, llm agent.LLMCl
 
 	systemMsg := fmt.Sprintf("You are the nightly reflection process for %s.\nRules:\n- Update only the whitelisted fields: familiarity, humor, patience, topic_affinity, tone.\n- Drift at most ±0.1 per day; every change needs an observable-evidence reason.\n- Never contradict soul.md.\n- Reset the emotional state: mood is always \"calm\".\n- Output only the complete state.md in the exact requested format.", name)
 
-	resp, err := llm.Chat(ctx, agent.LLMRequest{
+	req := agent.LLMRequest{
 		Messages: []agent.LLMMessage{
 			{Role: "system", Content: systemMsg},
 			{Role: "user", Content: BuildPersonaReflectionPrompt(name, strings.TrimSpace(string(soul)), existing, rawConversation, dailyMemory, now)},
 		},
-		ProviderID:  providerID,
-		Model:       modelID,
 		MaxTokens:   1024,
 		Temperature: 0.0,
-	})
+	}
+	model.Apply(&req)
+	resp, err := llm.Chat(ctx, req)
 	if err != nil {
 		log.Error(logger.CatApp, "persona reflection: llm call failed", "err", err.Error())
 		return fmt.Errorf("persona reflection: llm call: %w", err)

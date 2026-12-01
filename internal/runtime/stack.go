@@ -33,16 +33,16 @@ import (
 
 // Stack holds runtime dependencies, initialized once by Build to avoid duplication.
 type Stack struct {
-	workDir             string
-	CfgMu               sync.RWMutex
-	LLMClient           agent.LLMClient
-	FastModelProviderID string // fast/classifier model provider, used by persona reflection
-	FastModelID         string // fast/classifier model ID
-	ToolsCfg            tools.Config
-	Executor            *tools.Executor
-	DefaultModel        *config.LLMModel
-	Settings            *config.GlobalService
-	Log                 *logger.Logger
+	workDir       string
+	CfgMu         sync.RWMutex
+	LLMClient     agent.LLMClient
+	background    agent.ModelRef // model for background work; guarded by CfgMu, read via BackgroundModel
+	ToolsCfg      tools.Config
+	Executor      *tools.Executor
+	DefaultModel  *config.LLMModel
+	defaultEffort string // reasoning effort chosen for the default model; guarded by CfgMu
+	Settings      *config.GlobalService
+	Log           *logger.Logger
 
 	AgentRegistry *agent.Registry
 	AgentFactory  *agent.DefaultFactory
@@ -226,6 +226,16 @@ func (s *Stack) SupervisorsSnapshot() []*agent.Supervisor {
 	return append([]*agent.Supervisor(nil), s.Supervisors...)
 }
 
+// BackgroundModel returns the model, and its thinking parameters, for work the
+// user is not waiting on. It is read for every call and is refreshed when the
+// settings change, so a different background model or effort needs no restart.
+// The zero value means no model is available.
+func (s *Stack) BackgroundModel() agent.ModelRef {
+	s.CfgMu.RLock()
+	defer s.CfgMu.RUnlock()
+	return s.background
+}
+
 // ReadLLMClient returns the current LLM client (concurrency-safe).
 func (s *Stack) ReadLLMClient() agent.LLMClient {
 	s.CfgMu.RLock()
@@ -252,6 +262,15 @@ func (s *Stack) ReadDefaultModel() *config.LLMModel {
 	s.CfgMu.RLock()
 	defer s.CfgMu.RUnlock()
 	return s.DefaultModel
+}
+
+// ReadDefaultEffort returns the reasoning effort configured for the default
+// model: "" when none is chosen (the provider decides), "off" to disable
+// thinking, or one of the model's declared efforts (concurrency-safe).
+func (s *Stack) ReadDefaultEffort() string {
+	s.CfgMu.RLock()
+	defer s.CfgMu.RUnlock()
+	return s.defaultEffort
 }
 
 // LookupModel returns an enabled model, or nil when its provider or the model
@@ -378,6 +397,9 @@ func (s *Stack) OnSettingsChange(settings config.Settings) error {
 		// Fallback (e.g. if LLMClient was a FakeLLM (agenttest) or other mock in tests)
 		s.LLMClient = agent.NewRoutingClient(clients)
 	}
+
+	s.background = backgroundModelRef(settings)
+	s.defaultEffort = config.ResolveDefaultRoute(settings).Effort
 
 	defaultModel := config.ResolveDefaultModel(settings)
 	if defaultModel != nil {

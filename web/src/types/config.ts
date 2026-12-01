@@ -168,7 +168,14 @@ export interface ClassifierStatus {
 export type ClassifierAction = 'retry' | 'cancel';
 
 export interface ModelRoutesConfig {
+	/** Model for conversations, as "provider:model"; empty means the first enabled model. */
 	default: string;
+	/** Reasoning effort for the default model: "" = provider decides, "off" = no thinking. */
+	defaultEffort?: string;
+	/** Model for work nobody waits on (reflection, summaries, the profile helper); empty = the default model. */
+	background?: string;
+	/** Reasoning effort for background work; "" = thinking off. */
+	backgroundEffort?: string;
 }
 
 export interface QQBotConfig {

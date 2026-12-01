@@ -314,10 +314,23 @@ type EmbeddingConfig struct {
 
 // ─── Model Routes ─────────────────────────────────────────────────────────────
 
-// ModelRoutesConfig holds the single model used for every conversation turn.
-// Task routing classifies work but never resolves a model.
+// ModelRoutesConfig names the models in use. Task routing classifies work but
+// never resolves a model.
+//
+// Default serves every conversation turn. Background serves short work the user
+// is not waiting on (persona reflection, conversation summaries, the profile
+// helper) and may be a smaller model; empty means "use the default model".
+//
+// Each route can also carry a reasoning effort. For the default route an empty
+// effort means "not chosen" (the provider decides) and "off" disables thinking.
+// For the background route an empty effort means thinking stays off, which is
+// what background calls always did before this setting existed. A non-empty
+// effort must be one the route's model declares.
 type ModelRoutesConfig struct {
-	Default string `json:"default" yaml:"default,omitempty"`
+	Default          string `json:"default" yaml:"default,omitempty"`
+	DefaultEffort    string `json:"defaultEffort" yaml:"default_effort,omitempty"`
+	Background       string `json:"background" yaml:"background,omitempty"`
+	BackgroundEffort string `json:"backgroundEffort" yaml:"background_effort,omitempty"`
 	// Fallback is the pre-rename key: read for compatibility, cleared on save.
 	Fallback string `json:"-" yaml:"fallback,omitempty"`
 }

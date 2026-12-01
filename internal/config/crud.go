@@ -1,6 +1,12 @@
 package config
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+// ErrInvalidModelRoutes marks model routes that were rejected by validation.
+var ErrInvalidModelRoutes = errors.New("invalid model routes")
 
 // CreateProvider adds a new LLM provider to the configuration.
 func (s *GlobalService) CreateProvider(p LLMProvider) error {
@@ -181,10 +187,16 @@ func (s *GlobalService) DeleteModel(providerID, id string) error {
 	return nil
 }
 
-// UpdateModelRoutes replaces the default model configuration.
+// UpdateModelRoutes replaces the model routes. A reference to a model that is
+// not enabled, or an effort the model does not declare, is rejected so the
+// stored configuration is always one the runtime can honour.
 func (s *GlobalService) UpdateModelRoutes(routes ModelRoutesConfig) error {
+	routes = normalizedModelRoutes(routes)
+	routes.Fallback = ""
+	if err := ValidateModelRoutes(s.Get(), routes); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidModelRoutes, err)
+	}
 	_, err := s.Set(func(st *Settings) {
-		routes.Fallback = ""
 		st.ModelRoutes = routes
 	})
 	return err

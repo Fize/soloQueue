@@ -53,10 +53,10 @@ import {
 } from '@/components/ui/dialog'
 import type { LLMProvider, LLMModel, ClassifierConfig, ModelRoutesConfig } from '@/types'
 import { ClassifierEngineControl } from './ClassifierEngineControl'
+import { ModelRoutesEditor } from './ModelRoutesEditor'
 
 /** Closed vocabulary, in the order the session picker renders it. */
 const REASONING_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as const
-const AUTO_MODEL_VALUE = '__auto__'
 
 function orderEfforts(values: string[]): string[] {
   return REASONING_EFFORTS.filter((value) => values.includes(value))
@@ -108,10 +108,6 @@ export function LLMSection({
 }: LLMSectionProps) {
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
-  const enabledProviderIDs = new Set(providers.filter((p) => p.enabled).map((p) => p.id))
-  const defaultModelOptions = models.filter(
-    (m) => m.enabled && enabledProviderIDs.has(m.providerId)
-  )
   const activeProvider = providers.find(p => p.id === providerFilter) || providers[0]
   const activeProviderId = activeProvider?.id || ''
   const visibleModels = models.filter(m => m.providerId === activeProviderId && `${m.name} ${m.id} ${m.apiModel || ''}`.toLowerCase().includes(search.toLowerCase()))
@@ -426,42 +422,12 @@ export function LLMSection({
             {t('config.modelRoutesDesc')}
           </p>
         </div>
-        <div className="grid gap-3">
-          <div className="grid gap-2 rounded-lg border bg-muted/30 p-3">
-            <label htmlFor="role-select-default" className="text-sm font-semibold text-foreground">
-              {t('config.modelRouteDefault')}
-            </label>
-            <div className="min-w-0">
-              <p className="text-xs text-muted-foreground leading-relaxed">{t('config.modelRouteDefaultDesc')}</p>
-            </div>
-            <div className="min-w-0">
-              <Select
-                id="role-select-default"
-                value={
-                  defaultModelOptions.some(
-                    (m) => `${m.providerId}:${m.id}` === defaultModels.default
-                  )
-                    ? defaultModels.default
-                    : AUTO_MODEL_VALUE
-                }
-                onChange={(v) => {
-                  onDefaultModelsChange({
-                    ...defaultModels,
-                    default: v === AUTO_MODEL_VALUE ? '' : v,
-                  })
-                }}
-                placeholder={t('config.llmSelectModel')}
-                options={[
-                  { value: AUTO_MODEL_VALUE, label: t('config.modelRouteAuto') },
-                  ...defaultModelOptions.map((m) => ({
-                    value: `${m.providerId}:${m.id}`,
-                    label: `${m.providerId}:${m.id} (${m.name})`,
-                  })),
-                ]}
-              />
-            </div>
-          </div>
-        </div>
+        <ModelRoutesEditor
+          providers={providers}
+          models={models}
+          value={defaultModels}
+          onChange={onDefaultModelsChange}
+        />
         <div className="border-t pt-4 grid gap-3">
           <h4 className="text-sm font-medium text-foreground">{t('config.modelRouteSupportTitle')}</h4>
           <div className="grid gap-2 rounded-lg bg-muted/30 p-3">

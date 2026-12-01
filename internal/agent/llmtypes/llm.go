@@ -47,6 +47,40 @@ type LLMRequest struct {
 	Vision bool // false = discard image data, fall back to text
 }
 
+// thinkingHeadroomTokens is added to MaxTokens when thinking is on: providers
+// count reasoning tokens against max_tokens, so a short answer budget would be
+// spent on thinking and the answer cut off.
+const thinkingHeadroomTokens = 8192
+
+// ModelRef names the model for one kind of call and how it should think. It is
+// resolved from configuration for each call, so a hot-reloaded setting reaches
+// work that was started before the change.
+type ModelRef struct {
+	ProviderID string
+	// Model is the name the provider knows (the API model), not the config ID.
+	Model           string
+	ThinkingEnabled bool
+	ThinkingType    string
+	ReasoningEffort string
+}
+
+// IsZero reports that no model is configured.
+func (m ModelRef) IsZero() bool { return m.ProviderID == "" || m.Model == "" }
+
+// Apply sets the model and its thinking parameters on req. Thinking disabled is
+// sent explicitly (ThinkingEnabled false), which providers that default to
+// thinking require.
+func (m ModelRef) Apply(req *LLMRequest) {
+	req.ProviderID = m.ProviderID
+	req.Model = m.Model
+	req.ThinkingEnabled = m.ThinkingEnabled
+	req.ThinkingType = m.ThinkingType
+	req.ReasoningEffort = m.ReasoningEffort
+	if m.ThinkingEnabled && req.MaxTokens > 0 {
+		req.MaxTokens += thinkingHeadroomTokens
+	}
+}
+
 // LLMResponse is the return value of LLMClient.Chat.
 type LLMResponse struct {
 	Content          string

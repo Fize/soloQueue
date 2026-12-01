@@ -42,6 +42,7 @@ type Manager struct {
 	llm            agent.LLMClient
 	providerID     string
 	modelID        string
+	modelSource    func() agent.ModelRef // live model for summaries; overrides providerID/modelID when set
 	logger         *logger.Logger
 	mu             sync.Mutex
 	lastRecordedAt time.Time // latest message timestamp included in any Record call; for dedup
@@ -57,6 +58,28 @@ func NewManager(workDir string, llm agent.LLMClient, providerID string, modelID 
 		modelID:    modelID,
 		logger:     l,
 	}
+}
+
+// SetModelSource makes the manager ask for its model on every summary instead
+// of using the one given at construction, so a changed setting takes effect
+// without a restart. A source that reports no model falls back to the
+// construction-time one.
+func (m *Manager) SetModelSource(fn func() agent.ModelRef) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.modelSource = fn
+}
+
+func (m *Manager) model() agent.ModelRef {
+	m.mu.Lock()
+	source := m.modelSource
+	m.mu.Unlock()
+	if source != nil {
+		if ref := source(); !ref.IsZero() {
+			return ref
+		}
+	}
+	return agent.ModelRef{ProviderID: m.providerID, Model: m.modelID}
 }
 
 // LastRecordedAt returns the cursor of the latest message timestamp recorded.
@@ -143,12 +166,11 @@ func (m *Manager) readFile(fileDate string) (string, error) {
 func (m *Manager) mergeAndSummarize(ctx context.Context, existing, conversationText string, recordedAt time.Time) (string, error) {
 	prompt := buildMergePrompt(existing, conversationText, recordedAt)
 	req := agent.LLMRequest{
-		ProviderID:  m.providerID,
-		Model:       m.modelID,
 		Messages:    []agent.LLMMessage{{Role: "user", Content: prompt}},
 		MaxTokens:   2048,
 		Temperature: 0.0,
 	}
+	m.model().Apply(&req)
 	teamID, _ := telemetry.TelemetryFromContext(ctx)
 	memCtx := telemetry.WithTelemetryContext(ctx, teamID, telemetry.UsageMemory)
 

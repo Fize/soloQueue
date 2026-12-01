@@ -134,7 +134,8 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 			mgr.SetChannelMetadataStore(rt.SharedDB)
 			mgr.SetIdleReaper(30*time.Minute, 200000)
 			mgr.SetPersonaStatePath(filepath.Join(workDir, "persona", "roles", "state.md"))
-			mgr.SetPersonaReflection(rt.ReadLLMClient(), rt.FastModelProviderID, rt.FastModelID, func() string { return prompt.ReadSoulName(rt.PromptCfg) })
+			mgr.SetPersonaReflection(rt.ReadLLMClient(), "", "", func() string { return prompt.ReadSoulName(rt.PromptCfg) })
+			mgr.SetPersonaModelSource(rt.BackgroundModel)
 
 			// Initialize Scheduled Tasks (Cron & Timers) system
 			cronStore := cron.NewDBStore(rt.SharedDB)
@@ -153,7 +154,8 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				if _, err := tasktype.Parse(taskType); err != nil {
 					return cron.ResolvedModel{}, err
 				}
-				model := cfg.DefaultModel()
+				route := config.ResolveDefaultRoute(cfg.Get())
+				model := route.Model
 				if model == nil {
 					return cron.ResolvedModel{}, errors.New("no enabled default model configured")
 				}
@@ -161,12 +163,14 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				if modelID == "" {
 					modelID = model.ID
 				}
+				thinkingEnabled, thinkingType, reasoningEffort := route.ThinkingParams()
 				return cron.ResolvedModel{
 					Params: iface.ModelOverrideParams{
 						ProviderID:      model.ProviderID,
 						ModelID:         modelID,
-						ThinkingEnabled: config.ThinkingCapable(model.Thinking.ReasoningEfforts),
-						ThinkingType:    model.Thinking.ThinkingType,
+						ThinkingEnabled: thinkingEnabled,
+						ThinkingType:    thinkingType,
+						ReasoningEffort: reasoningEffort,
 						TaskType:        taskType,
 						ContextWindow:   model.ContextWindow,
 						Vision:          model.Vision,
@@ -286,19 +290,20 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				server.WithClassifierManager(rt.Classifier),
 				server.WithProfileEvidence(server.ProfileEvidenceFromEngine(func() *engine.Engine { return rt.MemoryEngine })),
 				server.WithProfileLLM(func(ctx context.Context, system, user string) (string, error) {
-					if rt.FastModelProviderID == "" || rt.FastModelID == "" {
+					model := rt.BackgroundModel()
+					if model.IsZero() {
 						return "", server.ErrProfileLLMUnavailable
 					}
-					resp, err := rt.ReadLLMClient().Chat(ctx, agent.LLMRequest{
+					req := agent.LLMRequest{
 						Messages: []agent.LLMMessage{
 							{Role: "system", Content: system},
 							{Role: "user", Content: user},
 						},
-						ProviderID:  rt.FastModelProviderID,
-						Model:       rt.FastModelID,
 						MaxTokens:   1024,
 						Temperature: 0.0,
-					})
+					}
+					model.Apply(&req)
+					resp, err := rt.ReadLLMClient().Chat(ctx, req)
 					if err != nil {
 						return "", err
 					}

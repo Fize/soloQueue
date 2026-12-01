@@ -7,3 +7,4 @@ type LLMMessage = llmtypes.LLMMessage
 type LLMRequest = llmtypes.LLMRequest
 type LLMResponse = llmtypes.LLMResponse
 type LLMClient = llmtypes.LLMClient
+type ModelRef = llmtypes.ModelRef

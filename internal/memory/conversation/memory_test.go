@@ -254,3 +254,42 @@ func TestListMemoryFiles(t *testing.T) {
 		t.Errorf("expected not-a-date.md in list, got: %v", files)
 	}
 }
+
+func TestMergeAndSummarizeAsksForTheModelEveryTime(t *testing.T) {
+	var seen []agent.LLMRequest
+	fake := &agenttest.FakeLLM{Responses: []string{"summary one", "summary two", "summary three"}, Hook: func(req agent.LLMRequest) { seen = append(seen, req) }}
+	m := NewManager(t.TempDir(), fake, "legacy-provider", "legacy-model", nil)
+	ctx := context.Background()
+
+	if _, err := m.mergeAndSummarize(ctx, "", "chat", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if seen[0].ProviderID != "legacy-provider" || seen[0].Model != "legacy-model" || seen[0].ThinkingEnabled {
+		t.Fatalf("without a source the construction-time model is used: %+v", seen[0])
+	}
+
+	current := agent.ModelRef{ProviderID: "p1", Model: "m1"}
+	m.SetModelSource(func() agent.ModelRef { return current })
+	if _, err := m.mergeAndSummarize(ctx, "", "chat", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	current = agent.ModelRef{ProviderID: "p2", Model: "m2", ThinkingEnabled: true, ThinkingType: "enabled", ReasoningEffort: "low"}
+	if _, err := m.mergeAndSummarize(ctx, "", "chat", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if seen[1].Model != "m1" || seen[2].Model != "m2" || !seen[2].ThinkingEnabled || seen[2].ReasoningEffort != "low" {
+		t.Fatalf("a changed model must reach the next summary: %+v / %+v", seen[1], seen[2])
+	}
+
+	// A source with nothing configured must not blank the model.
+	m.SetModelSource(func() agent.ModelRef { return agent.ModelRef{} })
+	fake.Reset()
+	fake.Responses = []string{"summary four"}
+	seen = nil
+	if _, err := m.mergeAndSummarize(ctx, "", "chat", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if seen[0].Model != "legacy-model" {
+		t.Fatalf("an empty source must fall back, got %+v", seen[0])
+	}
+}

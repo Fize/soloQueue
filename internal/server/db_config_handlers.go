@@ -481,12 +481,17 @@ func (m *Mux) handleUpdateModelRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := m.configSvc.UpdateModelRoutes(routes); err != nil {
-		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		status := http.StatusInternalServerError
+		if errors.Is(err, config.ErrInvalidModelRoutes) {
+			status = http.StatusBadRequest
+		}
+		m.writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
 
 	m.triggerOnConfigChange()
-	m.writeJSON(w, http.StatusOK, routes)
+	// Return what was stored: references and efforts are normalized on save.
+	m.writeJSON(w, http.StatusOK, m.configSvc.Get().ModelRoutes)
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

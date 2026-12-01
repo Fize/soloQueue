@@ -319,8 +319,9 @@ type Session struct {
 	personaLLM  agent.LLMClient // reflection LLM; nil = reflection disabled (L2 sessions)
 	personaName func() string   // resolves assistant name from soul.md at call time
 
-	personaProviderID string // fast/classifier model provider for reflection LLM calls
-	personaModelID    string // fast/classifier model ID for reflection LLM calls
+	personaProviderID string                // provider for reflection LLM calls when no personaModel source is set
+	personaModelID    string                // model for reflection LLM calls when no personaModel source is set
+	personaModel      func() agent.ModelRef // live background model; overrides the two fields above
 
 	VisionDescriber VisionDescriberFunc // optional callback to transcribe images when active model lacks vision
 
@@ -1627,6 +1628,23 @@ func (s *Session) SetPersonaReflection(llm agent.LLMClient, providerID, modelID 
 	s.personaName = nameFn
 }
 
+// SetPersonaModelSource makes reflection ask for its model on every run, so a
+// changed background model or thinking effort applies without a restart.
+func (s *Session) SetPersonaModelSource(fn func() agent.ModelRef) {
+	s.personaModel = fn
+}
+
+// personaModelRef is the model for the next reflection: the live source when it
+// reports one, else the provider/model given to SetPersonaReflection.
+func (s *Session) personaModelRef() agent.ModelRef {
+	if s.personaModel != nil {
+		if ref := s.personaModel(); !ref.IsZero() {
+			return ref
+		}
+	}
+	return agent.ModelRef{ProviderID: s.personaProviderID, Model: s.personaModelID}
+}
+
 // maybeInjectPersonaState pushes the persona state block as a system message
 // if it is enabled, the file exists, and the block is not already present.
 // The [persona_state] marker disappears on compaction/clear, so the block is
@@ -1684,7 +1702,7 @@ func (s *Session) runPersonaReflection(ctx context.Context, raw string) <-chan s
 		if s.memoryManager != nil {
 			daily, _ = s.memoryManager.ReadRecentMemory(1)
 		}
-		if err := UpdatePersonaState(reflectionCtx, s.logger, s.personaLLM, s.personaStatePath, name, raw, daily, time.Now(), s.personaProviderID, s.personaModelID); err != nil {
+		if err := UpdatePersonaStateAs(reflectionCtx, s.logger, s.personaLLM, s.personaStatePath, name, raw, daily, time.Now(), s.personaModelRef()); err != nil {
 			s.logger.Error(logger.CatApp, "persona reflection failed", "err", err.Error())
 		}
 	}()
@@ -3426,8 +3444,9 @@ type SessionManager struct {
 	personaLLM         agent.LLMClient // reflection LLM for /clear persona reflection; nil = disabled (L2)
 	personaName        func() string   // resolves assistant name from soul.md at call time
 
-	personaProviderID string // fast/classifier model provider for reflection LLM calls
-	personaModelID    string // fast/classifier model ID for reflection LLM calls
+	personaProviderID string                // provider for reflection LLM calls when no personaModel source is set
+	personaModelID    string                // model for reflection LLM calls when no personaModel source is set
+	personaModel      func() agent.ModelRef // live background model; overrides the two fields above
 
 	logger        *logger.Logger
 	agentRegistry *agent.Registry
@@ -3550,6 +3569,12 @@ func (m *SessionManager) SetPersonaReflection(llm agent.LLMClient, providerID, m
 	m.personaName = nameFn
 }
 
+// SetPersonaModelSource sets the live background model used by every session's
+// reflection. Must be called before Init(), like SetPersonaReflection.
+func (m *SessionManager) SetPersonaModelSource(fn func() agent.ModelRef) {
+	m.personaModel = fn
+}
+
 // SetChannelMetadataStore configures the DB store for channel metadata.
 // Must be called before Init(). Not thread-safe for setup.
 func (m *SessionManager) SetChannelMetadataStore(store ChannelMetadataStore) {
@@ -3637,6 +3662,7 @@ func (m *SessionManager) Init(ctx context.Context, teamID string) (*Session, err
 	s.SetRunWatch(m.runWatch)
 	s.SetPersonaStatePath(m.personaStatePath)
 	s.SetPersonaReflection(m.personaLLM, m.personaProviderID, m.personaModelID, m.personaName)
+	s.SetPersonaModelSource(m.personaModel)
 
 	if m.routerFunc != nil {
 		s.Router = m.routerFunc

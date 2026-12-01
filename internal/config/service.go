@@ -198,6 +198,130 @@ func (s *GlobalService) VisionModel() *LLMModel {
 	return nil
 }
 
+// ModelRoute is a resolved route: a model and the reasoning effort chosen for it.
+type ModelRoute struct {
+	Model *LLMModel
+	// Effort is "" when none is chosen, "off" to disable thinking, or one of the
+	// model's declared efforts. It is never a value the model does not declare.
+	Effort string
+}
+
+// ResolveDefaultRoute resolves the default model together with its configured
+// reasoning effort. Model is nil when no model is enabled.
+func ResolveDefaultRoute(settings Settings) ModelRoute {
+	model := ResolveDefaultModel(settings)
+	if model == nil {
+		return ModelRoute{}
+	}
+	return ModelRoute{Model: model, Effort: declaredEffort(model, settings.ModelRoutes.DefaultEffort)}
+}
+
+// ResolveBackgroundRoute resolves the model for background work. A configured
+// background model that is missing or disabled falls back to the default model
+// rather than leaving background work without one.
+func ResolveBackgroundRoute(settings Settings) ModelRoute {
+	model := enabledModelByRef(settings, settings.ModelRoutes.Background)
+	if model == nil {
+		model = ResolveDefaultModel(settings)
+	}
+	if model == nil {
+		return ModelRoute{}
+	}
+	return ModelRoute{Model: model, Effort: declaredEffort(model, settings.ModelRoutes.BackgroundEffort)}
+}
+
+// declaredEffort returns effort when the model declares it, else "".
+func declaredEffort(model *LLMModel, effort string) string {
+	effort = strings.ToLower(strings.TrimSpace(effort))
+	for _, declared := range model.Thinking.ReasoningEfforts {
+		if declared == effort {
+			return effort
+		}
+	}
+	return ""
+}
+
+// ThinkingParams turns a model and a chosen effort into request fields. A model
+// that cannot reason, or an explicit "off", sends thinking disabled. Otherwise
+// thinking is on, and the effort is sent only when one was chosen and declared;
+// without it the provider decides.
+func ThinkingParams(model *LLMModel, effort string) (enabled bool, thinkingType, reasoningEffort string) {
+	if model == nil || !ThinkingCapable(model.Thinking.ReasoningEfforts) || effort == OffReasoningEffort {
+		return false, "", ""
+	}
+	return true, model.Thinking.ThinkingType, declaredEffort(model, effort)
+}
+
+// ThinkingParams returns the request thinking fields for the default route.
+func (r ModelRoute) ThinkingParams() (enabled bool, thinkingType, reasoningEffort string) {
+	return ThinkingParams(r.Model, r.Effort)
+}
+
+// BackgroundThinkingParams returns the request thinking fields for background
+// work: thinking stays off unless an effort was explicitly chosen.
+func (r ModelRoute) BackgroundThinkingParams() (enabled bool, thinkingType, reasoningEffort string) {
+	if r.Effort == "" {
+		return false, "", ""
+	}
+	return ThinkingParams(r.Model, r.Effort)
+}
+
+// ValidateModelRoutes rejects routes that could not be honoured: a newly chosen
+// model that is not enabled, or an effort the route's model does not declare.
+// Empty values are always valid ("not set"). A reference that is unchanged from
+// the stored settings is not re-checked, so a model that was disabled later does
+// not block saving an unrelated field. An empty default reference validates the
+// effort against the model the default resolves to.
+func ValidateModelRoutes(settings Settings, routes ModelRoutesConfig) error {
+	routes = normalizedModelRoutes(routes)
+	candidate := settings
+	candidate.ModelRoutes = routes
+
+	check := func(label, ref, storedRef, effort string, model *LLMModel) error {
+		if ref != "" && ref != storedRef && enabledModelByRef(candidate, ref) == nil {
+			return fmt.Errorf("%s model %q is not an enabled model", label, ref)
+		}
+		if effort == "" {
+			return nil
+		}
+		if !IsKnownReasoningEffort(effort) {
+			return fmt.Errorf("unsupported %s reasoning effort %q (use %s)", label, effort, strings.Join(ReasoningEffortVocabulary, ", "))
+		}
+		if model == nil {
+			return fmt.Errorf("%s reasoning effort %q needs an enabled model", label, effort)
+		}
+		if declaredEffort(model, effort) == "" {
+			return fmt.Errorf("model %s:%s does not support %s reasoning effort %q (available: %s)",
+				model.ProviderID, model.ID, label, effort, describeEfforts(model.Thinking.ReasoningEfforts))
+		}
+		return nil
+	}
+	if err := check("default", routes.Default, settings.ModelRoutes.Default, routes.DefaultEffort, ResolveDefaultModel(candidate)); err != nil {
+		return err
+	}
+	background := enabledModelByRef(candidate, routes.Background)
+	if background == nil {
+		background = ResolveDefaultModel(candidate)
+	}
+	return check("background", routes.Background, settings.ModelRoutes.Background, routes.BackgroundEffort, background)
+}
+
+func describeEfforts(efforts []string) string {
+	if len(efforts) == 0 {
+		return "none"
+	}
+	return strings.Join(efforts, ", ")
+}
+
+// normalizedModelRoutes trims references and canonicalizes efforts.
+func normalizedModelRoutes(r ModelRoutesConfig) ModelRoutesConfig {
+	r.Default = strings.TrimSpace(r.Default)
+	r.Background = strings.TrimSpace(r.Background)
+	r.DefaultEffort = strings.ToLower(strings.TrimSpace(r.DefaultEffort))
+	r.BackgroundEffort = strings.ToLower(strings.TrimSpace(r.BackgroundEffort))
+	return r
+}
+
 func enabledModelByRef(settings Settings, ref string) *LLMModel {
 	providerID, modelID, ok := parseProviderModelID(ref)
 	if !ok {
@@ -294,6 +418,7 @@ func normalizeThinkingConfigs(st *Settings) {
 	for i := range st.Models {
 		normalizeThinking(&st.Models[i].Thinking)
 	}
+	st.ModelRoutes = normalizedModelRoutes(st.ModelRoutes)
 }
 
 // ValidateThinking rejects thinking configurations that cannot be stored:

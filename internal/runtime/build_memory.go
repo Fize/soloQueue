@@ -18,7 +18,7 @@ import (
 // and the memory engine (BM25 + KG + optional vector embedding).
 func (bc *buildContext) buildMemory() error {
 	// Short-term Memory Manager
-	bc.memoryMgr = conversation.NewManager(bc.memoryDir, bc.llmClient, bc.fastModelProviderID, bc.fastModelID, bc.log)
+	bc.memoryMgr = conversation.NewManager(bc.memoryDir, bc.llmClient, bc.background.ProviderID, bc.background.Model, bc.log)
 
 	// Shared SQLite DB (already opened in buildMemory() or opened now)
 	embStart := time.Now()

@@ -67,7 +67,25 @@ Classification and model selection are independent. `internal/router/router.go` 
 
 A reference resolves only when both its provider and model are enabled. An empty or stale `model_routes.default` is treated as an automatic preference rather than a startup error. Conversations, scheduled tasks, and the auxiliary classifier all use that single model; the classifier call forces non-thinking mode. Image transcription uses the active model when it declares `vision: true`, otherwise the first enabled vision-capable model.
 
-A session may override the default. The choice lives in the session's `meta.json` (`model`), so it survives restarts and applies to every entry point sharing that session: Web Console, QQ, WeChat, WeCom, and Telegram. Precedence is session selection → valid `model_routes.default` → first enabled model of the first enabled provider. A selection whose provider or model was later disabled or deleted degrades to the resolved default and logs a warning instead of failing the turn. Channel bridges expose `/model` to show or change it (`/model <provider:model> [low|high|max]`, `/model auto`); the Web Console writes the same state through `PUT /api/session/model` for L1 and `PUT /api/session/l2/{id}/model` for L2. Auxiliary work (compaction, summaries, persona reflection, memory extraction) and scheduled tasks always use the resolved default.
+A session may override the default. The choice lives in the session's `meta.json` (`model`), so it survives restarts and applies to every entry point sharing that session: Web Console, QQ, WeChat, WeCom, and Telegram. Precedence is session selection → valid `model_routes.default` → first enabled model of the first enabled provider. A selection whose provider or model was later disabled or deleted degrades to the resolved default and logs a warning instead of failing the turn. Channel bridges expose `/model` to show or change it (`/model <provider:model> [low|high|max]`, `/model auto`); the Web Console writes the same state through `PUT /api/session/model` for L1 and `PUT /api/session/l2/{id}/model` for L2. Compaction, the classifier and scheduled tasks use the resolved default model. Work nobody is waiting on — persona reflection, conversation summaries and the profile helper — uses the background model instead (see below).
+
+## Thinking effort and the background model
+
+`model_routes` carries two independent routes, each with its own reasoning effort:
+
+```yaml
+model_routes:
+  default: tencent:kimi-k3
+  default_effort: high          # "" = the provider decides, "off" = do not think
+  background: tencent:hy4-flash # empty = use the default model
+  background_effort: ""         # "" = thinking off
+```
+
+- **Default effort** applies wherever the default model serves a turn: sessions, agents and scheduled tasks. A session can still override it with `/model <provider:model> <effort>`. An empty value keeps the previous behaviour: thinking on when the model can think, and the provider decides how hard.
+- **Background model** serves persona reflection, conversation summaries and the profile helper. Leave it empty to use the default model. Background work never inherits the default model's effort: with no `background_effort`, thinking stays off, which is also what these calls always did.
+- An effort must be one the route's model declares in `thinking.reasoning_efforts`; saving anything else is rejected with `400` and the stored routes are left unchanged. A stale value in a hand-edited file is ignored rather than sent.
+- Both are read for every call, so a change applies from the next turn or call without a restart.
+- Background calls send the provider's model name (`api_model`), not the config ID.
 
 Deleting a provider does not block on model usage. The provider and every model owned by it are removed in one configuration write, and the next request uses the fallback resolution above. Deleting the default model or provider does not rewrite `model_routes.default`; the stale preference is ignored while it cannot resolve.
 

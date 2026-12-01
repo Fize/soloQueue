@@ -424,3 +424,51 @@ func TestOffRejectedWhenNotDeclared(t *testing.T) {
 		t.Fatalf("rejected off must not persist: %+v", got)
 	}
 }
+
+func TestDefaultModelLookupCarriesTheConfiguredEffort(t *testing.T) {
+	svc, err := config.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Set(func(st *config.Settings) {
+		st.Providers = []config.LLMProvider{{ID: "p", Enabled: true}}
+		st.Models = []config.LLMModel{
+			{ID: "big", ProviderID: "p", APIModel: "big-1", Enabled: true, Thinking: config.ThinkingConfig{
+				ReasoningEfforts: []string{"off", "low", "high"}, ThinkingType: "enabled"}},
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	lookup := DefaultModelLookupForConfig(svc)
+
+	cases := []struct {
+		effort       string
+		wantThinking bool
+		wantEffort   string
+	}{
+		{"", true, ""},         // not chosen: thinking on, the provider decides (the previous behaviour)
+		{"high", true, "high"}, // chosen: sent
+		{"off", false, ""},     // explicitly disabled
+	}
+	for _, tc := range cases {
+		if err := svc.UpdateModelRoutes(config.ModelRoutesConfig{Default: "p:big", DefaultEffort: tc.effort}); err != nil {
+			t.Fatal(err)
+		}
+		spec, ok := lookup()
+		if !ok || spec.DefaultEffort != tc.effort {
+			t.Fatalf("effort %q: spec = %+v ok=%v", tc.effort, spec, ok)
+		}
+		params := modelOverrideFromSpec(spec, spec.DefaultEffort)
+		if params.ModelID != "big-1" || params.ThinkingEnabled != tc.wantThinking || params.ReasoningEffort != tc.wantEffort {
+			t.Errorf("effort %q: params = %+v, want thinking=%v effort=%q", tc.effort, params, tc.wantThinking, tc.wantEffort)
+		}
+	}
+
+	// The lookup is read per turn: changing the effort applies to the next one.
+	if err := svc.UpdateModelRoutes(config.ModelRoutesConfig{Default: "p:big", DefaultEffort: "low"}); err != nil {
+		t.Fatal(err)
+	}
+	if spec, _ := lookup(); spec.DefaultEffort != "low" {
+		t.Fatalf("a hot-reloaded effort must reach the next turn, got %q", spec.DefaultEffort)
+	}
+}
