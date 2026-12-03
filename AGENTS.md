@@ -158,7 +158,7 @@ internal/memory/timeline/     append-only JSONL event sourcing
 internal/prompt/        prompt assembly, templates, team management
 internal/router/        task classification & model routing (TaskType: general/engineering/research)
 internal/router/laya/   local ONNX decision engine (classifier.engine: laya) + manager lifecycle
-internal/infra/onnxruntime/ pinned ONNX Runtime provisioning (1.24.2 embedding, 1.30.0 decide)
+internal/infra/onnxruntime/ pinned ONNX Runtime provisioning (1.24.2 embedding, 1.30.0 decide) from pinned NuGet packages; the GitHub release assets have returned 404 since 2026-11-17, so do not reintroduce those URLs
 internal/runtime/       shared dependency container (Stack, built once)
 internal/server/        REST + WebSocket HTTP router (chi/v5)
 internal/session/       session manager (single active, inFlight atomic CAS)

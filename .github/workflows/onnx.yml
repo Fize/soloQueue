@@ -145,8 +145,8 @@ jobs:
           subprocess.run(['go','test','./internal/router/laya','-run','^TestInternalWorkerProvisioned$','-count=1','-timeout','25m','-v'],env=env,check=True)
           env['SOLOQUEUE_TEST_LAYA_MODEL']=str(work/'models/laya/laya-multilingual-fp32')
           root=work/'runtimes/decide/1.30.0'
-          name='onnxruntime.dll' if os.name=='nt' else ('libonnxruntime.1.30.0.dylib' if sys.platform=='darwin' else 'libonnxruntime.so.1.30.0')
-          paths=[p for p in root.rglob(name) if p.is_file() and '.dSYM' not in str(p)]
+          name='onnxruntime.dll' if os.name=='nt' else ('libonnxruntime.dylib' if sys.platform=='darwin' else 'libonnxruntime.so')
+          paths=[p for p in root.rglob(name) if p.is_file()]
           if len(paths)!=1: raise RuntimeError('expected one verified Laya runtime library')
           env['SOLOQUEUE_TEST_LAYA_RUNTIME']=str(paths[0])
           subprocess.run(['go','test','./internal/infra/localonnx','-run','^TestLayaReferenceResponses$','-count=1','-timeout','10m','-v'],env=env,check=True)

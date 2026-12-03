@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import platform
 import shutil
-import tarfile
 import urllib.request
 import zipfile
 
@@ -19,15 +18,33 @@ FILES = {
     "onnx/tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
     "model.safetensors": "1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477",
 }
-# Official GitHub release asset SHA-256 digests (v1.24.2).
+# Official GitHub release assets are gone: github.com/microsoft/onnxruntime has
+# returned 404 since 2026-11-17. The published flat-container NuGet packages carry
+# the same Microsoft-signed binaries, so provisioning reads them instead.
+NUGET = "https://api.nuget.org/v3-flatcontainer"
+FLAGSHIP = "microsoft.ml.onnxruntime"
+CPU_DIGEST = "782564d3d68e87269ea1812cc94710ad06fe014faf093f01a6f89d0bd58719d3"
+GPU_LINUX = "microsoft.ml.onnxruntime.gpu.linux"
+GPU_LINUX_DIGEST = "10b07b97e28c931f1c566c4ec6b21aa1e5e4ada96dbfb05aa7e78971f8d1d7ea"
+# (system, machine, flavor) -> (package id, pinned package digest).
 RUNTIMES = {
-    ("Darwin", "arm64", "cpu"): ("onnxruntime-osx-arm64-1.24.2.tgz", "0af4fa503e8ea285245b47ee42d0a7461b8156a81270857da0c1d4ecf858abde"),
-    ("Darwin", "arm64", "auto"): ("onnxruntime-osx-arm64-1.24.2.tgz", "0af4fa503e8ea285245b47ee42d0a7461b8156a81270857da0c1d4ecf858abde"),
-    ("Linux", "x86_64", "cpu"): ("onnxruntime-linux-x64-1.24.2.tgz", "43725474ba5663642e17684717946693850e2005efbd724ac72da278fead25e6"),
-    ("Linux", "aarch64", "cpu"): ("onnxruntime-linux-aarch64-1.24.2.tgz", "6715b3d19965a2a6981e78ed4ba24f17a8c30d2d26420dbed10aac7ceca0085e"),
-    ("Linux", "x86_64", "auto"): ("onnxruntime-linux-x64-gpu-1.24.2.tgz", "bcb42da041f42192e5579de175f7410313c114740a611e230afe9d79be65cc49"),
-    ("Windows", "x86_64", "cpu"): ("onnxruntime-win-x64-1.24.2.zip", "8e3e9c826375352e29cb2614fe44f3d7a4b0ff7b8028ad7a456af9d949a7e8b0"),
+    ("Darwin", "arm64", "cpu"): (FLAGSHIP, CPU_DIGEST),
+    ("Darwin", "arm64", "auto"): (FLAGSHIP, CPU_DIGEST),
+    ("Linux", "x86_64", "cpu"): (FLAGSHIP, CPU_DIGEST),
+    ("Linux", "aarch64", "cpu"): (FLAGSHIP, CPU_DIGEST),
+    ("Linux", "aarch64", "auto"): (FLAGSHIP, CPU_DIGEST),
+    ("Linux", "x86_64", "auto"): (GPU_LINUX, GPU_LINUX_DIGEST),
+    ("Windows", "x86_64", "cpu"): (FLAGSHIP, CPU_DIGEST),
 }
+# Runtime identifier inside the package, and the library it must provide.
+RIDS = {
+    ("Darwin", "arm64"): "osx-arm64",
+    ("Linux", "x86_64"): "linux-x64",
+    ("Linux", "aarch64"): "linux-arm64",
+    ("Windows", "x86_64"): "win-x64",
+}
+LIBRARIES = {"Darwin": "libonnxruntime.dylib", "Linux": "libonnxruntime.so", "Windows": "onnxruntime.dll"}
+NATIVE_SUFFIXES = (".so", ".dylib", ".dll")
 
 def digest(path):
     value = hashlib.sha256()
@@ -83,17 +100,25 @@ def prepare_model(root, reference):
     (root / "provenance.json").write_text(json.dumps({"repo": REPO, "revision": REVISION, "sha256": {name: digest(root / name) for name in files}}, indent=2))
 
 
-def unpack(archive, target):
-    # Verify all names before extracting; upstream symlinks remain inside archive root.
-    if archive.suffix == ".zip":
-        with zipfile.ZipFile(archive) as source:
-            for name in source.namelist():
-                if not (target / name).resolve().is_relative_to(target.resolve()):
-                    raise ValueError("unsafe archive path")
-            source.extractall(target)
-    else:
-        with tarfile.open(archive) as source:
-            source.extractall(target, filter="data")
+def unpack_runtime(archive, target, prefix):
+    """Extract only the native libraries of one runtime identifier.
+
+    A package carries every platform plus the Android and iOS bundles, so
+    extracting all of it would spend hundreds of megabytes for one library.
+    """
+    target.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive) as source:
+        for name in source.namelist():
+            # Verify every path before extracting anything.
+            if not (target / name).resolve().is_relative_to(target.resolve()):
+                raise ValueError("unsafe archive path")
+        for name in source.namelist():
+            if not name.startswith(prefix) or not name.lower().endswith(NATIVE_SUFFIXES):
+                continue
+            destination = target / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with source.open(name) as data, open(destination, "wb") as output:
+                shutil.copyfileobj(data, output)
 
 
 def prepare_directml(root):
@@ -125,19 +150,16 @@ def prepare_runtime(root, flavor):
     key = (platform.system(), machine, flavor)
     if key not in RUNTIMES:
         raise ValueError(f"no pinned runtime for {key}; use explicit --runtime path with a compatible provider-capable Runtime 1.24+")
-    name, sha = RUNTIMES[key]
+    package, sha = RUNTIMES[key]
+    rid = RIDS[(platform.system(), machine)]
+    name = f"{package}.{RUNTIME_VERSION}.nupkg"
     archive = root / "archives" / name
-    download(f"https://github.com/microsoft/onnxruntime/releases/download/v{RUNTIME_VERSION}/{name}", archive, sha)
-    target = root / name.removesuffix(".tgz").removesuffix(".zip")
-    target.mkdir(parents=True, exist_ok=True)
-    unpack(archive, target)
-    filename = "onnxruntime.dll" if platform.system() == "Windows" else "libonnxruntime.1.24.2.dylib" if platform.system() == "Darwin" else "libonnxruntime.so.1.24.2"
-    # Official archives include macOS dSYM debug files with the same basename.
-    # Select the published runtime layout, never a recursive basename match.
-    stem = name.removesuffix(".tgz").removesuffix(".zip")
-    library = target / stem / "lib" / filename
+    download(f"{NUGET}/{package}/{RUNTIME_VERSION}/{name}", archive, sha)
+    target = root / "packages" / f"{package}.{RUNTIME_VERSION}"
+    unpack_runtime(archive, target, f"runtimes/{rid}/native/")
+    library = target / "runtimes" / rid / "native" / LIBRARIES[platform.system()]
     if not library.is_file():
-        raise ValueError("runtime library missing from expected archive layout")
+        raise ValueError("runtime library missing from the pinned package")
     return library.resolve()
 
 

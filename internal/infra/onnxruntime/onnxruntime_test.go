@@ -1,8 +1,7 @@
 package onnxruntime
 
 import (
-	"archive/tar"
-	"compress/gzip"
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -63,39 +62,134 @@ func TestDownloadHashOfflineAndCancellation(t *testing.T) {
 		t.Fatal("partial downloads left behind")
 	}
 }
+
+// writePackage builds a .nupkg-shaped zip so extraction rules can be tested
+// without the network.
+func writePackage(t *testing.T, root string, members map[string]string) string {
+	t.Helper()
+	path := filepath.Join(root, "package.nupkg")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	archive := zip.NewWriter(file)
+	for name, content := range members {
+		writer, err := archive.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestExtractRejectsTraversal(t *testing.T) {
 	for _, name := range []string{"../escape", "/tmp/escape", "dir/../../escape", "C:\\escape"} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			archive := filepath.Join(root, "bad.tgz")
-			file, _ := os.Create(archive)
-			gz := gzip.NewWriter(file)
-			out := tar.NewWriter(gz)
-			data := []byte("bad")
-			_ = out.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: int64(len(data))})
-			_, _ = out.Write(data)
-			_ = out.Close()
-			_ = gz.Close()
-			_ = file.Close()
-			if err := extract(context.Background(), archive, filepath.Join(root, "output")); err == nil {
+			archive := writePackage(t, root, map[string]string{name: "bad"})
+			if err := extract(context.Background(), archive, filepath.Join(root, "output"), artifact{members: "runtimes/win-x64/native/"}); err == nil {
 				t.Fatal("accepted traversal")
 			}
 		})
 	}
 }
-func TestSupportedRuntimePolicy(t *testing.T) {
-	embedding := []struct{ os, arch, contains string }{{"darwin", "arm64", "osx-arm64"}, {"linux", "amd64", "gpu"}, {"linux", "arm64", "aarch64"}, {"windows", "amd64", "directml"}}
-	for _, test := range embedding {
-		packages, library, err := artifacts("1.24.2", test.os, test.arch)
-		if err != nil || len(packages) == 0 || library == "" || !strings.Contains(packages[0].name, test.contains) {
-			t.Fatal(test, packages, library, err)
+
+// A package carries every platform, but provisioning must only unpack the one
+// this machine uses: the rest costs hundreds of megabytes of the work directory.
+func TestExtractKeepsOnlySelectedRuntime(t *testing.T) {
+	root := t.TempDir()
+	archive := writePackage(t, root, map[string]string{
+		"runtimes/osx-arm64/native/libonnxruntime.dylib":        "native runtime",
+		"runtimes/osx-arm64/native/libonnxruntime.dylib.dSYM/x": "debug symbols",
+		"runtimes/linux-x64/native/libonnxruntime.so":           "other platform",
+		"runtimes/android/native/onnxruntime.aar":               "other platform",
+		"runtimes/win-x64/native/onnxruntime.lib":               "linker import library",
+	})
+	target := filepath.Join(root, "output")
+	if err := extract(context.Background(), archive, target, artifact{members: "runtimes/osx-arm64/native/"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(target, "runtimes/osx-arm64/native/libonnxruntime.dylib"))
+	if err != nil || string(got) != "native runtime" {
+		t.Fatalf("selected runtime not extracted: %v %q", err, got)
+	}
+	for _, name := range []string{
+		"runtimes/linux-x64/native/libonnxruntime.so",
+		"runtimes/android/native/onnxruntime.aar",
+		"runtimes/win-x64/native/onnxruntime.lib",
+		"runtimes/osx-arm64/native/libonnxruntime.dylib.dSYM/x",
+	} {
+		if _, err := os.Stat(filepath.Join(target, filepath.FromSlash(name))); !os.IsNotExist(err) {
+			t.Errorf("%s must not be extracted, err=%v", name, err)
 		}
 	}
-	decide := []struct{ os, arch, contains string }{{"darwin", "arm64", "osx-arm64-1.30.0"}, {"linux", "amd64", "linux-x64-1.30.0"}, {"linux", "arm64", "aarch64-1.30.0"}, {"windows", "amd64", "onnxruntime.1.30.0.nupkg"}}
-	for _, test := range decide {
-		packages, library, err := artifacts("1.30.0", test.os, test.arch)
-		if err != nil || len(packages) == 0 || library == "" || !strings.Contains(packages[0].name, test.contains) {
+}
+
+// DirectML's redistributable is published outside its runtime directory, so the
+// artifact names the one member it keeps and where it must land.
+func TestExtractRenamesDirectMLRedistributable(t *testing.T) {
+	root := t.TempDir()
+	archive := writePackage(t, root, map[string]string{
+		"bin/x64-win/DirectML.dll":          "redistributable",
+		"bin/x64-win/DirectML.pdb":          "symbols",
+		"runtimes/win-x64/native/other.dll": "unrelated",
+	})
+	target := filepath.Join(root, "output")
+	a := artifact{
+		members: "bin/x64-win/DirectML.dll",
+		rename:  map[string]string{"bin/x64-win/DirectML.dll": "runtimes/win-x64/native/DirectML.dll"},
+	}
+	if err := extract(context.Background(), archive, target, a); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(target, "runtimes/win-x64/native/DirectML.dll")); err != nil || string(got) != "redistributable" {
+		t.Fatalf("redistributable not moved beside the runtime: %v %q", err, got)
+	}
+	if entries, err := os.ReadDir(filepath.Join(target, "bin/x64-win")); err == nil {
+		for _, entry := range entries {
+			if entry.Name() != "DirectML.dll" {
+				t.Errorf("unexpected extracted member %s", entry.Name())
+			}
+		}
+	}
+}
+
+func TestSupportedRuntimePolicy(t *testing.T) {
+	embedding := []struct{ os, arch, pkg, library string }{
+		{"darwin", "arm64", "microsoft.ml.onnxruntime.1.24.2.nupkg", "runtimes/osx-arm64/native/libonnxruntime.dylib"},
+		{"linux", "amd64", "microsoft.ml.onnxruntime.gpu.linux.1.24.2.nupkg", "runtimes/linux-x64/native/libonnxruntime.so"},
+		{"linux", "arm64", "microsoft.ml.onnxruntime.1.24.2.nupkg", "runtimes/linux-arm64/native/libonnxruntime.so"},
+		{"windows", "amd64", "microsoft.ml.onnxruntime.directml.1.24.2.nupkg", "runtimes/win-x64/native/onnxruntime.dll"},
+	}
+	decide := []struct{ os, arch, pkg, library string }{
+		{"darwin", "arm64", "microsoft.ml.onnxruntime.1.30.0.nupkg", "runtimes/osx-arm64/native/libonnxruntime.dylib"},
+		{"linux", "amd64", "microsoft.ml.onnxruntime.1.30.0.nupkg", "runtimes/linux-x64/native/libonnxruntime.so"},
+		{"linux", "arm64", "microsoft.ml.onnxruntime.1.30.0.nupkg", "runtimes/linux-arm64/native/libonnxruntime.so"},
+		{"windows", "amd64", "microsoft.ml.onnxruntime.1.30.0.nupkg", "runtimes/win-x64/native/onnxruntime.dll"},
+	}
+	for _, test := range append(append([]struct{ os, arch, pkg, library string }{}, embedding...), decide...) {
+		version := "1.24.2"
+		if strings.Contains(test.pkg, "1.30.0") {
+			version = "1.30.0"
+		}
+		packages, library, err := artifacts(version, test.os, test.arch)
+		if err != nil || len(packages) == 0 {
 			t.Fatal(test, packages, library, err)
+		}
+		if packages[0].name != test.pkg || library != test.library {
+			t.Errorf("%s/%s: package %q library %q, want %q %q", test.os, test.arch, packages[0].name, library, test.pkg, test.library)
+		}
+		for _, pkg := range packages {
+			if !strings.HasPrefix(pkg.url, "https://api.nuget.org/v3-flatcontainer/") || len(pkg.hash) != 64 || pkg.members == "" {
+				t.Errorf("%s: unpinned package %+v", test.pkg, pkg)
+			}
 		}
 	}
 	for _, test := range []struct{ version, os, arch string }{{"1.24.2", "darwin", "amd64"}, {"1.30.0", "darwin", "amd64"}, {"1.30.1", "linux", "amd64"}} {
