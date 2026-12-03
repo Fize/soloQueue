@@ -34,6 +34,7 @@ func TestSessionTranscriptMergesPersistedAndLiveItems(t *testing.T) {
 	j.Publish(transcript.Frame{Kind: transcript.KindInputQueued, RequestID: "r3", Text: "q3"})
 
 	m := NewMux(workDir, nil, WithTranscriptRegistry(reg))
+	t.Cleanup(func() { _ = m.Close() })
 	get := func(query string) transcriptResponse {
 		t.Helper()
 		rec := httptest.NewRecorder()
