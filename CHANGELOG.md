@@ -27,11 +27,13 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - Kept a new chat when the route lags behind the store.
 - Made attachment directories portable: item ids no longer keep `:`, which Windows rejects in a file name. Directories written by earlier releases are renamed in place, so existing uploads stay readable.
 - Pruned emptied storage unit directories on Windows, where the previous walk split slash-separated unit paths on the platform separator.
+- Provisioned the local ONNX Runtime from pinned NuGet packages; Microsoft's GitHub release assets have returned 404 since 2026-11-17.
 
 ### Compatibility notes
 
 - This is a pre-release: the container image is published as `ghcr.io/fize/soloqueue:v0.5.0-rc.1` and the `latest` alias is left untouched.
 - Attachment directories are named `in_req-…` from this release on; directories named `in:req-…` from 0.4.0 are renamed on the next housekeeping pass.
+- Local inference now prepares its ONNX Runtime from NuGet. A package carries every platform, so the first download is larger (about 120–200 MB) even though only this platform's libraries are extracted.
 
 ### 新增
 
@@ -54,11 +56,13 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - 路由落后于状态时不再丢失新对话。
 - 附件目录名改为跨平台可用：条目 ID 不再保留 Windows 文件名禁止的 `:`。旧版本写入的目录会在原位重命名，已有上传文件继续可读。
 - 修复 Windows 上清理空存储单元目录失效的问题：原先用平台分隔符切分以斜杠分隔的单元路径。
+- 本地 ONNX Runtime 改为从固定版本的 NuGet 包获取：微软的 GitHub Release 资产自 2026-11-17 起返回 404。
 
 ### 兼容性说明
 
 - 本版本为预发布版：容器镜像发布为 `ghcr.io/fize/soloqueue:v0.5.0-rc.1`，不更新 `latest` 别名。
 - 自本版本起附件目录名为 `in_req-…`；0.4.0 写入的 `in:req-…` 目录会在下一次清理时重命名。
+- 本地推理的 ONNX Runtime 改由 NuGet 获取。包内包含全部平台，因此首次下载体积变大（约 120–200 MB），但只解出本平台的库。
 
 ## [0.4.0] - 2026-11-27
 
