@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from '@/lib/i18n'
 import { SkillsTab } from './SkillsTab'
 import { SearchToolsSection } from './ConfigTab/SearchToolsSection'
+import { SpeechPanel } from './ConfigTab/SpeechPanel'
 import { MCPTab } from './MCPTab'
 
 export function CapabilitiesTab() {
@@ -36,7 +37,12 @@ export function CapabilitiesTab() {
 
       {/* Sub-tab Content */}
       <div className="space-y-6">
-        {activeTab === 'builtin' && <SearchToolsSection />}
+        {activeTab === 'builtin' && (
+          <>
+            <SearchToolsSection />
+            <SpeechPanel />
+          </>
+        )}
         {activeTab === 'skills' && <SkillsTab />}
         {activeTab === 'mcp' && <MCPTab />}
       </div>

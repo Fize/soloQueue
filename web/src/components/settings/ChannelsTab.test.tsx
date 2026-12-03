@@ -5,12 +5,11 @@ import type { TelegramBotConfig } from '@/types'
 
 const api = vi.hoisted(() => ({
   getQQBotsConfig: vi.fn(), getWeChatBotsConfig: vi.fn(), getTelegramBotsConfig: vi.fn(), getWecomBotsConfig: vi.fn(),
-  getSpeechConfig: vi.fn(), getSpeechStatus: vi.fn(), updateTelegramBotsConfig: vi.fn(),
+  updateTelegramBotsConfig: vi.fn(),
   deleteTelegramBotConfig: vi.fn(),
 }))
 vi.mock('@/lib/api', () => api)
 vi.mock('./ConfigTab/QQBotSection', () => ({ QQBotSection: () => null }))
-vi.mock('./ConfigTab/SpeechSection', () => ({ SpeechSection: () => null }))
 vi.mock('@/lib/i18n', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 
 const bots: TelegramBotConfig[] = [
@@ -24,8 +23,6 @@ beforeEach(() => {
   api.getQQBotsConfig.mockResolvedValue([])
   api.getWeChatBotsConfig.mockResolvedValue([])
   api.getTelegramBotsConfig.mockResolvedValue(bots)
-  api.getSpeechConfig.mockResolvedValue({ enabled: false, model: 'small' })
-  api.getSpeechStatus.mockResolvedValue(null)
 })
 
 it('blocks other bot mutations during a toggle and restores state on failure', async () => {
