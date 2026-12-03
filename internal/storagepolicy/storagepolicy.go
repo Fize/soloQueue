@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -681,7 +682,10 @@ func pruneUnitDirs(root string, paths []string) {
 	seen := map[string]bool{}
 	var dirs []string
 	for _, rel := range paths {
-		for dir := filepath.Dir(rel); dir != "." && dir != "/"; dir = filepath.Dir(dir) {
+		// Unit paths are slash-separated on every platform, so the walk and the
+		// three-segment floor must use path, not filepath: filepath.Dir returns
+		// backslashes on Windows, where nothing would then match a single-dir split.
+		for dir := path.Dir(filepath.ToSlash(rel)); dir != "." && dir != "/"; dir = path.Dir(dir) {
 			if seen[dir] {
 				break
 			}
