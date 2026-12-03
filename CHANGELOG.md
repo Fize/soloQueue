@@ -4,6 +4,62 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ## [Unreleased]
 
+## [0.5.0-rc.1] - 2026-12-03
+
+### Added
+
+- Added a background model route with its own thinking efforts, so persona reflection, conversation summaries, and the profile helper can run on a cheaper model.
+- Added a user-owned style and user profile with AI-assisted editing, and made persona reflection derive from the chosen style.
+- Added message source tracking for user messages.
+- Added time-to-first-token and token speed to chat bubbles and the execution trace.
+- Added running state to the chat list and persisted the session tree's expansion state.
+- Moved speech-to-text settings from Channels to Capabilities.
+
+### Improved
+
+- Slimmed the L1/L2/L3 system prompts, kept `state.md` small, and refreshed it on demand.
+- Guarded the prompt cache when the model is switched.
+- Ordered the chat list by the last user input instead of creation time.
+- WeChat notifications report undelivered results instead of keeping a connection alive.
+
+### Fixed
+
+- Kept a new chat when the route lags behind the store.
+- Made attachment directories portable: item ids no longer keep `:`, which Windows rejects in a file name. Directories written by earlier releases are renamed in place, so existing uploads stay readable.
+- Pruned emptied storage unit directories on Windows, where the previous walk split slash-separated unit paths on the platform separator.
+
+### Compatibility notes
+
+- This is a pre-release: the container image is published as `ghcr.io/fize/soloqueue:v0.5.0-rc.1` and the `latest` alias is left untouched.
+- Attachment directories are named `in_req-…` from this release on; directories named `in:req-…` from 0.4.0 are renamed on the next housekeeping pass.
+
+### 新增
+
+- 新增后台模型路由及其思考强度，角色反思、会话摘要和用户画像助手可运行在更便宜的模型上。
+- 新增用户自有的表达风格与用户画像，支持 AI 辅助编辑，角色反思改为基于所选风格生成。
+- 新增用户消息的来源标记。
+- 新增聊天气泡与执行追踪中的首字耗时（TTFT）和 token 速度。
+- 聊天列表新增运行中状态，会话树展开状态持久化。
+- 语音转文字设置从「渠道」移动到「能力」。
+
+### 改进
+
+- 精简 L1/L2/L3 系统提示词，`state.md` 保持精简并按需刷新。
+- 切换模型时保护提示词缓存。
+- 聊天列表改为按最近一次用户输入排序，而非创建时间。
+- 微信通知不再维持连接，改为上报未送达结果。
+
+### 修复
+
+- 路由落后于状态时不再丢失新对话。
+- 附件目录名改为跨平台可用：条目 ID 不再保留 Windows 文件名禁止的 `:`。旧版本写入的目录会在原位重命名，已有上传文件继续可读。
+- 修复 Windows 上清理空存储单元目录失效的问题：原先用平台分隔符切分以斜杠分隔的单元路径。
+
+### 兼容性说明
+
+- 本版本为预发布版：容器镜像发布为 `ghcr.io/fize/soloqueue:v0.5.0-rc.1`，不更新 `latest` 别名。
+- 自本版本起附件目录名为 `in_req-…`；0.4.0 写入的 `in:req-…` 目录会在下一次清理时重命名。
+
 ## [0.4.0] - 2026-11-27
 
 ### Added
