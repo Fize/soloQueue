@@ -12,6 +12,7 @@ import { SegmentView, LoadingIndicator } from './chat/SegmentView'
 import { WorkedSegment } from './chat/WorkedSegment'
 import { groupSegments } from './chat/groupSegments'
 import { workedStateKey } from './chat/workedStateKey'
+import { describeSource } from './chat/messageSource'
 export type { GroupedWorked, GroupedDelegation } from './chat/groupSegments'
 import { MessageAttachment } from './chat/MessageAttachment'
 import { DelegationGroupView } from './chat/DelegationGroupView'
@@ -27,6 +28,10 @@ export interface ChatMessageProps {
   modelName?: string
   sessionId?: string
   sessionAgentId?: string | null
+  /** Label Web messages too (the conversation also has other origins). */
+  showWebLabel?: boolean
+  /** Fold this user message's header into the previous message's. */
+  collapseHeader?: boolean
 }
 
 function ChatMessageViewInner({
@@ -36,6 +41,8 @@ function ChatMessageViewInner({
   onUserInteraction,
   modelName,
   sessionId,
+  showWebLabel = false,
+  collapseHeader = false,
 }: ChatMessageProps) {
   const { t } = useTranslation()
   const isUser = message.role === 'user'
@@ -95,8 +102,10 @@ function ChatMessageViewInner({
     return null
   }
 
-  // User meta lives in the hover overlay so it never inflates the bubble width.
-  const userMeta = isUser && !compact
+  // The user actions bar is an overlay so it never inflates the bubble width.
+  const userActionsOverlay = isUser && !compact
+  const source = isUser ? describeSource(t, message.source, showWebLabel) : undefined
+  const SourceIcon = source?.icon ?? User
 
   // Compaction results are system events, not replies: render them in the flow
   // without an avatar, role label or bubble.
@@ -132,12 +141,15 @@ function ChatMessageViewInner({
         className={`flex ${compact ? 'gap-2' : 'gap-3'} w-full ${isUser ? (compact ? 'max-w-[92%] flex-row-reverse' : 'max-w-[80%] sm:max-w-[70%] lg:max-w-[70%] flex-row-reverse') : ''}`}
       >
         {/* Avatar */}
-        <div className="shrink-0 self-start">
+        <div
+          className={`shrink-0 self-start ${isUser && collapseHeader ? 'invisible' : ''}`}
+          aria-hidden={isUser && collapseHeader ? true : undefined}
+        >
           {isUser ? (
             <div
               className={`${compact ? 'h-5 w-5' : 'h-7 w-7'} rounded-full bg-primary/15 flex items-center justify-center`}
             >
-              <User className={`${compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-primary/70`} />
+              <SourceIcon className={`${compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-primary/70`} />
             </div>
           ) : (
             <div
@@ -156,17 +168,48 @@ function ChatMessageViewInner({
 
         {/* Bubble */}
         <div
-          className={`min-w-0 max-w-full ${isUser ? (userMeta ? 'relative flex flex-col items-end' : 'w-fit') : 'w-full'}`}
+          className={`min-w-0 max-w-full ${isUser ? `flex flex-col items-end ${userActionsOverlay ? 'relative' : ''}` : 'w-full'}`}
+          title={
+            isUser && collapseHeader && message.timestamp
+              ? formatTimestamp(message.timestamp)
+              : undefined
+          }
         >
-          {/* Role label */}
-          {!userMeta && (
+          {/* Sender, origin and time, like an IM message header */}
+          {isUser && source && !collapseHeader && (
             <div
-              className={`flex items-center gap-2 mb-1 ${isUser ? 'justify-end flex-row-reverse' : ''}`}
+              className="flex items-center justify-end gap-1.5 mb-1 max-w-full text-[11px] select-none"
+              data-testid="user-message-header"
             >
+              {!compact && source.sender && (
+                <span className="font-medium text-muted-foreground/80 truncate">
+                  {source.sender}
+                </span>
+              )}
+              {source.label && (
+                <span
+                  className="inline-flex items-center gap-1 min-w-0 text-[10px] text-muted-foreground/60"
+                  title={compact ? source.label : undefined}
+                >
+                  <SourceIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {!compact && <span className="truncate">{source.label}</span>}
+                </span>
+              )}
+              {message.timestamp && (
+                <span className="text-[10px] text-muted-foreground/40 font-normal shrink-0">
+                  {formatTimestamp(message.timestamp)}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Role label */}
+          {!isUser && (
+            <div className="flex items-center gap-2 mb-1">
               <span className={`text-[11px] font-medium text-muted-foreground/80`}>
-                {isUser ? 'You' : agentName}
+                {agentName}
               </span>
-              {!isUser && message.continuation && (
+              {message.continuation && (
                 <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground/60 select-none">
                   <CornerDownRight className="h-3 w-3" aria-hidden="true" />
                   {t('chat.continuedReply')}
@@ -283,15 +326,8 @@ function ChatMessageViewInner({
           {/* Actions bar */}
           {!isEmpty && (
             <div
-              className={`flex items-center gap-1 opacity-0 group-hover/message:opacity-100 transition-opacity ${userMeta ? 'absolute top-full right-0 pt-1' : 'mt-1.5'}`}
+              className={`flex items-center gap-1 opacity-0 group-hover/message:opacity-100 transition-opacity ${userActionsOverlay ? 'absolute top-full right-0 pt-1' : 'mt-1.5'}`}
             >
-              {userMeta && (
-                <span className="mr-1 text-[10px] text-muted-foreground/40 font-normal select-none">
-                  {['You', message.timestamp && formatTimestamp(message.timestamp)]
-                    .filter(Boolean)
-                    .join(' ')}
-                </span>
-              )}
               {isUser && message.timestamp && (
                 <>
                   <button
@@ -350,7 +386,9 @@ export const ChatMessageView = memo(
     prev.isStreaming === next.isStreaming &&
     prev.onUserInteraction === next.onUserInteraction &&
     prev.sessionId === next.sessionId &&
-    prev.sessionAgentId === next.sessionAgentId
+    prev.sessionAgentId === next.sessionAgentId &&
+    prev.showWebLabel === next.showWebLabel &&
+    prev.collapseHeader === next.collapseHeader
 )
 
 function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {

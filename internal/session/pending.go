@@ -4,6 +4,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 )
 
 // PendingMessage retains temporal metadata while a busy session delays input.
@@ -12,6 +14,7 @@ type PendingMessage struct {
 	RequestID       string
 	ReceivedAt      time.Time
 	ExposeTimestamp bool
+	Source          *msgsource.Source
 }
 
 // PendingDrain is the single aggregate user turn produced by Drain.

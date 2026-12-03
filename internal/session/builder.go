@@ -62,6 +62,7 @@ func timelineTemporalParts(parts []ctxwin.TemporalPart) []timeline.TemporalPartP
 			Timestamp:       timestamp,
 			ExposeTimestamp: part.ExposeTimestamp,
 			RequestID:       part.RequestID,
+			Source:          part.Source.Clone(),
 		}
 	}
 	return out
@@ -99,6 +100,7 @@ func timelinePushHook(tl *timeline.Writer, agentID string, sessLog *logger.Logge
 			ExposeTimestamp:       msg.ExposeTimestamp,
 			TemporalParts:         timelineTemporalParts(msg.TemporalParts),
 			RequestID:             msg.RequestID,
+			Source:                msg.Source.Clone(),
 			ItemID:                msg.ItemID,
 			Seq:                   msg.Seq,
 		}); err != nil && sessLog != nil {

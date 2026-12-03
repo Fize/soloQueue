@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/xiaobaitu/soloqueue/internal/channel"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,15 +66,49 @@ func (g *Gateway) Run(ctx context.Context) error {
 }
 func (g *Gateway) dispatch(ctx context.Context, u Update) {
 	if msg, ok := g.normalize(ctx, u); ok {
+		raw := u.Message
+		if raw == nil {
+			raw = u.EditedMessage
+		}
 		ctx = channel.ContextWithChatMeta(ctx, channel.ChatMeta{
 			Channel:        msg.Channel,
 			AccountID:      msg.AccountID,
 			UserID:         msg.UserID,
 			ConversationID: msg.ConversationID,
+			ChatKind:       chatKind(raw.Chat.Type),
+			ChatTitle:      raw.Chat.Title,
+			SenderName:     senderName(raw.From),
 		})
 		g.handler.OnMessage(ctx, msg)
 	}
 }
+
+// chatKind maps a Telegram chat type to the display conversation kind.
+func chatKind(chatType string) msgsource.ChatKind {
+	switch chatType {
+	case "group", "supergroup":
+		return msgsource.ChatGroup
+	case "channel":
+		return msgsource.ChatChannel
+	default:
+		return msgsource.ChatDirect
+	}
+}
+
+// senderName is the display name of a Telegram user; never the numeric ID.
+func senderName(u *User) string {
+	if u == nil {
+		return ""
+	}
+	if name := strings.TrimSpace(strings.TrimSpace(u.FirstName) + " " + strings.TrimSpace(u.LastName)); name != "" {
+		return name
+	}
+	if u.Username != "" {
+		return "@" + u.Username
+	}
+	return ""
+}
+
 func (g *Gateway) normalize(ctx context.Context, u Update) (channel.Message, bool) {
 	raw := u.Message
 	if raw == nil {

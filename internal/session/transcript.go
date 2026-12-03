@@ -12,6 +12,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/llm"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
 	"github.com/xiaobaitu/soloqueue/internal/memory/timeline"
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 	"github.com/xiaobaitu/soloqueue/internal/runwatch"
 	"github.com/xiaobaitu/soloqueue/internal/transcript"
 )
@@ -100,6 +101,7 @@ func (s *Session) stampPush(msg *ctxwin.Message) {
 			ReceivedAt: formatTranscriptTS(msg.Timestamp),
 			Files:      transcriptFilesFrom(msg.Files, msg.Content),
 			ImageCount: len(msg.Images),
+			Source:     msg.Source.Clone(),
 		}
 		if parts := msg.TemporalParts; len(parts) > 1 && temporalPartsOwned(parts) {
 			for _, part := range parts {
@@ -108,6 +110,7 @@ func (s *Session) stampPush(msg *ctxwin.Message) {
 					ItemID:    transcript.InputItemID(part.RequestID),
 					Text:      StripRecalledMemories(part.Content),
 					TS:        formatTranscriptTS(part.Timestamp),
+					Source:    part.Source.Clone(),
 				})
 				frame.RequestIDs = append(frame.RequestIDs, part.RequestID)
 			}
@@ -312,9 +315,13 @@ func (s *Session) publishSyntheticOutput(requestID string, segments []transcript
 	})
 }
 
-func (s *Session) publishInputQueued(requestID, prompt string, receivedAt time.Time, files []ctxwin.FileAttachment, images int, origin string) {
+func (s *Session) publishInputQueued(requestID, prompt string, receivedAt time.Time, files []ctxwin.FileAttachment, images int, source *msgsource.Source) {
 	if requestID == "" {
 		return
+	}
+	origin := ""
+	if source != nil {
+		origin = source.Origin
 	}
 	s.publishTranscript(transcript.Frame{
 		Kind:       transcript.KindInputQueued,
@@ -324,6 +331,7 @@ func (s *Session) publishInputQueued(requestID, prompt string, receivedAt time.T
 		ImageCount: images,
 		ReceivedAt: formatTranscriptTS(receivedAt),
 		Origin:     origin,
+		Source:     source.Clone(),
 	})
 }
 

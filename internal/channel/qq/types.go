@@ -3,6 +3,8 @@ package qq
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 )
 
 // ─── OpCode constants ────────────────────────────────────────────────────────
@@ -230,6 +232,18 @@ type AudioMessageEvent struct {
 }
 
 // ─── Unified QQMessage ───────────────────────────────────────────────────────
+
+// ChatKind maps a QQ message source to the display conversation kind.
+func (s MessageSource) ChatKind() msgsource.ChatKind {
+	switch s {
+	case SourceGroup:
+		return msgsource.ChatGroup
+	case SourcePublicGuild:
+		return msgsource.ChatChannel
+	default:
+		return msgsource.ChatDirect
+	}
+}
 
 // MessageSource indicates where a QQ message originated.
 type MessageSource int

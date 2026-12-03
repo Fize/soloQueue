@@ -7,8 +7,10 @@
 // above content that was produced earlier.
 
 import type { ChatMessage, ChatSegment, IterationSpeed } from '@/types'
-import type { TranscriptItem, TranscriptSegment } from '@/types/transcript'
+import type { MessageSource, TranscriptItem, TranscriptSegment } from '@/types/transcript'
 import type { TranscriptState } from './reducer'
+
+const WEB_SOURCE: MessageSource = { origin: 'desktop' }
 
 export interface LocalInput {
   requestId: string
@@ -80,6 +82,7 @@ function userMessage(item: TranscriptItem): ChatMessage {
     timestamp: item.ts,
     files: item.files,
     queuedImageCount: item.image_count || undefined,
+    source: item.source,
   }
 }
 
@@ -222,6 +225,7 @@ export function buildMessages(
       segments: [{ type: 'content', text: input.text }],
       timestamp: input.received_at ?? '',
       files: input.files,
+      source: input.source ?? (input.origin ? { origin: input.origin } : undefined),
       queued: true,
       queuedImageCount: input.image_count || undefined,
     })
@@ -235,6 +239,8 @@ export function buildMessages(
       segments: [{ type: 'content', text: input.text }],
       timestamp: input.createdAt,
       files: input.files,
+      // This browser sent it: the committed row will carry the Web origin.
+      source: WEB_SOURCE,
       queued: input.status === 'queued' || undefined,
       queueError: input.status === 'failed' || undefined,
     })

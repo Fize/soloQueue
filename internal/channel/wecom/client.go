@@ -15,6 +15,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/xiaobaitu/soloqueue/internal/channel"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 )
 
 const DefaultURL = "wss://openws.work.weixin.qq.com"
@@ -381,7 +382,11 @@ func (c *Client) dispatch(ctx context.Context, conn *websocket.Conn, frame Frame
 	go func() {
 		defer func() { <-c.slots }()
 		ctx = context.WithValue(ctx, connectionKey{}, conn)
-		ctx = channel.ContextWithChatMeta(ctx, channel.ChatMeta{Channel: "wecom", AccountID: c.cfg.AccountID, ConversationID: destination, UserID: in.From.UserID})
+		kind := msgsource.ChatDirect
+		if in.ChatType == "group" {
+			kind = msgsource.ChatGroup
+		}
+		ctx = channel.ContextWithChatMeta(ctx, channel.ChatMeta{Channel: "wecom", AccountID: c.cfg.AccountID, ConversationID: destination, UserID: in.From.UserID, ChatKind: kind})
 		if in.MsgType != "text" && in.MsgType != "image" && in.MsgType != "mixed" && in.MsgType != "voice" {
 			if c.BeginResponse(ctx, msg) == nil {
 				_ = c.SendText(ctx, msg, "This message type is not supported. Send text, images, or voice.")

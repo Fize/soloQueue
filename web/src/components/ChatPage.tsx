@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useMemo, useCallback, useLayoutEffect } fr
 import { useParams, useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { ChatMessageView } from "@/components/ChatMessage";
+import { sourceLayout } from "@/components/chat/messageSource";
 import { CompactionStatusRows } from "@/components/chat/CompactionStatusRows";
 import { ChatInput } from "@/components/ChatInput";
 import { useChatStore, isDraftSessionId } from "@/stores/chatStore";
@@ -467,6 +468,7 @@ export function ChatPage() {
     visibleCount >= finalMessages.length
       ? finalMessages
       : finalMessages.slice(finalMessages.length - visibleCount);
+  const messageSources = useMemo(() => sourceLayout(finalMessages), [finalMessages]);
 
   const activeRoute = activeSessionId ? routeSessions[activeSessionId] : undefined;
   const selectedRequestId = activeRoute?.requestId || Object.values(activeRequests ?? {}).find((request) => request.sessionId === activeSessionId)?.requestId;
@@ -939,10 +941,12 @@ export function ChatPage() {
                       </div>
                     )}
 
-                    {windowedMessages.map((msg) => (
+                    {windowedMessages.map((msg, index) => (
                       <ChatMessageView
                         key={msg.id}
                         message={msg}
+                        showWebLabel={messageSources.showWebLabel}
+                        collapseHeader={index > 0 && messageSources.collapsed.has(msg.id)}
                         agentName={agentDisplayName}
                         isStreaming={streaming}
                         onUserInteraction={handleUserInteraction}

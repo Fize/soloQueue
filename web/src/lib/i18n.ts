@@ -1123,6 +1123,23 @@ export const translations = {
     chat: {
       returnToLatest: "Return to latest",
       continuedReply: "Continued reply",
+      source: {
+        you: "You",
+        group: "{{channel}} group",
+        groupTitled: "{{channel}} group “{{title}}”",
+        channel: "{{channel}} channel",
+        channelTitled: "{{channel}} channel “{{title}}”",
+        origin: {
+          desktop: "Web",
+          api: "API",
+          cron: "Scheduled task",
+          system: "System",
+          qq: "QQ",
+          wechat: "WeChat",
+          wecom: "WeCom",
+          telegram: "Telegram",
+        },
+      },
       speed: {
         ttft: "TTFT",
         perIteration: "Speed of each model round (tok/s)",
@@ -2463,6 +2480,23 @@ export const translations = {
     chat: {
       returnToLatest: "返回最新",
       continuedReply: "继续回复",
+      source: {
+        you: "我",
+        group: "{{channel}} 群",
+        groupTitled: "{{channel}} 群「{{title}}」",
+        channel: "{{channel}} 频道",
+        channelTitled: "{{channel}} 频道「{{title}}」",
+        origin: {
+          desktop: "Web",
+          api: "API",
+          cron: "定时任务",
+          system: "系统",
+          qq: "QQ",
+          wechat: "微信",
+          wecom: "企业微信",
+          telegram: "Telegram",
+        },
+      },
       speed: {
         ttft: "首 token",
         perIteration: "每轮模型调用的速度 (tok/s)",

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/xiaobaitu/soloqueue/internal/memory/timeline"
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 )
 
 // Frame kinds. Every kind is delivered to every subscriber of the session.
@@ -68,10 +69,11 @@ type File struct {
 
 // InputPart is one queued request inside an aggregated committed input.
 type InputPart struct {
-	RequestID string `json:"request_id"`
-	ItemID    string `json:"item_id"`
-	Text      string `json:"text"`
-	TS        string `json:"ts,omitempty"`
+	RequestID string            `json:"request_id"`
+	ItemID    string            `json:"item_id"`
+	Text      string            `json:"text"`
+	TS        string            `json:"ts,omitempty"`
+	Source    *msgsource.Source `json:"source,omitempty"`
 }
 
 // Segment is one rendered block inside an item.
@@ -116,6 +118,8 @@ type Frame struct {
 	ImageCount int         `json:"image_count,omitempty"`
 	ReceivedAt string      `json:"received_at,omitempty"`
 	Origin     string      `json:"origin,omitempty"`
+	// Source is the full origin of a user input (queued or committed).
+	Source *msgsource.Source `json:"source,omitempty"`
 
 	// Tool, dispatch and delegation payload.
 	CallID        string `json:"call_id,omitempty"`
@@ -157,31 +161,33 @@ type Frame struct {
 // opened by the same frame (aggregated inputs) or persisted without a
 // sequence (legacy rows, ordered after the preceding sequenced row).
 type Item struct {
-	ID         string    `json:"id"`
-	Kind       string    `json:"kind"`
-	RequestID  string    `json:"request_id,omitempty"`
-	Seq        uint64    `json:"seq"`
-	Sub        int       `json:"sub,omitempty"`
-	LastSeq    uint64    `json:"last_seq,omitempty"`
-	TS         string    `json:"ts"`
-	Segments   []Segment `json:"segments"`
-	Files      []File    `json:"files,omitempty"`
-	ImageCount int       `json:"image_count,omitempty"`
-	Done       bool      `json:"done,omitempty"`
-	Ephemeral  bool      `json:"ephemeral,omitempty"`
-	Metrics    *Metrics  `json:"metrics,omitempty"`
+	ID         string            `json:"id"`
+	Kind       string            `json:"kind"`
+	RequestID  string            `json:"request_id,omitempty"`
+	Seq        uint64            `json:"seq"`
+	Sub        int               `json:"sub,omitempty"`
+	LastSeq    uint64            `json:"last_seq,omitempty"`
+	TS         string            `json:"ts"`
+	Segments   []Segment         `json:"segments"`
+	Files      []File            `json:"files,omitempty"`
+	ImageCount int               `json:"image_count,omitempty"`
+	Done       bool              `json:"done,omitempty"`
+	Ephemeral  bool              `json:"ephemeral,omitempty"`
+	Metrics    *Metrics          `json:"metrics,omitempty"`
+	Source     *msgsource.Source `json:"source,omitempty"`
 }
 
 // PendingInput is an input accepted by the session but not yet committed to
 // the conversation (queued behind an active turn).
 type PendingInput struct {
-	RequestID  string `json:"request_id"`
-	Text       string `json:"text"`
-	Files      []File `json:"files,omitempty"`
-	ImageCount int    `json:"image_count,omitempty"`
-	ReceivedAt string `json:"received_at,omitempty"`
-	Origin     string `json:"origin,omitempty"`
-	Seq        uint64 `json:"seq"`
+	RequestID  string            `json:"request_id"`
+	Text       string            `json:"text"`
+	Files      []File            `json:"files,omitempty"`
+	ImageCount int               `json:"image_count,omitempty"`
+	ReceivedAt string            `json:"received_at,omitempty"`
+	Origin     string            `json:"origin,omitempty"`
+	Source     *msgsource.Source `json:"source,omitempty"`
+	Seq        uint64            `json:"seq"`
 }
 
 // RequestState is the lifecycle of one request as observed through frames.
@@ -249,6 +255,7 @@ func cloneItem(in *Item) Item {
 	if in.Files != nil {
 		out.Files = append([]File(nil), in.Files...)
 	}
+	out.Source = in.Source.Clone()
 	return out
 }
 

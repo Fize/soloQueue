@@ -12,11 +12,21 @@ export interface TranscriptFile {
   path: string
 }
 
+/** Where a user message came from (Web Console, a messaging channel, ...). */
+export interface MessageSource {
+  /** desktop | api | cron | system | qq | wechat | wecom | telegram */
+  origin: string
+  chat_kind?: 'direct' | 'group' | 'channel'
+  chat_title?: string
+  sender_name?: string
+}
+
 export interface TranscriptInputPart {
   request_id: string
   item_id: string
   text: string
   ts?: string
+  source?: MessageSource
 }
 
 export type TranscriptSegmentType = 'content' | 'thinking' | 'tool_call' | 'compact' | 'error'
@@ -69,6 +79,7 @@ export interface TranscriptFrame {
   image_count?: number
   received_at?: string
   origin?: string
+  source?: MessageSource
   call_id?: string
   name?: string
   args?: string
@@ -119,6 +130,7 @@ export interface TranscriptItem {
   done?: boolean
   ephemeral?: boolean
   metrics?: TranscriptMetrics
+  source?: MessageSource
 }
 
 export interface TranscriptPendingInput {
@@ -128,6 +140,7 @@ export interface TranscriptPendingInput {
   image_count?: number
   received_at?: string
   origin?: string
+  source?: MessageSource
   seq: number
 }
 

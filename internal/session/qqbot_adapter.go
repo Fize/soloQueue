@@ -18,6 +18,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/infra/telemetry"
 	"github.com/xiaobaitu/soloqueue/internal/memory/conversation"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 	"github.com/xiaobaitu/soloqueue/internal/runwatch"
 )
 
@@ -30,6 +31,12 @@ func withChannelTelemetry(ctx context.Context) context.Context {
 		metadata := telemetry.MetadataFromContext(ctx)
 		metadata.Origin = origin
 		metadata.OwnerID = ChannelRequestOwner(ctx)
+		ctx = msgsource.WithContext(ctx, msgsource.Source{
+			Origin:     origin,
+			ChatKind:   meta.ChatKind,
+			ChatTitle:  meta.ChatTitle,
+			SenderName: meta.SenderName,
+		})
 		return telemetry.WithTelemetryMetadata(ctx, metadata)
 	}
 	return ctx

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useMemo, useState, useLayoutEffect } from "react";
 import { ChatMessageView } from "@/components/ChatMessage";
+import { sourceLayout } from "@/components/chat/messageSource";
 import { CompactionStatusRows } from "@/components/chat/CompactionStatusRows";
 import { ChatInput } from "@/components/ChatInput";
 import { AgentWorkingIndicator } from "@/components/chat/AgentWorkingIndicator";
@@ -153,6 +154,7 @@ export function AssistantPage() {
   }, [cancel]);
 
   const finalMessages = transcript.messages;
+  const messageSources = useMemo(() => sourceLayout(finalMessages), [finalMessages]);
 
   useLayoutEffect(() => {
     if (finalMessages.length === 0) return;
@@ -226,6 +228,8 @@ export function AssistantPage() {
                   <ChatMessageView
                     key={msg.id}
                     message={msg}
+                    showWebLabel={messageSources.showWebLabel}
+                    collapseHeader={messageSources.collapsed.has(msg.id)}
                     agentName={agentName}
                     onUserInteraction={handleUserInteraction}
                     modelName={msg.role === 'assistant' ? inputModelName : undefined}

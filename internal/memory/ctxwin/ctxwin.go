@@ -14,6 +14,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/llm"
 
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 )
 
 var compactionSequence atomic.Uint64
@@ -124,7 +125,8 @@ type TemporalPart struct {
 	Content         string
 	Timestamp       time.Time
 	ExposeTimestamp bool
-	RequestID       string // request that queued this component; never sent to the LLM
+	RequestID       string            // request that queued this component; never sent to the LLM
+	Source          *msgsource.Source // where this component came from; never sent to the LLM
 }
 
 // PendingInput is one aggregate queued user turn with per-message temporal metadata.
@@ -202,6 +204,7 @@ type Message struct {
 	TemporalParts         []TemporalPart     // Components of one aggregated pending user turn.
 	RequestFailed         bool               // Internal outcome, attached to this user input.
 	RequestID             string             // Stable request identity for timeline/UI ownership; never sent to the LLM.
+	Source                *msgsource.Source  // Origin of a user message (Web, channel, cron); UI-only, never sent to the LLM.
 	ItemID                string             // Live transcript item persisted by this message; never sent to the LLM.
 	Seq                   uint64             // Session sequence at which ItemID opened; never sent to the LLM.
 	Iter                  int                // Agent iteration that produced an assistant message (valid when IterSet).
@@ -282,6 +285,11 @@ func WithTemporalParts(parts []TemporalPart) PushOption {
 // WithRequestID associates a persisted message with the request that produced it.
 func WithRequestID(requestID string) PushOption {
 	return func(m *Message) { m.RequestID = requestID }
+}
+
+// WithSource records where a user message came from.
+func WithSource(src *msgsource.Source) PushOption {
+	return func(m *Message) { m.Source = src.Clone() }
 }
 
 // WithRequestFailed restores a recorded unsuccessful request outcome.
@@ -1126,6 +1134,9 @@ func (cw *ContextWindow) DrainPending() []string {
 	}
 	if len(pending.RequestIDs) > 0 {
 		opts = append(opts, WithRequestID(pending.RequestIDs[len(pending.RequestIDs)-1]))
+	}
+	if n := len(pending.TemporalParts); n > 0 && pending.TemporalParts[n-1].Source != nil {
+		opts = append(opts, WithSource(pending.TemporalParts[n-1].Source))
 	}
 	cw.Push(RoleUser, pending.Content, opts...)
 	return append([]string(nil), pending.RequestIDs...)

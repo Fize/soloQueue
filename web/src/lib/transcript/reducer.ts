@@ -208,6 +208,7 @@ function applyFrame(draft: Draft, frame: TranscriptFrame) {
         image_count: frame.image_count,
         received_at: frame.received_at,
         origin: frame.origin,
+        source: frame.source,
         seq: frame.seq,
       })
       return
@@ -239,6 +240,7 @@ function applyFrame(draft: Draft, frame: TranscriptFrame) {
             segments: [{ type: 'content', text: part.text }],
             files: last ? frame.files : undefined,
             image_count: last ? frame.image_count : undefined,
+            source: part.source,
           })
         })
         return
@@ -256,6 +258,7 @@ function applyFrame(draft: Draft, frame: TranscriptFrame) {
         segments: [{ type: 'content', text: frame.text ?? '' }],
         files: frame.files,
         image_count: frame.image_count,
+        source: frame.source,
       })
       return
     }

@@ -2,6 +2,7 @@
 
 import type { RuntimeStatus, AgentListResponse } from './agent'
 import type {
+  MessageSource,
   ClientSubscribe,
   ClientUnsubscribe,
   WSChatAck,
@@ -207,6 +208,8 @@ export interface ChatMessage {
   /** Page-lifetime worked preferences carried through history hydration; never persisted. */
   workedStateKeys?: Record<string, string>;
   role: "user" | "assistant";
+  /** Origin of a user message; absent on legacy rows and command echoes. */
+  source?: MessageSource;
   segments: ChatSegment[];
   timestamp: string;
   files?: { name: string; path: string }[];

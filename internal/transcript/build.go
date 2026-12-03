@@ -308,7 +308,7 @@ func (b *builder) addUser(msg *timeline.MessagePayload, ts string, idx int) {
 				partTS = ts
 			}
 			item := &Item{ID: id, Kind: ItemUser, RequestID: part.RequestID, TS: partTS, Done: true,
-				Segments: []Segment{{Type: SegmentContent, Text: b.normalize(part.Content)}}}
+				Segments: []Segment{{Type: SegmentContent, Text: b.normalize(part.Content)}}, Source: part.Source.Clone()}
 			if i == len(msg.TemporalParts)-1 {
 				item.Files = files
 			}
@@ -326,7 +326,7 @@ func (b *builder) addUser(msg *timeline.MessagePayload, ts string, idx int) {
 			return
 		}
 		item := &Item{ID: id, Kind: ItemUser, RequestID: msg.RequestID, TS: ts, Done: true, Files: files,
-			Segments: []Segment{{Type: SegmentContent, Text: b.normalize(msg.Content)}}}
+			Segments: []Segment{{Type: SegmentContent, Text: b.normalize(msg.Content)}}, Source: msg.Source.Clone()}
 		b.place(item, msg.Seq, 0)
 		b.add(item)
 		return
@@ -350,7 +350,7 @@ func (b *builder) addUser(msg *timeline.MessagePayload, ts string, idx int) {
 		segments = append(segments, Segment{Type: SegmentContent, Text: text})
 	}
 	item := &Item{ID: fmt.Sprintf("legacy:%d", idx), Kind: ItemUser, RequestID: msg.RequestID, TS: ts, Done: true,
-		Files: files, Segments: segments}
+		Files: files, Segments: segments, Source: msg.Source.Clone()}
 	b.place(item, 0, 0)
 	b.add(item)
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/xiaobaitu/soloqueue/internal/channel"
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 )
 
 func TestGatewayDispatchPropagatesChatMeta(t *testing.T) {
@@ -36,5 +37,39 @@ func TestGatewayDispatchPropagatesChatMeta(t *testing.T) {
 	}
 	if meta.Channel != "telegram" || meta.AccountID != "bot-account" || meta.UserID != "45" || meta.ConversationID != "67" {
 		t.Fatalf("chat metadata = %#v", meta)
+	}
+}
+
+func TestGatewayDispatchDescribesGroupSource(t *testing.T) {
+	var gotCtx context.Context
+	gateway := NewGateway(
+		Config{AccountID: "bot-account"},
+		nil,
+		channel.HandlerFunc(func(ctx context.Context, _ channel.Message) { gotCtx = ctx }),
+		nil,
+	)
+
+	gateway.dispatch(context.Background(), Update{Message: &Message{
+		MessageID: 1,
+		From:      &User{ID: 45, FirstName: "Alice", LastName: "Liddell", Username: "alice"},
+		Chat:      Chat{ID: -100, Type: "supergroup", Title: "Product"},
+		Text:      "hi",
+	}})
+
+	meta, ok := channel.ChatMetaFromContext(gotCtx)
+	if !ok || meta.ChatKind != msgsource.ChatGroup || meta.ChatTitle != "Product" || meta.SenderName != "Alice Liddell" {
+		t.Fatalf("meta = %#v", meta)
+	}
+}
+
+func TestSenderNameFallsBackToUsernameNotID(t *testing.T) {
+	if got := senderName(&User{ID: 45, Username: "bob"}); got != "@bob" {
+		t.Fatalf("senderName = %q", got)
+	}
+	if got := senderName(&User{ID: 45}); got != "" {
+		t.Fatalf("senderName without names = %q", got)
+	}
+	if got := chatKind("private"); got != msgsource.ChatDirect {
+		t.Fatalf("chatKind(private) = %q", got)
 	}
 }

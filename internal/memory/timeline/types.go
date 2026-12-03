@@ -10,6 +10,8 @@ package timeline
 import (
 	"strings"
 	"time"
+
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 )
 
 // ─── EventType ───────────────────────────────────────────────────────────────
@@ -50,10 +52,11 @@ type FileAttachment struct {
 
 // TemporalPartPayload preserves timing metadata for one component of an aggregated user turn.
 type TemporalPartPayload struct {
-	Content         string `json:"content"`
-	Timestamp       string `json:"ts,omitempty"`
-	ExposeTimestamp bool   `json:"expose_timestamp,omitempty"`
-	RequestID       string `json:"request_id,omitempty"` // request that queued this component
+	Content         string            `json:"content"`
+	Timestamp       string            `json:"ts,omitempty"`
+	ExposeTimestamp bool              `json:"expose_timestamp,omitempty"`
+	RequestID       string            `json:"request_id,omitempty"` // request that queued this component
+	Source          *msgsource.Source `json:"source,omitempty"`     // origin of this component (UI-only)
 }
 
 // MessagePayload represents the payload for a message event.
@@ -75,6 +78,7 @@ type MessagePayload struct {
 	ExposeTimestamp       bool                  `json:"expose_timestamp,omitempty"`     // Allows replay to restore LLM-visible temporal context.
 	TemporalParts         []TemporalPartPayload `json:"temporal_parts,omitempty"`
 	RequestID             string                `json:"request_id,omitempty"`
+	Source                *msgsource.Source     `json:"source,omitempty"` // Origin of a user message (UI-only)
 	// ItemID and Seq bind the row to the live transcript item it persists.
 	// Seq is the session sequence at which the item opened; legacy rows have
 	// neither field.

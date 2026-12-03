@@ -12,6 +12,7 @@ import (
 
 	"github.com/xiaobaitu/soloqueue/internal/channel"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 )
 
 var ErrClosed = errors.New("wechat: gateway closed")
@@ -102,6 +103,7 @@ func (g *Gateway) dispatch(ctx context.Context, raw Message) {
 	nctx := channel.ContextWithChatMeta(ctx, channel.ChatMeta{
 		Channel: normalized.Channel, AccountID: normalized.AccountID,
 		UserID: normalized.UserID, ConversationID: normalized.ConversationID,
+		ChatKind: msgsource.ChatDirect,
 	})
 	g.buffer.Push(nctx, normalized)
 }

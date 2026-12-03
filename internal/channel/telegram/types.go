@@ -14,11 +14,13 @@ type User struct {
 	ID        int64  `json:"id"`
 	IsBot     bool   `json:"is_bot"`
 	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name,omitempty"`
 	Username  string `json:"username,omitempty"`
 }
 type Chat struct {
-	ID   int64  `json:"id"`
-	Type string `json:"type,omitempty"`
+	ID    int64  `json:"id"`
+	Type  string `json:"type,omitempty"`
+	Title string `json:"title,omitempty"`
 }
 type File struct {
 	FileID       string `json:"file_id"`

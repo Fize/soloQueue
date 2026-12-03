@@ -397,12 +397,16 @@ func pushMessage(cw *ctxwin.ContextWindow, msg MessagePayload) {
 				Timestamp:       ts,
 				ExposeTimestamp: part.ExposeTimestamp,
 				RequestID:       part.RequestID,
+				Source:          part.Source.Clone(),
 			})
 		}
 		opts = append(opts, ctxwin.WithTemporalParts(parts))
 	}
 	if msg.RequestID != "" {
 		opts = append(opts, ctxwin.WithRequestID(msg.RequestID))
+	}
+	if msg.Source != nil {
+		opts = append(opts, ctxwin.WithSource(msg.Source))
 	}
 	if msg.ItemID != "" || msg.Seq > 0 {
 		opts = append(opts, ctxwin.WithItem(msg.ItemID, msg.Seq))

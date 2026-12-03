@@ -196,12 +196,19 @@ describe('ChatMessageView request-owned streams', () => {
   it('passes the bubble request identity to its segments', () => {
     render(
       <ChatMessageView
-        message={{ ...message('assistant', 'channel delegation'), id: 'out:channel-run-id:0', requestId: 'channel-run-id' }}
+        message={{
+          ...message('assistant', 'channel delegation'),
+          id: 'out:channel-run-id:0',
+          requestId: 'channel-run-id',
+        }}
         sessionId="session-1"
       />
     )
 
-    expect(screen.getByTestId('segment-channel delegation')).toHaveAttribute('data-request-id', 'channel-run-id')
+    expect(screen.getByTestId('segment-channel delegation')).toHaveAttribute(
+      'data-request-id',
+      'channel-run-id'
+    )
   })
 
   it('never infers a request from a message ID', () => {
@@ -218,7 +225,11 @@ describe('ChatMessageView request-owned streams', () => {
   it('labels a reply that continues after later messages', () => {
     render(
       <ChatMessageView
-        message={{ ...message('assistant', 'delegation result'), requestId: 'r', continuation: true }}
+        message={{
+          ...message('assistant', 'delegation result'),
+          requestId: 'r',
+          continuation: true,
+        }}
         sessionId="session-1"
       />
     )
@@ -301,5 +312,57 @@ describe('ChatMessageView destructive actions', () => {
     const detail = (fill.mock.calls[0][0] as CustomEvent).detail
     expect(detail).toEqual({ text: '为什么', files })
     window.removeEventListener('fill-chat-input', fill)
+  })
+})
+
+describe('ChatMessageView user source header', () => {
+  const userMessage = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
+    id: 'in:r1',
+    requestId: 'r1',
+    role: 'user',
+    segments: [{ type: 'content', text: 'hello' }],
+    timestamp: '2026-12-03T06:32:00Z',
+    ...overrides,
+  })
+
+  it('shows sender, channel and time above the bubble, not in the actions bar', () => {
+    render(
+      <ChatMessageView
+        message={userMessage({
+          source: {
+            origin: 'telegram',
+            chat_kind: 'group',
+            chat_title: 'Team',
+            sender_name: 'Alice',
+          },
+        })}
+      />
+    )
+    const header = screen.getByTestId('user-message-header')
+    expect(header.textContent).toContain('Alice')
+    expect(header.textContent).toContain('chat.source.groupTitled')
+    const time = header.lastElementChild?.textContent ?? ''
+    expect(time).not.toBe('')
+    // The hover actions bar no longer repeats the time.
+    const copy = screen.getByTitle('Copy message')
+    expect(copy.parentElement?.textContent ?? '').not.toContain(time)
+  })
+
+  it('keeps Web input unlabelled until other origins appear', () => {
+    const { rerender } = render(
+      <ChatMessageView message={userMessage({ source: { origin: 'desktop' } })} />
+    )
+    expect(screen.getByTestId('user-message-header').textContent).not.toContain('desktop')
+    rerender(
+      <ChatMessageView message={userMessage({ source: { origin: 'desktop' } })} showWebLabel />
+    )
+    expect(screen.getByTestId('user-message-header').textContent).toContain('desktop')
+  })
+
+  it('folds a collapsed header into the bubble tooltip', () => {
+    render(
+      <ChatMessageView message={userMessage({ source: { origin: 'desktop' } })} collapseHeader />
+    )
+    expect(screen.queryByTestId('user-message-header')).toBeNull()
   })
 })

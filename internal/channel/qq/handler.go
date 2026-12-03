@@ -197,6 +197,7 @@ func (b *SessionBridge) OnQQMessage(ctx context.Context, msg QQMessage) {
 		AccountID:      msg.AccountID,
 		UserID:         msg.OpenID,
 		ConversationID: msg.ChatID,
+		ChatKind:       msg.Source.ChatKind(),
 	})
 
 	// Handle slash commands locally.

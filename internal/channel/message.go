@@ -1,6 +1,10 @@
 package channel
 
-import "context"
+import (
+	"context"
+
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
+)
 
 // AttachmentKind is the transport-neutral kind of an inbound attachment.
 type AttachmentKind string
@@ -86,6 +90,10 @@ type ChatMeta struct {
 	AccountIdentity string `json:",omitempty"` // Optional platform identity, distinct from the logical settings account.
 	UserID          string
 	ConversationID  string
+	// Display-only conversation details shown with the message in the UI.
+	ChatKind   msgsource.ChatKind `json:"-"`
+	ChatTitle  string             `json:"-"`
+	SenderName string             `json:"-"`
 }
 
 type chatCtxKeyType struct{}

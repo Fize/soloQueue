@@ -35,6 +35,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/memory/conversation"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
 	"github.com/xiaobaitu/soloqueue/internal/memory/timeline"
+	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 	"github.com/xiaobaitu/soloqueue/internal/observability"
 	"github.com/xiaobaitu/soloqueue/internal/runwatch"
 	"github.com/xiaobaitu/soloqueue/internal/transcript"
@@ -103,10 +104,30 @@ func compactionReason(ctx context.Context) string {
 	return compactionReasonAuto
 }
 
+// inputSource returns where the input carried by ctx came from. Channels
+// attach a full source; other entry points only set the telemetry origin.
+func inputSource(ctx context.Context) *msgsource.Source {
+	origin := telemetry.MetadataFromContext(ctx).Origin
+	src, ok := msgsource.FromContext(ctx)
+	if !ok {
+		src = msgsource.Source{Origin: origin}
+	}
+	if src.Origin == "" {
+		src.Origin = origin
+	}
+	if src.Origin == "" {
+		return nil
+	}
+	return &src
+}
+
 func inputPushOptions(ctx context.Context) []ctxwin.PushOption {
 	var opts []ctxwin.PushOption
 	if requestID := telemetry.MetadataFromContext(ctx).RequestID; requestID != "" {
 		opts = append(opts, ctxwin.WithRequestID(requestID))
+	}
+	if src := inputSource(ctx); src != nil {
+		opts = append(opts, ctxwin.WithSource(src))
 	}
 	metadata, ok := temporalExposureFromContext(ctx)
 	if !ok {
@@ -120,7 +141,7 @@ func inputPushOptions(ctx context.Context) []ctxwin.PushOption {
 
 func (s *Session) enqueuePending(ctx context.Context, prompt string) {
 	metadata := telemetry.MetadataFromContext(ctx)
-	message := PendingMessage{Prompt: prompt, RequestID: metadata.RequestID}
+	message := PendingMessage{Prompt: prompt, RequestID: metadata.RequestID, Source: inputSource(ctx)}
 	receivedAt := time.Now()
 	exposure, ok := temporalExposureFromContext(ctx)
 	if ok {
@@ -129,7 +150,7 @@ func (s *Session) enqueuePending(ctx context.Context, prompt string) {
 		receivedAt = exposure.receivedAt
 	}
 	s.pending.EnqueueMessage(message)
-	s.publishInputQueued(message.RequestID, prompt, receivedAt, filesFromContext(ctx), imageCount(ctx), metadata.Origin)
+	s.publishInputQueued(message.RequestID, prompt, receivedAt, filesFromContext(ctx), imageCount(ctx), message.Source)
 }
 
 // Version is the current version of soloqueue. It is set at startup by the main command.
@@ -511,6 +532,7 @@ func NewSession(id, teamID string, a *agent.Agent, cw *ctxwin.ContextWindow, tl 
 					Timestamp:       part.ReceivedAt,
 					ExposeTimestamp: part.ExposeTimestamp,
 					RequestID:       part.RequestID,
+					Source:          part.Source,
 				}
 			}
 			s.logger.InfoContext(context.Background(), logger.CatApp, "pending messages injected into context window",
@@ -591,7 +613,7 @@ func filesFromContext(ctx context.Context) []ctxwin.FileAttachment {
 // finish as queued in the session transcript.
 func (s *Session) notifyChannelQueued(ctx context.Context, prompt string, receivedAt time.Time) {
 	metadata := telemetry.MetadataFromContext(ctx)
-	s.publishInputQueued(metadata.RequestID, prompt, receivedAt, filesFromContext(ctx), imageCount(ctx), metadata.Origin)
+	s.publishInputQueued(metadata.RequestID, prompt, receivedAt, filesFromContext(ctx), imageCount(ctx), inputSource(ctx))
 }
 
 // notifyChannelQueueFailed removes a waiting channel input that could not run.
@@ -1577,8 +1599,9 @@ func (s *Session) QueueMessage(prompt string, requestIDs ...string) {
 	if len(requestIDs) > 0 {
 		requestID = requestIDs[0]
 	}
-	s.pending.EnqueueMessage(PendingMessage{Prompt: prompt, RequestID: requestID})
-	s.publishInputQueued(requestID, prompt, time.Now(), nil, 0, telemetryctx.OriginDesktop)
+	source := &msgsource.Source{Origin: telemetryctx.OriginDesktop}
+	s.pending.EnqueueMessage(PendingMessage{Prompt: prompt, RequestID: requestID, Source: source})
+	s.publishInputQueued(requestID, prompt, time.Now(), nil, 0, source)
 	s.logger.InfoContext(context.Background(), logger.CatApp, "message queued via QueueMessage",
 		"target_id", s.TargetID,
 		"prompt_len", len(prompt),

@@ -196,6 +196,7 @@ func (v *View) Apply(f Frame) []string {
 			ImageCount: f.ImageCount,
 			ReceivedAt: f.ReceivedAt,
 			Origin:     f.Origin,
+			Source:     f.Source.Clone(),
 			Seq:        f.Seq,
 		}
 	case KindInputDropped:
@@ -229,6 +230,7 @@ func (v *View) Apply(f Frame) []string {
 					ID: id, Kind: ItemUser, RequestID: part.RequestID,
 					Seq: f.Seq, Sub: i, LastSeq: f.Seq, TS: ts, Done: true,
 					Segments: []Segment{{Type: SegmentContent, Text: part.Text}},
+					Source:   part.Source.Clone(),
 				}
 				if i == len(f.Parts)-1 {
 					item.Files = append([]File(nil), f.Files...)
@@ -256,6 +258,7 @@ func (v *View) Apply(f Frame) []string {
 			Segments:   []Segment{{Type: SegmentContent, Text: f.Text}},
 			Files:      append([]File(nil), f.Files...),
 			ImageCount: f.ImageCount,
+			Source:     f.Source.Clone(),
 		}
 		opened = append(opened, id)
 	case KindItemDelta:
@@ -499,6 +502,7 @@ func (v *View) PendingList() []PendingInput {
 	for _, p := range v.Pending {
 		cp := *p
 		cp.Files = append([]File(nil), p.Files...)
+		cp.Source = p.Source.Clone()
 		out = append(out, cp)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
