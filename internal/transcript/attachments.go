@@ -25,14 +25,16 @@ func AttachmentsDir(timelineDir string) string {
 
 // SanitizeItemID makes a client-supplied item id usable as one directory name.
 // Request ids arrive from the client, so anything outside a conservative set is
-// replaced rather than trusted.
+// replaced rather than trusted. The set excludes every character Windows refuses
+// in a file name, so one item id names the same directory on every platform:
+// "in:req-1" becomes "in_req-1".
 func SanitizeItemID(id string) string {
 	var b strings.Builder
 	for _, r := range id {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
 			b.WriteRune(r)
-		case r == '-', r == '_', r == '.', r == ':':
+		case r == '-', r == '_', r == '.':
 			b.WriteRune(r)
 		default:
 			b.WriteByte('_')
@@ -44,6 +46,10 @@ func SanitizeItemID(id string) string {
 	}
 	return out
 }
+
+// canonicalItemDirName maps an item directory name written while the sanitizer
+// still accepted ':' onto the name that item id produces today.
+func canonicalItemDirName(name string) string { return strings.ReplaceAll(name, ":", "_") }
 
 // ItemAttachmentsDir returns the directory holding one message's attachments, or
 // "" when the id cannot name a directory.
@@ -88,6 +94,13 @@ func PruneAttachments(timelineDir string, keep map[string]bool, minAge time.Dura
 	removed := 0
 	for _, entry := range entries {
 		if !entry.IsDir() || keep[entry.Name()] {
+			continue
+		}
+		// A directory written before item ids became portable carries the ':'. Its
+		// row still points inside it, so rename it to the name the same id produces
+		// now instead of treating it as an orphan.
+		if canonical := canonicalItemDirName(entry.Name()); canonical != entry.Name() && keep[canonical] {
+			_ = os.Rename(filepath.Join(root, entry.Name()), filepath.Join(root, canonical))
 			continue
 		}
 		info, err := entry.Info()

@@ -3,6 +3,7 @@ package transcript
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -11,12 +12,12 @@ import (
 
 func TestSanitizeItemID(t *testing.T) {
 	cases := map[string]string{
-		"in:req-1795694743016-lcl3qp": "in:req-1795694743016-lcl3qp",
+		"in:req-1795694743016-lcl3qp": "in_req-1795694743016-lcl3qp",
 		"":                            "",
 		".":                           "",
 		"..":                          "",
-		"in:../../etc":                "in:.._.._etc",
-		"in:req/1":                    "in:req_1",
+		"in:../../etc":                "in_.._.._etc",
+		"in:req/1":                    "in_req_1",
 	}
 	for in, want := range cases {
 		if got := SanitizeItemID(in); got != want {
@@ -25,9 +26,20 @@ func TestSanitizeItemID(t *testing.T) {
 	}
 }
 
+// A sanitized name must survive being sanitized again: retention compares
+// directory names against names derived from raw item ids.
+func TestSanitizeItemIDIsIdempotent(t *testing.T) {
+	for _, id := range []string{"in:req-1", "out:req-1:2", "err:req-1", "in:..\\..", "weird id"} {
+		once := SanitizeItemID(id)
+		if twice := SanitizeItemID(once); twice != once {
+			t.Errorf("SanitizeItemID(%q) = %q, then %q", id, once, twice)
+		}
+	}
+}
+
 func TestItemAttachmentsDir(t *testing.T) {
 	dir := ItemAttachmentsDir("/tmp/session", "in:req-1")
-	want := filepath.Join("/tmp/session", AttachmentsDirName, "in:req-1")
+	want := filepath.Join("/tmp/session", AttachmentsDirName, "in_req-1")
 	if dir != want {
 		t.Fatalf("ItemAttachmentsDir = %q, want %q", dir, want)
 	}
@@ -43,8 +55,8 @@ func TestAttachmentItemIDs(t *testing.T) {
 		{Control: &timeline.ControlPayload{Action: "clear"}},
 	}
 	ids := AttachmentItemIDs(events)
-	if len(ids) != 1 || ids[0] != "in:req-1" {
-		t.Fatalf("AttachmentItemIDs = %v, want [in:req-1]", ids)
+	if len(ids) != 1 || ids[0] != "in_req-1" {
+		t.Fatalf("AttachmentItemIDs = %v, want [in_req-1]", ids)
 	}
 }
 
@@ -68,7 +80,7 @@ func TestPruneAttachments(t *testing.T) {
 		t.Fatalf("Chtimes: %v", err)
 	}
 
-	removed := PruneAttachments(dir, map[string]bool{"in:req-keep": true}, 30*time.Minute, now)
+	removed := PruneAttachments(dir, map[string]bool{"in_req-keep": true}, 30*time.Minute, now)
 	if removed != 1 {
 		t.Fatalf("removed = %d, want 1", removed)
 	}
@@ -104,5 +116,32 @@ func TestClearAndRemoveItemAttachments(t *testing.T) {
 	}
 	if _, err := os.Stat(AttachmentsDir(dir)); !os.IsNotExist(err) {
 		t.Fatalf("attachments root survived clear, err=%v", err)
+	}
+}
+
+// Directories written while the sanitizer still accepted ':' hold the bytes a
+// visible row points at, so pruning renames them to the portable name instead of
+// deleting them.
+func TestPruneAttachmentsRenamesLegacyItemDirs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot hold an item directory whose name contains ':'")
+	}
+	dir := t.TempDir()
+	legacy := filepath.Join(AttachmentsDir(dir), "in:req-1")
+	if err := os.MkdirAll(legacy, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, "image.png"), []byte("x"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	if removed := PruneAttachments(dir, map[string]bool{"in_req-1": true}, 30*time.Minute, time.Now()); removed != 0 {
+		t.Fatalf("removed = %d, want 0", removed)
+	}
+	if _, err := os.Stat(filepath.Join(AttachmentsDir(dir), "in_req-1", "image.png")); err != nil {
+		t.Fatalf("legacy directory must be renamed in place: %v", err)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("legacy directory survived the rename, err=%v", err)
 	}
 }
