@@ -110,9 +110,11 @@ const (
 	MemoryTypeReusableSolution = "reusable_solution"
 	MemoryTypeLegacy           = "legacy"
 
-	ScopeGlobal  = "global"
-	ScopeProject = "project"
-	ScopeTeam    = "team"
+	// Each owner has exactly one scope: L1 memory is global, and an L2 group
+	// owns the team scope whose ID is the group UUID. There is no project
+	// scope; project conventions live in files such as AGENTS.md.
+	ScopeGlobal = "global"
+	ScopeTeam   = "team"
 
 	SourceExplicit   = "explicit"
 	SourceAgent      = "agent"

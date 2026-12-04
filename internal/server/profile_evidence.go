@@ -25,7 +25,7 @@ func ProfileEvidenceFromEngine(getEngine func() *engine.Engine) ProfileEvidence 
 		if eng == nil {
 			return nil, nil
 		}
-		entries, err := eng.BindL1(engine.ScopeGlobal, "", true).Timeline(ctx, "", "", profileEvidenceScan)
+		entries, err := eng.BindL1().Timeline(ctx, "", "", profileEvidenceScan)
 		if err != nil {
 			return nil, err
 		}

@@ -227,6 +227,7 @@ func TestManagedConcurrentCatchupDeletionAndNamespace(t *testing.T) {
 	}
 }
 func TestManagedScopeLifecycleAndDatabaseErrors(t *testing.T) {
+	const allowedGroup, deniedGroup = "0b6f3c2a-1d4e-4f5a-8b7c-9d0e1f2a3b4c", "5e8d7c6b-4a39-4281-9f7e-6d5c4b3a2918"
 	db, mu := openTestDB(t)
 	e := New(db, mu, nil, nil, nil)
 	ctx := context.Background()
@@ -234,7 +235,7 @@ func TestManagedScopeLifecycleAndDatabaseErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`UPDATE mem_entries SET status='superseded',valid_from='2026-01-01',valid_until='2026-02-01',scope_type='project',scope_id='allowed' WHERE content_hash=?`, hash); err != nil {
+	if _, err = db.Exec(`UPDATE mem_entries SET status='superseded',valid_from='2026-01-01',valid_until='2026-02-01',owner_type='l2_group',owner_id=?,scope_type='team',scope_id=? WHERE content_hash=?`, allowedGroup, allowedGroup, hash); err != nil {
 		t.Fatal(err)
 	}
 	// Invalid owners precede valid entries; they must not occupy the first batch forever.
@@ -249,17 +250,17 @@ func TestManagedScopeLifecycleAndDatabaseErrors(t *testing.T) {
 	defer m.Close()
 	m.Apply(localVectorConfig(), nil, nil)
 	waitVectorStatus(t, m, func(s EmbeddingStatus) bool { return s.State == "ready" && s.Indexed == 1 && s.Pending == 0 })
-	query := SearchQuery{Text: "memory", OwnerType: OwnerL1, ScopeType: ScopeProject, ScopeID: "allowed", AsOf: "2026-01-20"}
+	query := SearchQuery{Text: "memory", OwnerType: OwnerL2Group, OwnerID: allowedGroup, ScopeType: ScopeTeam, ScopeID: allowedGroup, AsOf: "2026-01-20"}
 	results, err := m.Search(ctx, query, 5)
 	if err != nil || len(results) != 1 {
 		t.Fatal(results, err)
 	}
-	query.ScopeID = "denied"
+	query.ScopeID = deniedGroup
 	results, err = m.Search(ctx, query, 5)
 	if err != nil || len(results) != 0 {
 		t.Fatal("scope leak", results, err)
 	}
-	query.ScopeID = "allowed"
+	query.ScopeID = allowedGroup
 	query.AsOf = ""
 	results, err = m.Search(ctx, query, 5)
 	if err != nil || len(results) != 0 {
@@ -516,7 +517,7 @@ func TestManagedInvalidScopesExcludedAndPendingAccurateOnFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, scope := range []struct{ kind, id string }{{"unknown", ""}, {ScopeGlobal, "unexpected"}, {ScopeProject, ""}} {
+	for i, scope := range []struct{ kind, id string }{{"unknown", ""}, {ScopeGlobal, "unexpected"}, {"project", "legacy"}, {ScopeTeam, ""}} {
 		content := fmt.Sprintf("invalid scope %d", i)
 		h := hashContent(content)
 		if _, err = db.Exec(`INSERT INTO mem_entries(id,content,content_hash,date,event_time,scope_type,scope_id) VALUES(?,?,?,'2026-01-01','2026-01-01',?,?)`, h[:16], content, h, scope.kind, scope.id); err != nil {

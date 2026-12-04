@@ -16,7 +16,7 @@ import (
 func TestEngineMasterGatePreservesDataAndBoundAccess(t *testing.T) {
 	e := newTestEngine(t)
 	ctx := context.Background()
-	l1 := e.BindL1(ScopeGlobal, "", false)
+	l1 := e.BindL1()
 	l2, err := e.BindL2Group("12345678-1234-1234-1234-123456789abc")
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestEngineMasterGatePreservesDataAndBoundAccess(t *testing.T) {
 
 func TestEngineGateConcurrentHotReload(t *testing.T) {
 	e := newTestEngine(t)
-	access := e.BindL1(ScopeGlobal, "", false)
+	access := e.BindL1()
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -205,7 +205,7 @@ func TestEngineOffDrainsAdmittedWrites(t *testing.T) {
 			emb := &gateTestEmbedder{}
 			vectors := vectorstore.NewSQLiteStoreFromDB(db, mu)
 			e := New(db, mu, emb, vectors, nil)
-			l1 := e.BindL1(ScopeGlobal, "", false)
+			l1 := e.BindL1()
 			l2, err := e.BindL2Group("12345678-1234-1234-1234-123456789abc")
 			if err != nil {
 				t.Fatal(err)
@@ -268,7 +268,7 @@ func TestEngineOffDrainsAdmittedSearchAndBoundTimeline(t *testing.T) {
 				db, mu := openTestDB(t)
 				emb := &gateTestEmbedder{}
 				e := New(db, mu, emb, vectorstore.NewSQLiteStoreFromDB(db, mu), nil)
-				access := e.BindL1(ScopeGlobal, "", false)
+				access := e.BindL1()
 				if owner == "l2" {
 					var err error
 					access, err = e.BindL2Group("12345678-1234-1234-1234-123456789abc")

@@ -622,7 +622,7 @@ func (m *VectorManager) recordBackend(binding *localBinding, batch local.Batch) 
 	})
 }
 
-const localScopePredicate = ` ((e.scope_type='global' AND e.scope_id='') OR (e.scope_type IN ('project','team') AND length(trim(e.scope_id))>0)) AND (e.owner_type!='l2_group' OR (e.scope_type='team' AND e.scope_id=e.owner_id)) `
+const localScopePredicate = ` ((e.owner_type='l1' AND e.scope_type='global' AND e.scope_id='') OR (e.owner_type='l2_group' AND e.scope_type='team' AND e.scope_id=e.owner_id)) `
 const localOwnerPredicate = ` ((e.owner_type='l1' AND e.owner_id='') OR (e.owner_type='l2_group' AND length(e.owner_id)=36 AND substr(e.owner_id,9,1)='-' AND substr(e.owner_id,14,1)='-' AND substr(e.owner_id,19,1)='-' AND substr(e.owner_id,24,1)='-' AND length(replace(e.owner_id,'-',''))=32 AND replace(e.owner_id,'-','') NOT GLOB '*[^0-9a-f]*')) `
 
 type pendingMemory struct{ hash, content, ownerType, ownerID string }

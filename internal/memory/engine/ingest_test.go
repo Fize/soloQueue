@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestIngestSkipsRoutineTaskResult(t *testing.T) {
@@ -11,8 +13,7 @@ func TestIngestSkipsRoutineTaskResult(t *testing.T) {
 	result, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "Build completed successfully and tests passed.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 	})
 	if err != nil {
@@ -28,8 +29,7 @@ func TestIngestExplicitRequestBypassesRoutineFilter(t *testing.T) {
 	result, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:             "Remember that release builds are completed on the signed runner.",
 		MemoryType:          MemoryTypeDecision,
-		ScopeType:           ScopeProject,
-		ScopeID:             "/work/project",
+		ScopeType:           ScopeGlobal,
 		SourceType:          SourceExplicit,
 		ExplicitUserRequest: true,
 	})
@@ -46,8 +46,7 @@ func TestIngestDeduplicatesNormalizedContentWithinScope(t *testing.T) {
 	base := MemoryCandidate{
 		Content:    "Project uses SQLite for durable storage.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 	}
 	first, err := engine.Ingest(context.Background(), base)
@@ -72,8 +71,7 @@ func TestIngestStoresNormalizedSubjectAndValidityStart(t *testing.T) {
 	result, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "SoloQueue uses Go 1.25.8.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		EventTime:  "2026-08-13T09:30:00Z",
 		SubjectKey: "  Project.Runtime.Go_Version  ",
@@ -97,8 +95,7 @@ func TestIngestRejectsInvalidSubjectKey(t *testing.T) {
 	result, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "SoloQueue uses Go 1.25.8.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		SubjectKey: "project runtime/go version",
 	})
@@ -115,8 +112,7 @@ func TestIngestRejectsSecondActiveMutableMemoryForSubject(t *testing.T) {
 	base := MemoryCandidate{
 		Content:    "SoloQueue uses Go 1.24.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		EventTime:  "2026-08-01T09:00:00Z",
 		SubjectKey: "project.runtime.go_version",
@@ -146,8 +142,7 @@ func TestIngestAtomicallyReplacesActiveMemory(t *testing.T) {
 	old, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "SoloQueue uses Go 1.24.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		EventTime:  "2026-08-01T09:00:00Z",
 		SubjectKey: "project.runtime.go_version",
@@ -158,8 +153,7 @@ func TestIngestAtomicallyReplacesActiveMemory(t *testing.T) {
 	newer, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:             "SoloQueue uses Go 1.25.8.",
 		MemoryType:          MemoryTypeStableFact,
-		ScopeType:           ScopeProject,
-		ScopeID:             "/work/project",
+		ScopeType:           ScopeGlobal,
 		SourceType:          SourceAgent,
 		EventTime:           "2026-08-13T09:00:00Z",
 		SubjectKey:          "project.runtime.go_version",
@@ -198,8 +192,7 @@ func TestIngestRejectsReplacementWithoutSubject(t *testing.T) {
 	old, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "SoloQueue uses Go 1.24.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		EventTime:  "2026-08-01T09:00:00Z",
 	})
@@ -209,8 +202,7 @@ func TestIngestRejectsReplacementWithoutSubject(t *testing.T) {
 	_, err = engine.Ingest(context.Background(), MemoryCandidate{
 		Content:             "SoloQueue uses Go 1.25.8.",
 		MemoryType:          MemoryTypeStableFact,
-		ScopeType:           ScopeProject,
-		ScopeID:             "/work/project",
+		ScopeType:           ScopeGlobal,
 		SourceType:          SourceAgent,
 		EventTime:           "2026-08-13T09:00:00Z",
 		ReplacesContentHash: old.ContentHash,
@@ -234,8 +226,7 @@ func TestIngestRejectsReplacementBeforeTargetValidity(t *testing.T) {
 	old, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "SoloQueue uses Go 1.25.8.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		EventTime:  "2026-08-13T09:00:00Z",
 		SubjectKey: "project.runtime.go_version",
@@ -246,8 +237,7 @@ func TestIngestRejectsReplacementBeforeTargetValidity(t *testing.T) {
 	_, err = engine.Ingest(context.Background(), MemoryCandidate{
 		Content:             "SoloQueue uses Go 1.24.",
 		MemoryType:          MemoryTypeStableFact,
-		ScopeType:           ScopeProject,
-		ScopeID:             "/work/project",
+		ScopeType:           ScopeGlobal,
 		SourceType:          SourceAgent,
 		EventTime:           "2026-08-01T09:00:00Z",
 		SubjectKey:          "project.runtime.go_version",
@@ -270,8 +260,7 @@ func TestIngestReplacementOfCanonicalDuplicateSkips(t *testing.T) {
 	old, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "SoloQueue uses Go 1.25.8.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		EventTime:  "2026-08-01T09:00:00Z",
 		SubjectKey: "project.runtime.go_version",
@@ -282,8 +271,7 @@ func TestIngestReplacementOfCanonicalDuplicateSkips(t *testing.T) {
 	duplicate, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:             "  SOLOQUEUE   uses go 1.25.8. ",
 		MemoryType:          MemoryTypeStableFact,
-		ScopeType:           ScopeProject,
-		ScopeID:             "/work/project",
+		ScopeType:           ScopeGlobal,
 		SourceType:          SourceAgent,
 		EventTime:           "2026-08-13T09:00:00Z",
 		SubjectKey:          "project.runtime.go_version",
@@ -306,12 +294,19 @@ func TestIngestReplacementOfCanonicalDuplicateSkips(t *testing.T) {
 
 func TestSearchFiltersScopeAndArchivedMemories(t *testing.T) {
 	engine := newTestEngine(t)
-	for _, scopeID := range []string{"/work/a", "/work/b"} {
+	groupA, groupB := uuid.NewString(), uuid.NewString()
+	for _, owner := range []struct{ ownerType, ownerID, scopeType string }{
+		{OwnerL1, "", ScopeGlobal},
+		{OwnerL2Group, groupA, ScopeTeam},
+		{OwnerL2Group, groupB, ScopeTeam},
+	} {
 		_, err := engine.Ingest(context.Background(), MemoryCandidate{
 			Content:    "Project database uses SQLite.",
 			MemoryType: MemoryTypeStableFact,
-			ScopeType:  ScopeProject,
-			ScopeID:    scopeID,
+			OwnerType:  owner.ownerType,
+			OwnerID:    owner.ownerID,
+			ScopeType:  owner.scopeType,
+			ScopeID:    owner.ownerID,
 			SourceType: SourceAgent,
 		})
 		if err != nil {
@@ -321,14 +316,36 @@ func TestSearchFiltersScopeAndArchivedMemories(t *testing.T) {
 	results, err := engine.Search(context.Background(), SearchQuery{
 		Text:      "database SQLite",
 		Limit:     10,
-		ScopeType: ScopeProject,
-		ScopeID:   "/work/a",
+		OwnerType: OwnerL2Group,
+		OwnerID:   groupA,
+		ScopeType: ScopeTeam,
+		ScopeID:   groupA,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results.Results) != 1 || results.Results[0].ScopeID != "/work/a" {
+	if len(results.Results) != 1 || results.Results[0].ScopeID != groupA {
 		t.Fatalf("unexpected scoped results: %+v", results.Results)
+	}
+}
+
+func TestIngestRejectsScopeNotOwnedByOwner(t *testing.T) {
+	engine := newTestEngine(t)
+	group, other := uuid.NewString(), uuid.NewString()
+	for _, c := range []struct{ ownerType, ownerID, scopeType, scopeID string }{
+		{OwnerL1, "", "project", "/work/project"},
+		{OwnerL1, "", ScopeTeam, "L1"},
+		{OwnerL2Group, group, ScopeGlobal, ""},
+		{OwnerL2Group, group, ScopeTeam, other},
+	} {
+		result, err := engine.Ingest(context.Background(), MemoryCandidate{
+			Content: "scope mismatch " + c.scopeType + c.scopeID, MemoryType: MemoryTypeStableFact,
+			OwnerType: c.ownerType, OwnerID: c.ownerID, ScopeType: c.scopeType, ScopeID: c.scopeID,
+			SourceType: SourceExplicit, ExplicitUserRequest: true,
+		})
+		if err != nil || result.Action != "skip" || result.Reason != "unsupported scope for memory owner" {
+			t.Fatalf("%+v: Ingest = %+v, %v; want rejected", c, result, err)
+		}
 	}
 }
 
@@ -337,8 +354,7 @@ func TestSearchAsOfReturnsVersionValidAtRequestedTime(t *testing.T) {
 	old, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "SoloQueue runtime uses Go version 1.24.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		EventTime:  "2026-08-01T09:00:00Z",
 		SubjectKey: "project.runtime.go_version",
@@ -349,8 +365,7 @@ func TestSearchAsOfReturnsVersionValidAtRequestedTime(t *testing.T) {
 	_, err = engine.Ingest(context.Background(), MemoryCandidate{
 		Content:             "SoloQueue runtime uses Go version 1.25.8.",
 		MemoryType:          MemoryTypeStableFact,
-		ScopeType:           ScopeProject,
-		ScopeID:             "/work/project",
+		ScopeType:           ScopeGlobal,
 		SourceType:          SourceAgent,
 		EventTime:           "2026-08-13T09:00:00Z",
 		SubjectKey:          "project.runtime.go_version",
@@ -363,8 +378,7 @@ func TestSearchAsOfReturnsVersionValidAtRequestedTime(t *testing.T) {
 	result, err := engine.Search(context.Background(), SearchQuery{
 		Text:      "SoloQueue runtime Go version",
 		Limit:     10,
-		ScopeType: ScopeProject,
-		ScopeID:   "/work/project",
+		ScopeType: ScopeGlobal,
 		AsOf:      "2026-08-10T09:00:00Z",
 	})
 	if err != nil {
@@ -380,8 +394,7 @@ func TestSearchAsOfComparesTimestampOffsetsChronologically(t *testing.T) {
 	stored, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "SoloQueue runtime uses Go version 1.24.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		EventTime:  "2026-08-01T18:00:00+08:00",
 	})
@@ -391,8 +404,7 @@ func TestSearchAsOfComparesTimestampOffsetsChronologically(t *testing.T) {
 	result, err := engine.Search(context.Background(), SearchQuery{
 		Text:      "SoloQueue runtime Go version",
 		Limit:     10,
-		ScopeType: ScopeProject,
-		ScopeID:   "/work/project",
+		ScopeType: ScopeGlobal,
 		AsOf:      "2026-08-01T12:00:00Z",
 	})
 	if err != nil {
@@ -408,8 +420,7 @@ func TestContentHashesVisibleAtOwnedIncludesHistoricalVersion(t *testing.T) {
 	old, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "SoloQueue runtime uses Go version 1.24.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		EventTime:  "2026-08-01T09:00:00Z",
 		SubjectKey: "project.runtime.go_version",
@@ -420,8 +431,7 @@ func TestContentHashesVisibleAtOwnedIncludesHistoricalVersion(t *testing.T) {
 	newer, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:             "SoloQueue runtime uses Go version 1.25.8.",
 		MemoryType:          MemoryTypeStableFact,
-		ScopeType:           ScopeProject,
-		ScopeID:             "/work/project",
+		ScopeType:           ScopeGlobal,
 		SourceType:          SourceAgent,
 		EventTime:           "2026-08-13T09:00:00Z",
 		SubjectKey:          "project.runtime.go_version",
@@ -433,7 +443,7 @@ func TestContentHashesVisibleAtOwnedIncludesHistoricalVersion(t *testing.T) {
 
 	visible := engine.store.ContentHashesVisibleAtOwned(
 		context.Background(), []string{old.ContentHash, newer.ContentHash},
-		OwnerL1, "", ScopeProject, "/work/project", false, "2026-08-10T09:00:00Z",
+		OwnerL1, "", ScopeGlobal, "", false, "2026-08-10T09:00:00Z",
 	)
 	if !visible[old.ContentHash] || visible[newer.ContentHash] {
 		t.Fatalf("historical visibility = %+v", visible)
@@ -445,8 +455,7 @@ func TestSearchAsOfKeepsHistoricalGraphContext(t *testing.T) {
 	old, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "SoloQueue runtime uses Go version 1.24.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/project",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		EventTime:  "2026-08-01T09:00:00Z",
 		SubjectKey: "project.runtime.go_version",
@@ -461,8 +470,7 @@ func TestSearchAsOfKeepsHistoricalGraphContext(t *testing.T) {
 	_, err = engine.Ingest(context.Background(), MemoryCandidate{
 		Content:             "SoloQueue runtime uses Go version 1.25.8.",
 		MemoryType:          MemoryTypeStableFact,
-		ScopeType:           ScopeProject,
-		ScopeID:             "/work/project",
+		ScopeType:           ScopeGlobal,
 		SourceType:          SourceAgent,
 		EventTime:           "2026-08-13T09:00:00Z",
 		SubjectKey:          "project.runtime.go_version",
@@ -477,8 +485,7 @@ func TestSearchAsOfKeepsHistoricalGraphContext(t *testing.T) {
 		Entities:            []string{"SoloQueue"},
 		Limit:               10,
 		IncludeGraphContext: true,
-		ScopeType:           ScopeProject,
-		ScopeID:             "/work/project",
+		ScopeType:           ScopeGlobal,
 		AsOf:                "2026-08-10T09:00:00Z",
 	})
 	if err != nil {
@@ -494,8 +501,7 @@ func TestIngestNormalizesUnknownEntityTypes(t *testing.T) {
 	_, err := engine.Ingest(context.Background(), MemoryCandidate{
 		Content:    "SoloQueue uses SQLite.",
 		MemoryType: MemoryTypeStableFact,
-		ScopeType:  ScopeProject,
-		ScopeID:    "/work/soloQueue",
+		ScopeType:  ScopeGlobal,
 		SourceType: SourceAgent,
 		Entities: []EntityExtraction{
 			{Name: "SoloQueue", Type: "invented_project_kind"},

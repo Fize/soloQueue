@@ -13,7 +13,7 @@ func TestLegacyCleanupIsConservativeAndReversible(t *testing.T) {
 	_, _, _ = engine.Save(ctx, testfixtures.Chinese("maintenance_test_002"), "2026-07-02", "auto-compact,memory", "2026-07-02")
 	_, _, _ = engine.Save(ctx, testfixtures.Chinese("maintenance_test_003"), "2026-07-03", "", "2026-07-03")
 
-	manifest, err := engine.PlanLegacyCleanup(ctx, "/work/soloQueue")
+	manifest, err := engine.PlanLegacyCleanup(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

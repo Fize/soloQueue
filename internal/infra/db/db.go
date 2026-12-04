@@ -995,6 +995,11 @@ func (d *DB) migrate() error {
 		}
 	}
 
+	if err := migrateL1MemoryToGlobal(tx); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("migrate L1 memory to global scope: %w", err)
+	}
+
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("bump user_version: %w", err)

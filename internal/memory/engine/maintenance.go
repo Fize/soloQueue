@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -93,7 +92,7 @@ func countTable(ctx context.Context, db *sql.DB, table string, out *int) {
 	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(out)
 }
 
-func (e *Engine) PlanLegacyCleanup(ctx context.Context, projectRoot string) (CleanupManifest, error) {
+func (e *Engine) PlanLegacyCleanup(ctx context.Context) (CleanupManifest, error) {
 	rows, err := e.db.QueryContext(ctx, `SELECT content_hash, content, tags, created_at
 		FROM mem_entries
 		WHERE source_type = 'legacy'
@@ -110,7 +109,7 @@ func (e *Engine) PlanLegacyCleanup(ctx context.Context, projectRoot string) (Cle
 		if err := rows.Scan(&hash, &content, &tags, &createdAt); err != nil {
 			return CleanupManifest{}, err
 		}
-		decision := classifyLegacyMemory(hash, content, tags, projectRoot)
+		decision := classifyLegacyMemory(hash, content, tags)
 		key := decision.ScopeType + "\x00" + decision.ScopeID + "\x00" + decision.CanonicalHash
 		if decision.Action == StatusActive {
 			if target, ok := seen[key]; ok {
@@ -138,10 +137,11 @@ func (e *Engine) PlanLegacyCleanup(ctx context.Context, projectRoot string) (Cle
 	}, nil
 }
 
-var legacyProjectPathPattern = regexp.MustCompile(`/Users/[^\s]+/github\.com/[A-Za-z0-9_.-]+`)
 var stockCodePattern = regexp.MustCompile(`(?:^|[^0-9])[036]\d{5}(?:[^0-9]|$)`)
 
-func classifyLegacyMemory(hash, content, tags, projectRoot string) CleanupDecision {
+// classifyLegacyMemory keeps every decision in the global scope: L1 memory has
+// no project level, even when the content mentions a project path.
+func classifyLegacyMemory(hash, content, tags string) CleanupDecision {
 	canonicalHash := hashContent(canonicalizeMemory(content))
 	decision := CleanupDecision{
 		ContentHash:   hash,
@@ -154,14 +154,6 @@ func classifyLegacyMemory(hash, content, tags, projectRoot string) CleanupDecisi
 		Content:       content,
 	}
 	lower := strings.ToLower(content)
-	if path := legacyProjectPathPattern.FindString(content); path != "" {
-		decision.ScopeType = ScopeProject
-		decision.ScopeID = filepath.Clean(path)
-	} else if projectRoot != "" &&
-		strings.Contains(lower, strings.ToLower(filepath.Base(projectRoot))) {
-		decision.ScopeType = ScopeProject
-		decision.ScopeID = filepath.Clean(projectRoot)
-	}
 	if isRoutineTaskRecord(content) || isTimeSensitiveReport(lower) ||
 		strings.Contains(lower, "output:") || strings.Contains(lower, textdata.Chinese("memory_build_passed")) ||
 		strings.Contains(lower, textdata.Chinese("memory_tests_passed")) || strings.Contains(lower, "created ") ||

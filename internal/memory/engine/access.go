@@ -36,15 +36,13 @@ type boundAccess struct {
 	writable      bool
 }
 
-// BindL1 creates an L1 capability with the existing scope behavior.
-func (e *Engine) BindL1(scopeType, scopeID string, includeGlobal bool) Access {
-	if scopeType == "" {
-		scopeType = ScopeGlobal
-	}
+// BindL1 creates the L1 capability. L1 memory is global to the work directory:
+// SoloQueue has no project-level memory, and project conventions belong in
+// files such as AGENTS.md rather than in the memory engine.
+func (e *Engine) BindL1() Access {
 	return &boundAccess{
 		engine: e, ownerType: OwnerL1,
-		scopeType: scopeType, scopeID: scopeID,
-		includeGlobal: includeGlobal, writable: true,
+		scopeType: ScopeGlobal, writable: true,
 	}
 }
 

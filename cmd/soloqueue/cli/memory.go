@@ -50,7 +50,7 @@ func memoryAuditCmd() *cobra.Command {
 }
 
 func memoryCleanupCmd() *cobra.Command {
-	var dbPath, manifestPath, projectRoot string
+	var dbPath, manifestPath string
 	var apply bool
 	cmd := &cobra.Command{
 		Use:   "cleanup",
@@ -62,7 +62,7 @@ func memoryCleanupCmd() *cobra.Command {
 			}
 			defer closeDB()
 
-			manifest, err := engine.PlanLegacyCleanup(cmd.Context(), projectRoot)
+			manifest, err := engine.PlanLegacyCleanup(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -106,7 +106,6 @@ func memoryCleanupCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&dbPath, "db", "", "database path (defaults to ~/.soloqueue/soloqueue.db)")
 	cmd.Flags().StringVar(&manifestPath, "manifest", "", "cleanup manifest path")
-	cmd.Flags().StringVar(&projectRoot, "project-root", "", "project root used to scope matching legacy memories")
 	cmd.Flags().BoolVar(&apply, "apply", false, "apply the manifest after creating a database backup")
 	return cmd
 }

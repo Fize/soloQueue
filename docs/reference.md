@@ -201,7 +201,7 @@ SoloQueue discovers global `SKILL.md` packages from `${SOLOQUEUE_WORK_DIR:-$HOME
 Inspects or cleans long-term memory:
 ```bash
 soloqueue memory audit [--db path]
-soloqueue memory cleanup --project-root /path/to/project [--apply]
+soloqueue memory cleanup [--db path] [--apply]
 ```
 
 ### `soloqueue wechat login`

@@ -38,7 +38,7 @@ func remember(t *testing.T, access engine.Access, content, memoryType string) {
 
 func TestProfileEvidenceFromEngineKeepsOnlyFactsAboutTheUser(t *testing.T) {
 	eng := newEvidenceEngine(t)
-	l1 := eng.BindL1(engine.ScopeGlobal, "", true)
+	l1 := eng.BindL1()
 	remember(t, l1, "The user works as a backend engineer on the billing project", engine.MemoryTypeStableFact)
 	remember(t, l1, "The user prefers Go as the main programming language", engine.MemoryTypePreference)
 	remember(t, l1, "To fix the billing project build, delete the vendor directory", engine.MemoryTypeReusableSolution)
@@ -72,7 +72,7 @@ func TestProfileEvidenceFromEngineKeepsOnlyFactsAboutTheUser(t *testing.T) {
 
 func TestProfileEvidenceFromEngineDoesNotDependOnKeywords(t *testing.T) {
 	eng := newEvidenceEngine(t)
-	l1 := eng.BindL1(engine.ScopeGlobal, "", true)
+	l1 := eng.BindL1()
 	remember(t, l1, "用户目前是后端技术负责人，主要做计费系统", engine.MemoryTypeStableFact)
 	remember(t, l1, "Prefers short answers without headings", engine.MemoryTypePreference)
 
@@ -87,7 +87,7 @@ func TestProfileEvidenceFromEngineDoesNotDependOnKeywords(t *testing.T) {
 
 func TestProfileEvidenceFromEngineSkipsMemoriesOlderThanTheProfile(t *testing.T) {
 	eng := newEvidenceEngine(t)
-	remember(t, eng.BindL1(engine.ScopeGlobal, "", true), "The user works as a backend engineer", engine.MemoryTypeStableFact)
+	remember(t, eng.BindL1(), "The user works as a backend engineer", engine.MemoryTypeStableFact)
 	evidence := ProfileEvidenceFromEngine(func() *engine.Engine { return eng })
 
 	// The profile was saved after the memory was written: it is already covered.

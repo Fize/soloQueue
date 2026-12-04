@@ -55,7 +55,7 @@ Long-term memory is off by default. When enabled, it combines BM25 keyword searc
 
 Long-term memory is separate from the daily Markdown summaries. The engine validates candidate content, owner, scope, type, source, time fields, and replacement metadata before storing it. It canonicalizes content for deduplication; automatic candidates have a size limit, and routine task-result records are skipped unless explicitly requested by the user. Supported memory types include preferences, decisions, stable facts, and reusable solutions.
 
-Agent tools receive an immutable `Access` capability bound to an owner and scope, rather than unrestricted access to the engine. L1 and L2-group access are bound separately; owner/scope values are applied server-side to both ingest and search. This prevents a tool from selecting an arbitrary owner by editing its query arguments.
+Agent tools receive an immutable `Access` capability bound to an owner and scope, rather than unrestricted access to the engine. L1 and L2-group access are bound separately; owner/scope values are applied server-side to both ingest and search. This prevents a tool from selecting an arbitrary owner by editing its query arguments. Each owner has exactly one scope: L1 memory is global to the work directory, and each L2 group has its own global memory in the team scope named by its UUID. There is no project-level memory; project conventions belong in files such as `AGENTS.md`.
 
 ### Retrieval
 

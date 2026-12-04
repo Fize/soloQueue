@@ -93,16 +93,14 @@ func normalizeCandidate(candidate MemoryCandidate) (MemoryCandidate, string) {
 	default:
 		return candidate, "unsupported memory type"
 	}
-	switch candidate.ScopeType {
-	case ScopeGlobal:
+	switch {
+	case candidate.OwnerType == OwnerL1 && candidate.ScopeType == ScopeGlobal:
 		candidate.ScopeID = ""
-	case ScopeProject, ScopeTeam:
-		candidate.ScopeID = strings.TrimSpace(candidate.ScopeID)
-		if candidate.ScopeID == "" {
-			return candidate, "non-global memory requires scope id"
-		}
+	case candidate.OwnerType == OwnerL2Group && candidate.ScopeType == ScopeTeam &&
+		strings.TrimSpace(candidate.ScopeID) == candidate.OwnerID:
+		candidate.ScopeID = candidate.OwnerID
 	default:
-		return candidate, "unsupported scope type"
+		return candidate, "unsupported scope for memory owner"
 	}
 	switch candidate.SourceType {
 	case SourceExplicit, SourceAgent, SourceCompaction, SourceMigration:

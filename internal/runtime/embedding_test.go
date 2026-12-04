@@ -227,7 +227,7 @@ func TestMemoryMasterOffForEveryProviderAndStableHotReload(t *testing.T) {
 			memory.SetVectorManager(manager)
 			stack := &Stack{SharedDB: shared, Log: log, Embedding: manager, MemoryEngine: memory, workDir: dir}
 			stack.ToolsCfg.MemoryEngine = memory
-			access := memory.BindL1(engine.ScopeGlobal, "", false)
+			access := memory.BindL1()
 			settings := config.DefaultSettings()
 			settings.Embedding.Provider = provider
 			settings.Embedding.Providers[0].Enabled = true
@@ -359,7 +359,7 @@ func TestMemoryOffHotReloadDrainsAdmittedBoundQueries(t *testing.T) {
 			stack.rebuildMemoryEngine(settings)
 			defer stack.Embedding.Close()
 			memory := stack.MemoryEngine
-			access := memory.BindL1(engine.ScopeGlobal, "", false)
+			access := memory.BindL1()
 			if owner == "l2" {
 				access, err = memory.BindL2Group("12345678-1234-1234-1234-123456789abc")
 				if err != nil {

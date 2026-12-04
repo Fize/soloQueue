@@ -201,7 +201,7 @@ SoloQueue 从 `${SOLOQUEUE_WORK_DIR:-$HOME/.soloqueue}/skills/` 发现全局 `SK
 检查或清理长期记忆：
 ```bash
 soloqueue memory audit [--db path]
-soloqueue memory cleanup --project-root /path/to/project [--apply]
+soloqueue memory cleanup [--db path] [--apply]
 ```
 
 ### `soloqueue wechat login`

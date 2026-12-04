@@ -234,9 +234,7 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 	sessionToolsCfg.CronScope = tools.CronAccessScope{Mode: tools.CronAccessGlobal}
 	baseTools := tools.BuildBase(sessionToolsCfg)
 	if b.RT.MemoryEngine != nil {
-		scopeType, scopeID := memoryScopeForL1(b.WorkDir)
-		access := b.RT.MemoryEngine.BindL1(scopeType, scopeID, true)
-		baseTools = append(baseTools, tools.BuildMemory(sessionToolsCfg, access)...)
+		baseTools = append(baseTools, tools.BuildMemory(sessionToolsCfg, b.RT.MemoryEngine.BindL1())...)
 	}
 
 	// Auto-reload: wrap file-writing tools so writes to agents/ or groups/ dirs
@@ -656,16 +654,9 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 			memories, _ := extractMemoriesFromSummary(seg.Summary)
 			for _, mem := range memories {
 				if b.RT.MemoryEngine != nil {
-					scopeType, scopeID := engine.ScopeGlobal, ""
-					if effectiveTeam != "default" {
-						scopeType, scopeID = engine.ScopeTeam, effectiveTeam
-					}
-					access := b.RT.MemoryEngine.BindL1(scopeType, scopeID, true)
-					_, err := access.Ingest(context.Background(), engine.MemoryCandidate{
+					_, err := b.RT.MemoryEngine.BindL1().Ingest(context.Background(), engine.MemoryCandidate{
 						Content:    mem,
 						MemoryType: engine.MemoryTypeStableFact,
-						ScopeType:  scopeType,
-						ScopeID:    scopeID,
 						SourceType: engine.SourceCompaction,
 						SourceID:   effectiveTeam,
 						Date:       seg.Date.Format("2006-01-02"),
@@ -753,14 +744,6 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 	// Until then Builder must roll back the exact pending generation it registered.
 	ownsRegistryEntry = false
 	return a, cw, tl, nil
-}
-
-func memoryScopeForL1(workDir string) (string, string) {
-	workDir = filepath.Clean(strings.TrimSpace(workDir))
-	if workDir == "." || workDir == "" || strings.HasSuffix(workDir, string(filepath.Separator)+".soloqueue") {
-		return engine.ScopeGlobal, ""
-	}
-	return engine.ScopeProject, workDir
 }
 
 func (b *Builder) ReconcileL1TeamCatalog(sess *Session, systemPrompt string) error {

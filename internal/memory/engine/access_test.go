@@ -24,7 +24,7 @@ func TestBoundAccessIsolatesL1AndL2Groups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l1 := e.BindL1(ScopeGlobal, "", true)
+	l1 := e.BindL1()
 
 	remember := func(t *testing.T, access Access, content string) string {
 		t.Helper()
@@ -139,5 +139,31 @@ func TestBoundAccessKnowledgeGraphIsOwnerScoped(t *testing.T) {
 func TestBindL2GroupRejectsInvalidOwner(t *testing.T) {
 	if _, err := newTestEngine(t).BindL2Group("not-a-uuid"); err == nil {
 		t.Fatal("expected invalid owner error")
+	}
+}
+
+func TestL1AccessIsAlwaysGlobal(t *testing.T) {
+	e := newTestEngine(t)
+	ctx := context.Background()
+	l1 := e.BindL1()
+	result, err := l1.Ingest(ctx, MemoryCandidate{
+		Content: "global walrusberry preference", MemoryType: MemoryTypePreference,
+		ScopeType: "project", ScopeID: "/work/project",
+		SourceType: SourceExplicit, ExplicitUserRequest: true,
+	})
+	if err != nil || !result.IsNew {
+		t.Fatalf("Ingest = %+v, %v", result, err)
+	}
+	var scopeType, scopeID string
+	if err := e.db.QueryRowContext(ctx, `SELECT scope_type, scope_id FROM mem_entries WHERE content_hash = ?`, result.ContentHash).
+		Scan(&scopeType, &scopeID); err != nil {
+		t.Fatal(err)
+	}
+	if scopeType != ScopeGlobal || scopeID != "" {
+		t.Fatalf("L1 memory stored in %s/%q, want global", scopeType, scopeID)
+	}
+	found, err := e.BindL1().Search(ctx, SearchQuery{Text: "walrusberry", ScopeType: "project", ScopeID: "/work/project", Limit: 5})
+	if err != nil || len(found.Results) != 1 {
+		t.Fatalf("Search = %+v, %v; want the global memory", found, err)
 	}
 }
