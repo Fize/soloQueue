@@ -47,8 +47,21 @@ vi.mock('@/lib/api', () => ({
       generation: {},
       thinking: { reasoningEfforts: [] },
     },
+    {
+      id: 'k2',
+      providerId: 'moonshot',
+      name: 'Kimi K2',
+      contextWindow: 256000,
+      enabled: true,
+      generation: {},
+      thinking: { reasoningEfforts: [] },
+    },
   ]),
-  listProviders: vi.fn(async () => [{ id: 'deepseek', name: 'DeepSeek', enabled: true }]),
+  getModelRoutes: vi.fn(async () => ({ default: 'deepseek:pro' })),
+  listProviders: vi.fn(async () => [
+    { id: 'deepseek', name: 'DeepSeek', enabled: true },
+    { id: 'moonshot', name: 'Moonshot', enabled: true },
+  ]),
 }))
 
 const autoState: SessionModelState = {
@@ -131,11 +144,73 @@ describe('ModelPicker', () => {
     vi.clearAllMocks()
   })
 
-  it('shows the effective model for an auto session', () => {
+  it('shows the default model and its provider when the session has not chosen one', async () => {
     const { trigger } = renderPicker(autoState)
     expect(trigger).toHaveTextContent('Flash')
-    // No effort chosen for an auto session, so no suffix separator.
+    // No effort chosen, so no suffix separator.
     expect(trigger.textContent).not.toContain('·')
+    await waitFor(() => expect(trigger).toHaveTextContent('DeepSeek'))
+  })
+
+  it('names the configured default for a chat that does not exist yet', async () => {
+    const user = userEvent.setup()
+    const { trigger } = renderPicker({ selection: null, effective: null, source: 'default' })
+
+    await waitFor(() => expect(trigger).toHaveTextContent('Pro'))
+    expect(trigger).toHaveTextContent('DeepSeek')
+    await user.click(trigger)
+    expect(await screen.findByRole('option', { name: /Pro/ })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('offers no auto row and checks the running default model', async () => {
+    const user = userEvent.setup()
+    const { trigger } = renderPicker(autoState)
+
+    await user.click(trigger)
+    await screen.findByRole('option', { name: /Flash/ })
+    expect(screen.queryByRole('option', { name: /auto/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Flash/ })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('lists one provider at a time and switches providers with the arrow keys', async () => {
+    const user = userEvent.setup()
+    const { onSelect, trigger } = renderPicker(autoState)
+
+    await user.click(trigger)
+    const tabs = await screen.findAllByRole('tab')
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['DeepSeek3', 'Moonshot1'])
+    expect(screen.queryByRole('option', { name: /Kimi K2/ })).not.toBeInTheDocument()
+
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('tab', { name: /Moonshot/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('Kimi K2')])
+
+    await user.keyboard('{Enter}')
+    expect(onSelect).toHaveBeenCalledWith({ provider_id: 'moonshot', model_id: 'k2', reasoning_effort: '' })
+  })
+
+  it('searches every provider and labels each match with its provider', async () => {
+    const user = userEvent.setup()
+    const { onSelect, trigger } = renderPicker(autoState)
+
+    await user.click(trigger)
+    const search = await screen.findByRole('combobox', { name: 'Search models' })
+    await waitFor(() => expect(search).toHaveFocus())
+
+    await user.keyboard('moonshot')
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    const [match] = screen.getAllByRole('option')
+    expect(match).toHaveTextContent('Moonshot')
+    expect(match).toHaveTextContent('Kimi K2')
+
+    await user.clear(search)
+    await user.keyboard('zzz')
+    expect(screen.getByText('No models match "zzz"')).toBeInTheDocument()
+
+    // Escape clears the search first, then closes.
+    await user.keyboard('{Escape}')
+    expect(search).toHaveValue('')
+    expect(onSelect).not.toHaveBeenCalled()
   })
 
   it('renders the efforts the model declares, in declaration order', async () => {
@@ -219,12 +294,14 @@ describe('ModelPicker', () => {
     const { onSelect, trigger } = renderPicker(autoState)
 
     await user.click(trigger)
-    const listbox = await screen.findByRole('listbox')
-    await waitFor(() => expect(listbox).toHaveFocus())
-    expect(listbox).toHaveAttribute('aria-activedescendant', 'model-option-0')
+    await screen.findByRole('option', { name: /Flash/ })
+    const search = screen.getByRole('combobox')
+    await waitFor(() => expect(search).toHaveFocus())
+    // Starts on the checked model.
+    expect(search).toHaveAttribute('aria-activedescendant', 'model-option-0')
 
-    await user.keyboard('{ArrowDown}{ArrowDown}')
-    expect(listbox).toHaveAttribute('aria-activedescendant', 'model-option-2')
+    await user.keyboard('{ArrowDown}')
+    expect(search).toHaveAttribute('aria-activedescendant', 'model-option-1')
 
     await user.keyboard('{Enter}')
     expect(onSelect).toHaveBeenCalledWith({
@@ -236,18 +313,21 @@ describe('ModelPicker', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
-  it('supports Home/End and typeahead', async () => {
+  it('supports Home/End and narrows the list as you type', async () => {
     const user = userEvent.setup()
-    const { trigger } = renderPicker(autoState)
+    const { onSelect, trigger } = renderPicker(autoState)
 
     await user.click(trigger)
-    const listbox = await screen.findByRole('listbox')
+    await screen.findByRole('option', { name: /Flash/ })
+    const search = screen.getByRole('combobox')
     await user.keyboard('{End}')
-    expect(listbox).toHaveAttribute('aria-activedescendant', 'model-option-3')
+    expect(search).toHaveAttribute('aria-activedescendant', 'model-option-2')
     await user.keyboard('{Home}')
-    expect(listbox).toHaveAttribute('aria-activedescendant', 'model-option-0')
+    expect(search).toHaveAttribute('aria-activedescendant', 'model-option-0')
     await user.keyboard('pr')
-    expect(listbox).toHaveAttribute('aria-activedescendant', 'model-option-2')
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('Pro')])
+    await user.keyboard('{Enter}')
+    expect(onSelect).toHaveBeenCalledWith({ provider_id: 'deepseek', model_id: 'pro', reasoning_effort: '' })
   })
 
   it('commits an effort for the session model without touching the model', async () => {
@@ -326,8 +406,8 @@ describe('ModelPicker', () => {
     renderPicker(autoState)
 
     await user.keyboard('{Meta>}{Shift>}k{/Shift}{/Meta}')
-    const listbox = await screen.findByRole('listbox')
-    await waitFor(() => expect(listbox).toHaveFocus())
+    const search = await screen.findByRole('combobox')
+    await waitFor(() => expect(search).toHaveFocus())
 
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

@@ -66,9 +66,17 @@ const NAMES = {
   'role-effort-background': 'config.modelRouteBackground: config.modelRouteEffort',
 } as const
 
-/** The combobox trigger of one of the four selects, found by its accessible name. */
+/** The trigger of one of the four fields: models open the shared panel, efforts are selects. */
 function triggerOf(id: keyof typeof NAMES): HTMLElement {
-  return screen.getByRole('combobox', { name: NAMES[id] })
+  const role = id.startsWith('role-select-') ? 'button' : 'combobox'
+  return screen.getByRole(role, { name: NAMES[id] })
+}
+
+/** Opens a model field, narrows it with the search box and picks the matching row. */
+async function chooseModel(user: ReturnType<typeof userEvent.setup>, id: keyof typeof NAMES, search: string, option: RegExp) {
+  await user.click(triggerOf(id))
+  await user.type(await screen.findByRole('combobox', { name: 'chat.modelSelectorSearch' }), search)
+  await user.click(screen.getByRole('option', { name: option }))
 }
 
 async function choose(user: ReturnType<typeof userEvent.setup>, id: keyof typeof NAMES, option: string) {
@@ -100,7 +108,7 @@ describe('ModelRoutesEditor', () => {
     const onChange = vi.fn()
     render(<Harness initial={{ default: 'p:big', defaultEffort: 'low' }} onChange={onChange} />)
 
-    await choose(user, 'role-select-default', 'q:other (OTHER)')
+    await chooseModel(user, 'role-select-default', 'other', /OTHER/)
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ default: 'q:other', defaultEffort: '' }))
   })
 
@@ -109,7 +117,7 @@ describe('ModelRoutesEditor', () => {
     const onChange = vi.fn()
     render(<Harness initial={{ default: 'q:other', defaultEffort: 'high' }} onChange={onChange} />)
 
-    await choose(user, 'role-select-default', 'p:big (BIG)')
+    await chooseModel(user, 'role-select-default', 'big', /BIG/)
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ default: 'p:big', defaultEffort: 'high' }))
   })
 
@@ -125,7 +133,7 @@ describe('ModelRoutesEditor', () => {
     expect(onChange).toHaveBeenLastCalledWith({ default: 'p:big', backgroundEffort: 'low' })
 
     // Choosing a model that cannot think clears the effort and disables the control.
-    await choose(user, 'role-select-background', 'p:small (SMALL)')
+    await chooseModel(user, 'role-select-background', 'small', /SMALL/)
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ background: 'p:small', backgroundEffort: '' }))
     expect(triggerOf('role-effort-background')).toBeDisabled()
   })
@@ -137,6 +145,33 @@ describe('ModelRoutesEditor', () => {
 
     await choose(user, 'role-effort-default', 'low')
     expect(onChange).toHaveBeenLastCalledWith({ default: 'p:big', defaultEffort: 'low', background: 'q:other', backgroundEffort: 'medium' })
+  })
+
+  it('has no auto choice: an unset default shows the model the backend falls back to', async () => {
+    const user = userEvent.setup()
+    render(<Harness initial={{ default: '' }} />)
+    expect(triggerOf('role-select-default')).toHaveTextContent('BIG')
+
+    await user.click(triggerOf('role-select-default'))
+    expect(await screen.findByRole('option', { name: /BIG/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('option', { name: /auto/i })).not.toBeInTheDocument()
+    // Providers are separate tabs; a disabled provider is not offered.
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['P2', 'Q1'])
+  })
+
+  it('keeps "same as default" as the first background choice', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<Harness initial={{ default: 'p:big', background: 'q:other' }} onChange={onChange} />)
+    expect(triggerOf('role-select-background')).toHaveTextContent('OTHER')
+
+    await user.click(triggerOf('role-select-background'))
+    const options = await screen.findAllByRole('option')
+    expect(options[0]).toHaveTextContent('config.modelRouteBackgroundSame')
+    await user.click(options[0])
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ background: '' }))
+    // Choosing closes the panel.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('shows a stored "off" background effort as the single off choice', () => {

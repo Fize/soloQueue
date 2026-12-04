@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { Cpu } from 'lucide-react'
-import { cn, getModelColorVar } from '@/lib/utils'
+import { cn, getModelColorVar, getProviderColorVar } from '@/lib/utils'
 
 export interface AgentWorkingIndicatorProps {
   /** Display name of the active agent (e.g. "Assistant", "Engineering Team"). */
@@ -79,7 +79,7 @@ function AgentWorkingIndicatorInner({
   const taskTypeIsPending = taskLevel !== undefined && taskLevel === ''
   const providerNameIsPending = providerName !== undefined && providerName === ''
   const modelNameIsPending = modelName !== undefined && modelName === ''
-  const modelColorVar = getModelColorVar(providerName || modelName)
+  const modelColorVar = providerName ? getProviderColorVar(providerName) : getModelColorVar(modelName)
   const showModelInfo = !hideModelInfo
   const showRoute =
     taskLevel !== undefined ||

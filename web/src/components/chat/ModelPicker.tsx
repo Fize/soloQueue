@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { toast } from 'sonner'
-import { listModels, listProviders } from '@/lib/api'
+import { getModelRoutes, listModels, listProviders } from '@/lib/api'
 import type { LLMModel, LLMProvider } from '@/types'
 import type { SessionModelSelection, SessionModelState, SessionModelView } from '@/types/chat'
-import { cn, getModelColorVar } from '@/lib/utils'
+import { cn, getProviderColorVar } from '@/lib/utils'
 import { useTranslation } from '@/lib/i18n'
+import { ModelSelectPanel, groupEnabledModels, modelRef, resolveRouteModel } from '@/components/model-select/ModelSelectPanel'
+import { useAnchoredPanel } from '@/components/model-select/useAnchoredPanel'
 
-const PANEL_WIDTH = 320
-const PANEL_MAX_HEIGHT = 336
-const PANEL_MIN_HEIGHT = 128
-const ANCHOR_GAP = 6
-const VIEWPORT_MARGIN = 12
+const PANEL_WIDTH = 440
+const PANEL_MAX_HEIGHT = 420
+/** Below this viewport width the provider rail becomes a chip row. */
+const STACK_BELOW = 640
 
 // Effort values are API parameters; render the vocabulary verbatim so the UI
 // and the configured capability list always use the same names.
@@ -36,7 +37,7 @@ export interface ModelPickerProps {
   saving?: boolean
   /** The composer cannot change the model (no session, offline). */
   disabled?: boolean
-  /** Composer width tier; narrows the trigger and hides the effort text. */
+  /** Composer width tier; narrows the trigger and hides the provider and effort text. */
   tier?: ComposerTier
   /** Resolves false when the server rejected the change; undefined while it waits on the user. */
   onSelect: (selection: SessionModelSelection) => Promise<boolean | void> | boolean | void
@@ -46,10 +47,15 @@ function effortLabel(value: string): string {
   return EFFORT_DISPLAY[value] ?? value
 }
 
+function refOf(view: { provider_id: string; model_id: string } | null | undefined): string {
+  return view && view.provider_id && view.model_id ? `${view.provider_id}:${view.model_id}` : ''
+}
+
 /**
- * Model + thinking effort for the composer meta row. One hot area because both
- * answer the same question, but the panel keeps the model list and the effort
- * radios as siblings: a listbox may not own a second composite widget.
+ * Model + thinking effort for the composer meta row. Every session runs on a
+ * concrete model: one the user chose, or else the configured default, which is
+ * shown checked. The panel keeps the model search list and the effort radios as
+ * siblings: a listbox may not own a second composite widget.
  */
 export function ModelPicker({
   state,
@@ -62,66 +68,74 @@ export function ModelPicker({
   const [open, setOpen] = useState(false)
   const [models, setModels] = useState<LLMModel[]>([])
   const [providers, setProviders] = useState<LLMProvider[]>([])
+  const [defaultRoute, setDefaultRoute] = useState('')
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
-  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; maxHeight: number } | null>(null)
-  const [activeIndex, setActiveIndex] = useState(0)
+  const [stacked, setStacked] = useState(false)
   const [receipt, setReceipt] = useState('')
   const [live, setLive] = useState('')
   const triggerRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
-  const listRef = useRef<HTMLDivElement>(null)
-  const pendingInitialIndex = useRef(false)
-  const typeahead = useRef({ buffer: '', at: 0 })
+  const loadingRef = useRef(false)
 
-  function loadModels() {
-    if (loaded || loading) return
+  const loadModels = useCallback(() => {
+    if (loadingRef.current) return
+    loadingRef.current = true
     setLoading(true)
-    Promise.all([listModels(), listProviders()])
-      .then(([nextModels, nextProviders]) => {
+    // The default route only names the model a new chat will run; losing it
+    // must not cost the catalog.
+    const routes = Promise.resolve()
+      .then(() => getModelRoutes())
+      .catch(() => null)
+    Promise.resolve()
+      .then(() => Promise.all([listModels(), listProviders(), routes]))
+      .then(([nextModels, nextProviders, nextRoutes]) => {
         setModels(nextModels || [])
         setProviders(nextProviders || [])
-        setLoaded(true)
+        setDefaultRoute(nextRoutes?.default ?? '')
       })
-      .catch(() => setLoaded(true))
-      .finally(() => setLoading(false))
-  }
+      .catch(() => {})
+      .finally(() => {
+        loadingRef.current = false
+        setLoaded(true)
+        setLoading(false)
+      })
+  }, [])
 
-  const groups = useMemo(() => {
-    const enabledProviders = new Set(providers.filter((p) => p.enabled).map((p) => p.id))
-    const byProvider = new Map<string, LLMModel[]>()
-    for (const model of models) {
-      if (!model.enabled || !enabledProviders.has(model.providerId)) continue
-      const list = byProvider.get(model.providerId) ?? []
-      list.push(model)
-      byProvider.set(model.providerId, list)
-    }
-    return [...byProvider.entries()]
-  }, [models, providers])
+  // The trigger names the provider, so the catalog is needed before any click.
+  useEffect(() => {
+    loadModels()
+  }, [loadModels])
 
-  // The selectable models in visual order, so arrow keys walk the same list the
-  // eye does. Index 0 is the "auto" row that clears the session override.
-  const options = useMemo(() => groups.flatMap(([, providerModels]) => providerModels), [groups])
-  const optionCount = options.length + 1
+  const options = useMemo(() => groupEnabledModels(providers, models).flatMap((g) => g.models), [models, providers])
 
   const effective = state?.effective
   const selection = state?.selection
-  const selectedRef = selection ? `${selection.provider_id}:${selection.model_id}` : ''
+  const selectedRef = refOf(selection)
+  // A chat that does not exist yet has no server view; it will run the
+  // configured default, resolved the way the backend resolves it.
+  const defaultModel = useMemo(
+    () => (effective ? undefined : resolveRouteModel(providers, models, defaultRoute)),
+    [effective, providers, models, defaultRoute],
+  )
+  const runningRef = refOf(effective) || (defaultModel ? modelRef(defaultModel) : '')
+  // No session choice means the default model is running; that is the checked row.
+  const checkedRef = selectedRef || runningRef
   const effort = selection?.reasoning_effort ?? ''
+  const runningModel = options.find((m) => modelRef(m) === runningRef)
   // A placeholder new chat reports the chosen ids only: the server names the
   // model once the session exists, so the catalog fills the gap in the meantime.
-  const catalogLabel = effective && !effective.name
-    ? options.find((m) => m.providerId === effective.provider_id && m.id === effective.model_id)?.name
-    : undefined
   const triggerLabel = effective
-    ? effective.name || catalogLabel || effective.model_id
-    : t('chat.modelSelectorAuto')
+    ? effective.name || runningModel?.name || effective.model_id
+    : runningModel?.name || runningModel?.id || t('chat.modelSelectorTitle')
+  const providerId = effective?.provider_id || runningModel?.providerId || ''
+  const providerName = providers.find((p) => p.id === providerId)?.name || providerId
 
   const viewFor = useCallback(
     (model: LLMModel): SessionModelView | null => {
-      const ref = `${model.providerId}:${model.id}`
-      if (selection && `${selection.provider_id}:${selection.model_id}` === ref) return selection
-      if (effective && `${effective.provider_id}:${effective.model_id}` === ref) return effective
+      const ref = modelRef(model)
+      if (selection && refOf(selection) === ref) return selection
+      if (effective && refOf(effective) === ref) return effective
       return null
     },
     [selection, effective],
@@ -138,47 +152,33 @@ export function ModelPicker({
 
   // The effort belongs to the session's model, never to the row the pointer is
   // hovering: model and effort are two independent choices.
-  const currentModel = useMemo(() => {
-    const ref = selection
-      ? `${selection.provider_id}:${selection.model_id}`
-      : effective
-        ? `${effective.provider_id}:${effective.model_id}`
-        : ''
-    if (!ref) return undefined
-    return options.find((model) => `${model.providerId}:${model.id}` === ref)
-  }, [effective, options, selection])
+  const currentModel = useMemo(
+    () => (checkedRef ? options.find((model) => modelRef(model) === checkedRef) : undefined),
+    [checkedRef, options],
+  )
   const currentEfforts = effortsFor(currentModel)
   const showEfforts = currentEfforts.length >= 2
   const activeEffort = currentEfforts.includes(effort) ? effort : ''
 
-  const place = useCallback(() => {
-    const rect = triggerRef.current?.getBoundingClientRect()
-    if (!rect) return
-    const vh = window.innerHeight
-    const vw = window.innerWidth
-    const spaceBelow = vh - rect.bottom - ANCHOR_GAP - VIEWPORT_MARGIN
-    const spaceAbove = rect.top - ANCHOR_GAP - VIEWPORT_MARGIN
-    // Open below by default and flip only when above has more room, so the
-    // panel always hugs the trigger instead of floating away from it.
-    const openDown = spaceBelow >= spaceAbove
-    const available = Math.max(PANEL_MIN_HEIGHT, openDown ? spaceBelow : spaceAbove)
-    const left = Math.min(
-      Math.max(VIEWPORT_MARGIN, rect.right - PANEL_WIDTH),
-      Math.max(VIEWPORT_MARGIN, vw - PANEL_WIDTH - VIEWPORT_MARGIN),
-    )
-    setPos({
-      top: openDown ? rect.bottom + ANCHOR_GAP : undefined,
-      bottom: openDown ? undefined : vh - rect.top + ANCHOR_GAP,
-      left,
-      maxHeight: Math.min(PANEL_MAX_HEIGHT, available),
-    })
-  }, [])
-
-  const close = useCallback(() => {
+  const dismiss = useCallback(() => {
     setOpen(false)
     setReceipt('')
-    triggerRef.current?.focus()
   }, [])
+
+  const { pos, place } = useAnchoredPanel({
+    open,
+    triggerRef,
+    panelRef,
+    width: PANEL_WIDTH,
+    maxHeight: PANEL_MAX_HEIGHT,
+    align: 'end',
+    onOutside: dismiss,
+  })
+
+  const close = useCallback(() => {
+    dismiss()
+    triggerRef.current?.focus()
+  }, [dismiss])
 
   const toggle = useCallback(() => {
     if (disabled) return
@@ -187,59 +187,11 @@ export function ModelPicker({
       return
     }
     place()
-    loadModels()
-    pendingInitialIndex.current = true
+    setStacked(window.innerWidth < STACK_BELOW)
+    if (!loaded) loadModels()
     setReceipt('')
     setOpen(true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [disabled, open, close, place])
-
-  useEffect(() => {
-    if (!open) return
-    const update = () => place()
-    window.addEventListener('resize', update)
-    window.addEventListener('scroll', update, true)
-    return () => {
-      window.removeEventListener('resize', update)
-      window.removeEventListener('scroll', update, true)
-    }
-  }, [open, place])
-
-  useEffect(() => {
-    if (!open) return
-    listRef.current?.focus()
-  }, [open])
-
-  // A pointer outside the panel or its trigger dismisses it: relying on the
-  // toggle alone leaves the panel stranded open.
-  useEffect(() => {
-    if (!open) return
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node | null
-      if (!target) return
-      if (panelRef.current?.contains(target)) return
-      if (triggerRef.current?.contains(target)) return
-      setOpen(false)
-      setReceipt('')
-    }
-    document.addEventListener('pointerdown', onPointerDown, true)
-    return () => document.removeEventListener('pointerdown', onPointerDown, true)
-  }, [open])
-
-  // Start on the selected model once the catalog is available; a click that
-  // happens before the load keeps the caller's index.
-  useEffect(() => {
-    if (!open || loading || !pendingInitialIndex.current) return
-    pendingInitialIndex.current = false
-    const index = selectedRef ? options.findIndex((m) => `${m.providerId}:${m.id}` === selectedRef) : -1
-    setActiveIndex(index >= 0 ? index + 1 : 0)
-  }, [open, loading, options, selectedRef])
-
-  useEffect(() => {
-    if (!open) return
-    const el = document.getElementById(`model-option-${activeIndex}`)
-    if (typeof el?.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
-  }, [open, activeIndex])
+  }, [disabled, open, close, place, loaded, loadModels])
 
   // ⌘⇧K opens the picker from anywhere in the composer; pressing it again closes.
   useEffect(() => {
@@ -277,80 +229,6 @@ export function ModelPicker({
     void commit({ provider_id: providerId, model_id: modelId, reasoning_effort: next })
   }
 
-  function activate(index: number) {
-    const model = index === 0 ? undefined : options[index - 1]
-    if (!model) {
-      setReceipt('')
-      void commit({ provider_id: '', model_id: '', reasoning_effort: '' })
-      return
-    }
-    selectModel(model)
-  }
-
-  function move(delta: number) {
-    setActiveIndex((prev) => Math.min(optionCount - 1, Math.max(0, prev + delta)))
-  }
-
-  function onTypeahead(char: string) {
-    const now = Date.now()
-    const buffer = now - typeahead.current.at > 500 ? char : typeahead.current.buffer + char
-    typeahead.current = { buffer, at: now }
-    const needle = buffer.toLowerCase()
-    const labels = options.map((model) => (model.name || model.id).toLowerCase())
-    const start = (activeIndex + 1) % optionCount
-    for (let step = 0; step < optionCount; step++) {
-      const index = (start + step) % optionCount
-      const label = index === 0 ? t('chat.modelSelectorAuto').toLowerCase() : labels[index - 1]
-      if (label.startsWith(needle)) {
-        setActiveIndex(index)
-        return
-      }
-    }
-  }
-
-  function onListKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    switch (e.key) {
-      case 'ArrowDown':
-        e.preventDefault()
-        move(1)
-        return
-      case 'ArrowUp':
-        e.preventDefault()
-        move(-1)
-        return
-      case 'Home':
-        e.preventDefault()
-        setActiveIndex(0)
-        return
-      case 'End':
-        e.preventDefault()
-        setActiveIndex(optionCount - 1)
-        return
-      case 'PageDown':
-        e.preventDefault()
-        move(5)
-        return
-      case 'PageUp':
-        e.preventDefault()
-        move(-5)
-        return
-      case 'Enter':
-      case ' ':
-        e.preventDefault()
-        activate(activeIndex)
-        return
-      case 'Escape':
-        e.preventDefault()
-        e.stopPropagation()
-        close()
-        return
-      case 'Tab':
-        return
-      default:
-        if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) onTypeahead(e.key)
-    }
-  }
-
   function onRadioKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -373,7 +251,9 @@ export function ModelPicker({
 
   const nameWidth = NAME_WIDTH[tier]
   const showDot = tier !== 'C'
+  const showProviderText = tier === 'A' && !!providerName
   const showEffortText = tier === 'A' && !!effort
+  const fullLabel = [providerName, triggerLabel].filter(Boolean).join(' / ')
 
   return (
     <div className="relative shrink-0">
@@ -386,13 +266,13 @@ export function ModelPicker({
         aria-expanded={open}
         aria-controls="model-panel"
         aria-label={t('chat.modelSelectorTitle')}
-        title={t('chat.modelSelectorTitle')}
+        title={fullLabel ? `${t('chat.modelSelectorTitle')}: ${fullLabel}` : t('chat.modelSelectorTitle')}
         className={cn(
-          'group/model relative flex h-5 items-center gap-1 rounded-[4px] px-1 text-[12px] font-medium leading-none text-[#C2C3C7] transition-colors',
+          'group/model relative flex h-5 items-center gap-1 rounded-[4px] px-1 text-[12px] font-medium leading-none text-foreground/80 transition-colors',
           `after:absolute after:inset-x-[-2px] after:top-0 after:bottom-[-4px] after:content-['']`,
           disabled
             ? 'cursor-default opacity-50'
-            : 'cursor-pointer hover:bg-white/[0.04] hover:text-[#EDEDF0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8AB4FF]',
+            : 'cursor-pointer hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
           saving && 'opacity-60',
         )}
       >
@@ -400,18 +280,26 @@ export function ModelPicker({
           <span
             aria-hidden="true"
             className="h-1.5 w-1.5 shrink-0 rounded-full"
-            style={{ background: getModelColorVar(effective?.provider_id || effective?.model_id || 'default') }}
+            style={{ background: getProviderColorVar(providerId) }}
           />
+        )}
+        {showProviderText && (
+          <>
+            <span className="max-w-[72px] shrink-0 truncate text-[11px] font-normal text-muted-foreground">{providerName}</span>
+            <span aria-hidden="true" className="shrink-0 text-[11px] leading-none text-muted-foreground/40">
+              /
+            </span>
+          </>
         )}
         <span className="truncate" style={{ maxWidth: `${nameWidth}px` }}>
           {triggerLabel}
         </span>
         {showEffortText && (
           <>
-            <span aria-hidden="true" className="shrink-0 text-[11px] leading-none text-[rgba(156,163,175,0.4)]">
+            <span aria-hidden="true" className="shrink-0 text-[11px] leading-none text-muted-foreground/40">
               ·
             </span>
-            <span className="shrink-0 truncate text-[11px] leading-none text-[#9CA3AF]" style={{ maxWidth: '48px' }}>
+            <span className="max-w-12 shrink-0 truncate text-[11px] leading-none text-muted-foreground">
               {effortLabel(effort)}
             </span>
           </>
@@ -430,104 +318,31 @@ export function ModelPicker({
             ref={panelRef}
             role="dialog"
             aria-modal="false"
-            aria-labelledby={showEfforts ? 'model-panel-models-title model-panel-efforts-title' : 'model-panel-models-title'}
+            aria-label={t('chat.modelSelectorTitle')}
             data-model-picker
-            className="fixed z-50 flex flex-col rounded-xl border border-[#2E2F38] bg-popover p-1 shadow-lg"
+            className="fixed z-50 flex flex-col rounded-xl border border-border bg-popover p-1.5 shadow-lg"
             style={{
-              width: `${PANEL_WIDTH}px`,
+              width: `${pos.width}px`,
               left: `${pos.left}px`,
               top: pos.top !== undefined ? `${pos.top}px` : undefined,
               bottom: pos.bottom !== undefined ? `${pos.bottom}px` : undefined,
               maxHeight: `${pos.maxHeight}px`,
             }}
           >
-            <div
-              id="model-panel-models-title"
-              className="flex h-6 shrink-0 items-center px-2 text-[10px] font-semibold uppercase leading-6 tracking-[0.04em] text-muted-foreground"
-            >
-              {t('chat.modelSelectorTitle')}
-            </div>
-
-            <div
-              ref={listRef}
-              role="listbox"
-              aria-labelledby="model-panel-models-title"
-              aria-activedescendant={`model-option-${activeIndex}`}
-              tabIndex={0}
-              onKeyDown={onListKeyDown}
-              className="hig-menu-scroll min-h-0 flex-1 overflow-y-auto focus:outline-none"
-            >
-              <div
-                id="model-option-0"
-                role="option"
-                aria-selected={!selectedRef}
-                onClick={() => {
-                  setActiveIndex(0)
-                  activate(0)
-                }}
-                onMouseEnter={() => setActiveIndex(0)}
-                className={cn(
-                  'flex h-8 cursor-pointer items-center justify-between rounded-lg px-2 text-[12px] font-semibold leading-4 text-foreground transition-colors max-sm:h-[38px]',
-                  activeIndex === 0 && 'bg-white/[0.06]',
-                )}
-              >
-                <span className="truncate">{t('chat.modelSelectorAuto')}</span>
-                {!selectedRef && <Check className="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />}
-              </div>
-
-              <div role="presentation" className="my-1 h-px bg-[rgba(46,47,56,0.6)]" />
-
-              {loading && (
-                <p className="px-2 py-2 text-[11px] text-muted-foreground">{t('chat.modelSelectorLoading')}</p>
-              )}
-              {!loading && groups.length === 0 && (
-                <p className="px-2 py-2 text-[11px] text-muted-foreground">{t('chat.modelSelectorEmpty')}</p>
-              )}
-
-              {groups.map(([providerId, providerModels]) => (
-                <div key={providerId} role="group" aria-labelledby={`model-group-${providerId}`}>
-                  <div
-                    id={`model-group-${providerId}`}
-                    role="presentation"
-                    className="sticky top-0 z-10 flex h-[22px] items-center bg-popover px-2 text-[10px] font-semibold uppercase leading-[22px] tracking-[0.04em] text-muted-foreground"
-                  >
-                    {providers.find((p) => p.id === providerId)?.name || providerId}
-                  </div>
-                  {providerModels.map((model) => {
-                    const index = options.indexOf(model) + 1
-                    const ref = `${model.providerId}:${model.id}`
-                    return (
-                      <div
-                        key={ref}
-                        id={`model-option-${index}`}
-                        role="option"
-                        aria-selected={selectedRef === ref}
-                        onClick={() => {
-                          setActiveIndex(index)
-                          selectModel(model)
-                        }}
-                        onMouseEnter={() => setActiveIndex(index)}
-                        className={cn(
-                          'flex h-8 cursor-pointer items-center justify-between gap-2 rounded-lg px-2 text-[12px] leading-4 text-foreground transition-colors max-sm:h-[38px]',
-                          activeIndex === index && 'bg-white/[0.06]',
-                        )}
-                      >
-                        <span className="min-w-0 flex-1 truncate">{model.name || model.id}</span>
-                        <span className="flex shrink-0 items-center gap-1.5 text-[10px] text-muted-foreground">
-                          {model.vision && <span aria-hidden="true">👁</span>}
-                          {model.contextWindow ? <span>{Math.round(model.contextWindow / 1000)}K</span> : null}
-                          {selectedRef === ref && <Check className="h-3 w-3 text-primary" aria-hidden="true" />}
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              ))}
-            </div>
+            <ModelSelectPanel
+              idPrefix="model"
+              providers={providers}
+              models={models}
+              loading={loading && !loaded}
+              value={checkedRef}
+              onSelect={selectModel}
+              stacked={stacked}
+              onDismiss={close}
+            />
 
             {showEfforts && (
               <>
-                <div role="separator" className="my-1 h-px shrink-0 bg-[rgba(46,47,56,0.6)]" />
+                <div role="separator" className="my-1 h-px shrink-0 bg-border/60" />
                 <div
                   id="model-panel-efforts-title"
                   className="flex h-6 shrink-0 items-center px-2 text-[10px] font-semibold uppercase leading-6 tracking-[0.04em] text-muted-foreground"
@@ -544,7 +359,7 @@ export function ModelPicker({
                     const checked = activeEffort === value
                     return (
                       <button
-                        key={value || 'auto'}
+                        key={value}
                         type="button"
                         role="radio"
                         aria-checked={checked}
@@ -554,7 +369,7 @@ export function ModelPicker({
                           'h-7 shrink-0 whitespace-nowrap rounded-md px-2 text-[12px] font-medium leading-4 transition-colors',
                           checked
                             ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:bg-white/[0.06] hover:text-[#EDEDF0]',
+                            : 'text-muted-foreground hover:bg-menu-hover hover:text-foreground',
                         )}
                       >
                         {effortLabel(value)}

@@ -183,13 +183,15 @@ describe('ChatInput workspace selector', () => {
   })
 
   it('offers the model picker before a chat exists and reads no session model', async () => {
-    // The welcome composer starts a new chat: it shows the pending choice (auto
-    // by default) instead of the L1 session's model, and stays clickable.
+    // The welcome composer starts a new chat: it shows the pending choice (the
+    // configured default until one is made) instead of the L1 session's model,
+    // and stays clickable. With no catalog it falls back to the field name.
     vi.mocked(getSessionModel).mockClear()
     renderInput({ activeSessionId: undefined })
 
     const model = await screen.findByRole('button', { name: 'Model' })
-    expect(model).toHaveTextContent('Auto')
+    expect(model).toHaveTextContent('Model')
+    expect(model).not.toHaveTextContent('Auto')
     expect(model).toBeEnabled()
     expect(getSessionModel).not.toHaveBeenCalled()
   })

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cn, formatToolCallHeader, getToolCallSummary, getToolSource, pathsMatch } from './utils'
+import { cn, formatToolCallHeader, getProviderColorVar, getToolCallSummary, getToolSource, pathsMatch } from './utils'
 
 describe('cn', () => {
   it('merges class names', () => {
@@ -90,5 +90,15 @@ describe('pathsMatch', () => {
   it('does not match local with a project path or different projects', () => {
     expect(pathsMatch('', '/Users/xiaobaitu/github.com/soloQueue')).toBe(false)
     expect(pathsMatch('~/projects/one', '~/projects/two')).toBe(false)
+  })
+})
+
+describe('getProviderColorVar', () => {
+  it('keeps a known vendor color and gives any other provider a stable palette slot', () => {
+    expect(getProviderColorVar('deepseek')).toBe('var(--color-model-deepseek)')
+    expect(getProviderColorVar(undefined)).toBe('var(--color-primary)')
+    const custom = getProviderColorVar('my-proxy')
+    expect(custom).toMatch(/^var\(--color-provider-[1-8]\)$/)
+    expect(getProviderColorVar('my-proxy')).toBe(custom)
   })
 })

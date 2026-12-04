@@ -214,12 +214,32 @@ export function formatToolCallHeader(name: string, argsStr: string): string {
   return summary ? `${displayName}   ${summary}` : displayName
 }
 
-export function getModelColorVar(modelName?: string): string {
-  if (!modelName) return 'var(--color-primary)'
-  const lower = modelName.toLowerCase()
+function knownVendorColorVar(name: string): string | undefined {
+  const lower = name.toLowerCase()
   if (lower.includes('deepseek')) return 'var(--color-model-deepseek)'
   if (lower.includes('glm')) return 'var(--color-model-glm)'
   if (lower.includes('minimax')) return 'var(--color-model-minimax)'
   if (lower.includes('kimi')) return 'var(--color-model-kimi)'
-  return 'var(--color-primary)'
+  return undefined
+}
+
+export function getModelColorVar(modelName?: string): string {
+  if (!modelName) return 'var(--color-primary)'
+  return knownVendorColorVar(modelName) ?? 'var(--color-primary)'
+}
+
+const PROVIDER_PALETTE_SIZE = 8
+
+/**
+ * Stable identity color for a provider id. A known vendor keeps its model
+ * color; any other id hashes onto the provider palette, so user-named
+ * providers (`my-proxy`) are still told apart.
+ */
+export function getProviderColorVar(providerId?: string): string {
+  if (!providerId) return 'var(--color-primary)'
+  const known = knownVendorColorVar(providerId)
+  if (known) return known
+  let hash = 0
+  for (let i = 0; i < providerId.length; i++) hash = (hash * 31 + providerId.charCodeAt(i)) | 0
+  return `var(--color-provider-${(Math.abs(hash) % PROVIDER_PALETTE_SIZE) + 1})`
 }

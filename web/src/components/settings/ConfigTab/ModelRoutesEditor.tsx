@@ -1,11 +1,14 @@
 import { useTranslation } from '@/lib/i18n'
 import { Select } from '@/components/ui/select'
+import { ModelSelectField } from '@/components/model-select/ModelSelectField'
+import { resolveRouteModel } from '@/components/model-select/ModelSelectPanel'
+
+export { resolveRouteModel }
 import type { LLMModel, LLMProvider, ModelRoutesConfig } from '@/types'
 
 /** Closed vocabulary, in the order the session picker renders it. */
 const EFFORT_ORDER = ['off', 'low', 'medium', 'high', 'xhigh', 'max']
 
-const AUTO_VALUE = '__auto__'
 const SAME_AS_DEFAULT = '__same__'
 const EFFORT_AUTO = '__effort_auto__'
 
@@ -20,27 +23,6 @@ function enabledModels(providers: LLMProvider[], models: LLMModel[]): LLMModel[]
   return models.filter((m) => m.enabled && enabledProviders.has(m.providerId))
 }
 
-/**
- * The model a route resolves to, mirroring the backend: the referenced model if
- * it is enabled, otherwise the first enabled model of the first enabled provider.
- * Used to decide which efforts the route may offer.
- */
-export function resolveRouteModel(
-  providers: LLMProvider[],
-  models: LLMModel[],
-  ref: string,
-): LLMModel | undefined {
-  const usable = enabledModels(providers, models)
-  const exact = usable.find((m) => `${m.providerId}:${m.id}` === ref)
-  if (exact) return exact
-  for (const provider of providers) {
-    if (!provider.enabled) continue
-    const first = usable.find((m) => m.providerId === provider.id)
-    if (first) return first
-  }
-  return undefined
-}
-
 interface ModelRoutesEditorProps {
   providers: LLMProvider[]
   models: LLMModel[]
@@ -52,8 +34,7 @@ interface ModelRoutesEditorProps {
 export function ModelRoutesEditor({ providers, models, value, onChange }: ModelRoutesEditorProps) {
   const { t } = useTranslation()
   const usable = enabledModels(providers, models)
-  const modelOptions = usable.map((m) => ({ value: `${m.providerId}:${m.id}`, label: `${m.providerId}:${m.id} (${m.name})` }))
-  const isListed = (ref: string) => modelOptions.some((o) => o.value === ref)
+  const isListed = (ref: string) => usable.some((m) => `${m.providerId}:${m.id}` === ref)
 
   const defaultModel = resolveRouteModel(providers, models, value.default)
   const backgroundModel = value.background && isListed(value.background)
@@ -72,9 +53,8 @@ export function ModelRoutesEditor({ providers, models, value, onChange }: ModelR
     declaredEfforts(model).includes(effort ?? '') ? (effort ?? '') : ''
 
   const setDefault = (ref: string) => {
-    const next = ref === AUTO_VALUE ? '' : ref
-    const model = resolveRouteModel(providers, models, next)
-    onChange({ ...value, default: next, defaultEffort: keepEffort(value.defaultEffort, model) })
+    const model = resolveRouteModel(providers, models, ref)
+    onChange({ ...value, default: ref, defaultEffort: keepEffort(value.defaultEffort, model) })
   }
 
   const setBackground = (ref: string) => {
@@ -92,12 +72,14 @@ export function ModelRoutesEditor({ providers, models, value, onChange }: ModelR
         <span className="text-sm font-semibold text-foreground">{t('config.modelRouteDefault')}</span>
         <p className="text-xs text-muted-foreground leading-relaxed">{t('config.modelRouteDefaultDesc')}</p>
         <div className="min-w-0">
-          <Select
+          {/* An unset or stale default runs the backend fallback; show that model as the choice. */}
+          <ModelSelectField
             aria-label={t('config.modelRouteDefault')}
-            value={isListed(value.default) ? value.default : AUTO_VALUE}
+            providers={providers}
+            models={models}
+            value={defaultModel ? `${defaultModel.providerId}:${defaultModel.id}` : ''}
             onChange={setDefault}
             placeholder={t('config.llmSelectModel')}
-            options={[{ value: AUTO_VALUE, label: t('config.modelRouteAuto') }, ...modelOptions]}
           />
         </div>
         <div className="min-w-0">
@@ -123,12 +105,14 @@ export function ModelRoutesEditor({ providers, models, value, onChange }: ModelR
         <span className="text-sm font-semibold text-foreground">{t('config.modelRouteBackground')}</span>
         <p className="text-xs text-muted-foreground leading-relaxed">{t('config.modelRouteBackgroundDesc')}</p>
         <div className="min-w-0">
-          <Select
+          <ModelSelectField
             aria-label={t('config.modelRouteBackground')}
+            providers={providers}
+            models={models}
             value={value.background && isListed(value.background) ? value.background : SAME_AS_DEFAULT}
             onChange={setBackground}
+            extraOption={{ value: SAME_AS_DEFAULT, label: t('config.modelRouteBackgroundSame') }}
             placeholder={t('config.llmSelectModel')}
-            options={[{ value: SAME_AS_DEFAULT, label: t('config.modelRouteBackgroundSame') }, ...modelOptions]}
           />
         </div>
         <div className="min-w-0">

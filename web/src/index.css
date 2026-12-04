@@ -52,6 +52,9 @@
   --color-model-minimax:  #0D9488;
   --color-model-kimi:     #D97706;
 
+  /* Hover / active row in menus and listboxes. */
+  --color-menu-hover: rgba(255,255,255, 0.06);
+
   /* Tool-source identity colors for tool call cards. Identity only — never encode status. */
   --color-tool-lsp:   #3B82F6; /* mirrors chart-4 */
   --color-tool-mcp:   #8B5CF6; /* mirrors chart-5 */
@@ -131,6 +134,20 @@
   --color-subtask-3: #CC9FFF;
   --color-subtask-4: #FE8DC5;
 
+  /* Provider identity palette for the model selector, composer and working
+     indicator. A known vendor keeps its model color; any other provider id is
+     hashed onto this ring (getProviderColorVar). Declared here rather than in
+     @theme: only JS reads them through var(), and Tailwind drops unused theme
+     variables. */
+  --color-provider-1: #60A5FA;
+  --color-provider-2: #A78BFA;
+  --color-provider-3: #2DD4BF;
+  --color-provider-4: #FBBF24;
+  --color-provider-5: #F472B6;
+  --color-provider-6: #4ADE80;
+  --color-provider-7: #FB923C;
+  --color-provider-8: #22D3EE;
+
   color-scheme: dark;
 }
 
@@ -172,6 +189,15 @@
   --color-subtask-2: #007C7F;
   --color-subtask-3: #7A41AF;
   --color-subtask-4: #A82571;
+  --color-menu-hover: rgba(0,0,0, 0.05);
+  --color-provider-1: #2563EB;
+  --color-provider-2: #7C3AED;
+  --color-provider-3: #0F766E;
+  --color-provider-4: #B45309;
+  --color-provider-5: #BE185D;
+  --color-provider-6: #15803D;
+  --color-provider-7: #C2410C;
+  --color-provider-8: #0E7490;
 
   color-scheme: light;
 }
