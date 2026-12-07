@@ -86,6 +86,7 @@ const translations = {
       emptyTitle: 'No scheduled tasks',
       emptyDesc: 'Configured cron tasks will appear here.',
       history: 'History',
+      defaultModel: 'Default model',
     },
     footerInfo: {
       phase: 'Phase: {{phase}}',
@@ -304,6 +305,7 @@ const translations = {
       emptyTitle: '暂无定时任务',
       emptyDesc: '配置的定时任务将会显示在此处。',
       history: '历史',
+      defaultModel: '默认模型',
     },
     footerInfo: {
       phase: '当前阶段: {{phase}}',

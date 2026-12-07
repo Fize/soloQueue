@@ -55,10 +55,13 @@ func (t manageCronTool) Parameters() json.RawMessage {
       "type": "string",
       "description": "Concise task title (required for 'create', optional for 'update')."
     },
-    "task_type": {
+    "model": {
       "type": "string",
-      "description": "Task type (required for 'create', optional for 'update').",
-      "enum": ["general", "engineering", "research"]
+      "description": "Optional model as 'provider:model'. Omit on 'create' to follow the configured default model; on 'update', omit to keep the current model or pass 'default' to follow the default model again."
+    },
+    "reasoning_effort": {
+      "type": "string",
+      "description": "Optional reasoning effort (off, low, medium, high, xhigh, max); it must be one the model declares. With the default model it overrides the configured default effort. On 'update', pass 'default' to clear it."
     },
     "schedule": {
       "type": "string",
@@ -79,14 +82,15 @@ func (t manageCronTool) Parameters() json.RawMessage {
 }
 
 type manageCronArgs struct {
-	Action      string `json:"action"`
-	TaskID      string `json:"task_id"`
-	Title       string `json:"title"`
-	TaskType    string `json:"task_type"`
-	Schedule    string `json:"schedule"`
-	Instruction string `json:"instruction"`
-	TargetAgent string `json:"target_agent"`
-	Status      string `json:"status"`
+	Action          string `json:"action"`
+	TaskID          string `json:"task_id"`
+	Title           string `json:"title"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort"`
+	Schedule        string `json:"schedule"`
+	Instruction     string `json:"instruction"`
+	TargetAgent     string `json:"target_agent"`
+	Status          string `json:"status"`
 }
 
 func (t *manageCronTool) Execute(ctx context.Context, raw string) (string, error) {
@@ -124,12 +128,6 @@ func (t *manageCronTool) executeCreate(ctx context.Context, a manageCronArgs) (s
 	if err := cron.ValidateTaskTitle(a.Title); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrInvalidArgs, err)
 	}
-	if err := validateNotZeroLen("task_type", a.TaskType); err != nil {
-		return "", err
-	}
-	if err := cron.ValidateTaskType(a.TaskType); err != nil {
-		return "", fmt.Errorf("%w: %v", ErrInvalidArgs, err)
-	}
 	if err := validateNotZeroLen("schedule", a.Schedule); err != nil {
 		return "", err
 	}
@@ -148,6 +146,15 @@ func (t *manageCronTool) executeCreate(ctx context.Context, a manageCronArgs) (s
 			time.Now().Format("2006-01-02 15:04:05"))
 	}
 
+	model, err := parseCronModelArg(a.Model, a.ReasoningEffort)
+	if err != nil {
+		return "", err
+	}
+	model, err = t.cfg.CronScheduler.ValidateModelSelection(model)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalidArgs, err)
+	}
+
 	targetAgent := a.TargetAgent
 	if t.cfg.CronScope.IsTeam() {
 		targetAgent = t.cfg.CronScope.Owner
@@ -155,7 +162,7 @@ func (t *manageCronTool) executeCreate(ctx context.Context, a manageCronArgs) (s
 
 	task, err := t.cfg.CronStore.CreateTask(ctx, cron.CreateTaskInput{
 		Title:       a.Title,
-		TaskType:    a.TaskType,
+		Model:       model,
 		Expression:  a.Schedule,
 		Instruction: a.Instruction,
 		TargetAgent: targetAgent,
@@ -172,31 +179,34 @@ func (t *manageCronTool) executeCreate(ctx context.Context, a manageCronArgs) (s
 	}
 
 	res := struct {
-		ID        string `json:"id"`
-		Title     string `json:"title"`
-		TaskType  string `json:"task_type"`
-		NextRunAt string `json:"next_run_at"`
-		Status    string `json:"status"`
+		ID              string `json:"id"`
+		Title           string `json:"title"`
+		Model           string `json:"model"`
+		ReasoningEffort string `json:"reasoning_effort,omitempty"`
+		NextRunAt       string `json:"next_run_at"`
+		Status          string `json:"status"`
 	}{
-		ID:        task.ID,
-		Title:     task.Title,
-		TaskType:  task.TaskType,
-		NextRunAt: task.NextRunAt.Format("2006-01-02 15:04:05"),
-		Status:    task.Status,
+		ID:              task.ID,
+		Title:           task.Title,
+		Model:           cronModelLabel(task),
+		ReasoningEffort: task.ReasoningEffort,
+		NextRunAt:       task.NextRunAt.Format("2006-01-02 15:04:05"),
+		Status:          task.Status,
 	}
 	b, _ := json.Marshal(res)
 	return string(b), nil
 }
 
 type cronJobSummary struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	TaskType    string `json:"task_type"`
-	Schedule    string `json:"schedule"`
-	Instruction string `json:"instruction"`
-	TargetAgent string `json:"target_agent"`
-	Status      string `json:"status"`
-	NextRunAt   string `json:"next_run_at"`
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	Schedule        string `json:"schedule"`
+	Instruction     string `json:"instruction"`
+	TargetAgent     string `json:"target_agent"`
+	Status          string `json:"status"`
+	NextRunAt       string `json:"next_run_at"`
 }
 
 func (t *manageCronTool) executeList(ctx context.Context, a manageCronArgs) (string, error) {
@@ -221,14 +231,15 @@ func (t *manageCronTool) executeList(ctx context.Context, a manageCronArgs) (str
 			continue
 		}
 		jobs = append(jobs, cronJobSummary{
-			ID:          task.ID,
-			Title:       task.Title,
-			TaskType:    task.TaskType,
-			Schedule:    task.Expression,
-			Instruction: task.Instruction,
-			TargetAgent: task.TargetAgent,
-			Status:      task.Status,
-			NextRunAt:   task.NextRunAt.Format(time.DateTime),
+			ID:              task.ID,
+			Title:           task.Title,
+			Model:           cronModelLabel(task),
+			ReasoningEffort: task.ReasoningEffort,
+			Schedule:        task.Expression,
+			Instruction:     task.Instruction,
+			TargetAgent:     task.TargetAgent,
+			Status:          task.Status,
+			NextRunAt:       task.NextRunAt.Format(time.DateTime),
 		})
 	}
 	b, _ := json.Marshal(struct {
@@ -241,13 +252,8 @@ func (t *manageCronTool) executeUpdate(ctx context.Context, a manageCronArgs) (s
 	if err := validateNotZeroLen("task_id", a.TaskID); err != nil {
 		return "", err
 	}
-	if a.Title == "" && a.TaskType == "" && a.Schedule == "" && a.Instruction == "" && a.TargetAgent == "" && a.Status == "" {
+	if a.Title == "" && a.Model == "" && a.ReasoningEffort == "" && a.Schedule == "" && a.Instruction == "" && a.TargetAgent == "" && a.Status == "" {
 		return "", fmt.Errorf("%w: at least one modifiable field must be provided", ErrInvalidArgs)
-	}
-	if a.TaskType != "" {
-		if err := cron.ValidateTaskType(a.TaskType); err != nil {
-			return "", fmt.Errorf("%w: %v", ErrInvalidArgs, err)
-		}
 	}
 	if a.Status != "" && a.Status != "active" && a.Status != "paused" {
 		return "", fmt.Errorf("%w: status must be 'active' or 'paused'", ErrInvalidArgs)
@@ -267,9 +273,25 @@ func (t *manageCronTool) executeUpdate(ctx context.Context, a manageCronArgs) (s
 		task.Title = a.Title
 		changed = true
 	}
-	if a.TaskType != "" && a.TaskType != task.TaskType {
-		task.TaskType = a.TaskType
-		changed = true
+	if a.Model != "" || a.ReasoningEffort != "" {
+		var model cron.ModelSelection
+		if a.Model != "" {
+			model, err = parseCronModelArg(a.Model, a.ReasoningEffort)
+		} else {
+			// Only the effort changes; it still has to fit the current model.
+			model = task.ModelSelection()
+			model.ReasoningEffort = cronEffortArg(a.ReasoningEffort)
+		}
+		if err != nil {
+			return "", err
+		}
+		if model, err = t.cfg.CronScheduler.ValidateModelSelection(model); err != nil {
+			return "", fmt.Errorf("%w: %v", ErrInvalidArgs, err)
+		}
+		if model != task.ModelSelection() {
+			task.SetModelSelection(model)
+			changed = true
+		}
 	}
 	if a.Schedule != "" && a.Schedule != task.Expression {
 		nextRun, err := cron.NextTrigger(a.Schedule, time.Now())
@@ -325,17 +347,19 @@ func (t *manageCronTool) executeUpdate(ctx context.Context, a manageCronArgs) (s
 	}
 
 	res := struct {
-		ID        string `json:"id"`
-		Title     string `json:"title"`
-		TaskType  string `json:"task_type"`
-		NextRunAt string `json:"next_run_at"`
-		Status    string `json:"status"`
+		ID              string `json:"id"`
+		Title           string `json:"title"`
+		Model           string `json:"model"`
+		ReasoningEffort string `json:"reasoning_effort,omitempty"`
+		NextRunAt       string `json:"next_run_at"`
+		Status          string `json:"status"`
 	}{
-		ID:        task.ID,
-		Title:     task.Title,
-		TaskType:  task.TaskType,
-		NextRunAt: task.NextRunAt.Format("2006-01-02 15:04:05"),
-		Status:    task.Status,
+		ID:              task.ID,
+		Title:           task.Title,
+		Model:           cronModelLabel(task),
+		ReasoningEffort: task.ReasoningEffort,
+		NextRunAt:       task.NextRunAt.Format("2006-01-02 15:04:05"),
+		Status:          task.Status,
 	}
 	b, _ := json.Marshal(res)
 	return string(b), nil
@@ -375,6 +399,40 @@ func (t *manageCronTool) executeDelete(ctx context.Context, a manageCronArgs) (s
 	}{Deleted: a.TaskID}
 	b, _ := json.Marshal(res)
 	return string(b), nil
+}
+
+// parseCronModelArg parses the tool's 'provider:model' argument. An empty value
+// or "default" follows the configured default model; effort may still override
+// the default effort.
+func parseCronModelArg(model, effort string) (cron.ModelSelection, error) {
+	model = strings.TrimSpace(model)
+	effort = cronEffortArg(effort)
+	if model == "" || strings.EqualFold(model, "default") {
+		return cron.ModelSelection{ReasoningEffort: effort}.Normalize(), nil
+	}
+	providerID, modelID, ok := strings.Cut(model, ":")
+	providerID, modelID = strings.TrimSpace(providerID), strings.TrimSpace(modelID)
+	if !ok || providerID == "" || modelID == "" {
+		return cron.ModelSelection{}, fmt.Errorf("%w: model must be 'provider:model' or 'default'", ErrInvalidArgs)
+	}
+	return cron.ModelSelection{ProviderID: providerID, ModelID: modelID, ReasoningEffort: effort}.Normalize(), nil
+}
+
+// cronEffortArg maps the tool's "default" effort to "no override".
+func cronEffortArg(effort string) string {
+	effort = strings.TrimSpace(effort)
+	if strings.EqualFold(effort, "default") {
+		return ""
+	}
+	return effort
+}
+
+// cronModelLabel renders a task's model for tool output.
+func cronModelLabel(task *cron.Task) string {
+	if task.ModelID == "" {
+		return "default"
+	}
+	return task.ProviderID + ":" + task.ModelID
 }
 
 var _ Tool = (*manageCronTool)(nil)

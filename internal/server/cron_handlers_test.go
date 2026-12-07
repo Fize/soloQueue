@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -41,6 +42,12 @@ func TestHTTP_CronHandlers(t *testing.T) {
 	}
 	defer sched.Stop()
 
+	sched.SetModelValidator(func(sel cron.ModelSelection) (cron.ModelSelection, error) {
+		if sel.ModelID == "disabled" {
+			return cron.ModelSelection{}, errors.New("model p:disabled is not enabled")
+		}
+		return sel, nil
+	})
 	toolsCfg := tools.Config{
 		CronStore:     store,
 		CronScheduler: sched,
@@ -49,10 +56,10 @@ func TestHTTP_CronHandlers(t *testing.T) {
 	mux := NewMux(tempDir, nil, WithToolsConfig(&toolsCfg))
 	defer mux.Close()
 
-	// Required title and task type cannot be omitted or invalid.
+	// Required fields cannot be omitted or invalid.
 	for name, body := range map[string]map[string]string{
-		"missing metadata":  {"expression": "daily", "instruction": "Check logs"},
-		"invalid task type": {"title": "Check logs", "task_type": "other", "expression": "daily", "instruction": "Check logs"},
+		"missing metadata": {"expression": "daily", "instruction": "Check logs"},
+		"disabled model":   {"title": "Check logs", "provider_id": "p", "model_id": "disabled", "expression": "daily", "instruction": "Check logs"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			data, _ := json.Marshal(body)
@@ -69,11 +76,13 @@ func TestHTTP_CronHandlers(t *testing.T) {
 	var taskID string
 	{
 		body := map[string]string{
-			"title":        "Daily log check",
-			"task_type":    "general",
-			"expression":   "0 12 * * *",
-			"instruction":  "Check daily logs",
-			"target_agent": "L1",
+			"title":            "Daily log check",
+			"provider_id":      "p",
+			"model_id":         "m",
+			"reasoning_effort": "high",
+			"expression":       "0 12 * * *",
+			"instruction":      "Check daily logs",
+			"target_agent":     "L1",
 		}
 		data, _ := json.Marshal(body)
 		req := newLocalhostRequest("POST", "/api/cron", bytes.NewReader(data))
@@ -88,7 +97,7 @@ func TestHTTP_CronHandlers(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 			t.Fatalf("failed to parse response: %v", err)
 		}
-		if created.Title != "Daily log check" || created.TaskType != "general" || created.Expression != "0 12 * * *" || created.Instruction != "Check daily logs" {
+		if created.Title != "Daily log check" || created.ModelSelection() != (cron.ModelSelection{ProviderID: "p", ModelID: "m", ReasoningEffort: "high"}) || created.Expression != "0 12 * * *" || created.Instruction != "Check daily logs" {
 			t.Errorf("unexpected task fields: %+v", created)
 		}
 		taskID = created.ID
@@ -217,7 +226,7 @@ func TestHTTP_CronHistory(t *testing.T) {
 		ID: "exec-1", TaskID: "task-1",
 		ExecutedAt: now.Add(-2 * time.Hour), CompletedAt: now.Add(-2 * time.Hour).Add(time.Second),
 		DurationMs: 1000, Status: "success", ResultSummary: "all good",
-		TaskType: "general", TargetAgent: "L1", ModelID: "m1", ProviderID: "p1",
+		TargetAgent: "L1", ModelID: "m1", ProviderID: "p1",
 		TimelineDir: "logs/cron/task-1/exec-1",
 	}
 	store.RecordExecution(ctx, rec1)
@@ -226,7 +235,7 @@ func TestHTTP_CronHistory(t *testing.T) {
 		ID: "exec-2", TaskID: "task-1",
 		ExecutedAt: now.Add(-1 * time.Hour), CompletedAt: now.Add(-1 * time.Hour).Add(2 * time.Second),
 		DurationMs: 2000, Status: "failed", ErrorMessage: "timeout",
-		TaskType: "general", TargetAgent: "L1",
+		TargetAgent: "L1",
 		TimelineDir: "",
 	}
 	store.RecordExecution(ctx, rec2)

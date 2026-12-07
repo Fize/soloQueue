@@ -19,7 +19,7 @@ import (
 
 // schemaVersion is written to PRAGMA user_version as a marker that the
 // snapshot migration has completed.
-const schemaVersion = 26
+const schemaVersion = 27
 
 // DB wraps a shared *sql.DB together with a write mutex used to serialize
 // writes across all logical stores that share the same underlying SQLite
@@ -98,7 +98,9 @@ const snapshot = `
 CREATE TABLE IF NOT EXISTS scheduled_tasks (
 	id TEXT PRIMARY KEY,
 	title TEXT NOT NULL CHECK(length(trim(title)) > 0),
-	task_type TEXT NOT NULL CHECK(task_type IN ('general','engineering','research')),
+	provider_id TEXT NOT NULL DEFAULT '',
+	model_id TEXT NOT NULL DEFAULT '',
+	reasoning_effort TEXT NOT NULL DEFAULT '',
 	expression TEXT NOT NULL,
 	instruction TEXT NOT NULL,
 	target_agent TEXT NOT NULL,
@@ -370,10 +372,10 @@ CREATE TABLE IF NOT EXISTS cron_execution_history (
 	status TEXT NOT NULL DEFAULT 'success' CHECK(status IN ('success','failed','panic')),
 	result_summary TEXT NOT NULL DEFAULT '',
 	error_message TEXT NOT NULL DEFAULT '',
-	task_type TEXT NOT NULL DEFAULT '',
 	target_agent TEXT NOT NULL DEFAULT '',
 	model_id TEXT NOT NULL DEFAULT '',
 	provider_id TEXT NOT NULL DEFAULT '',
+	reasoning_effort TEXT NOT NULL DEFAULT '',
 	timeline_dir TEXT NOT NULL DEFAULT '',
 	terminal_code TEXT NOT NULL DEFAULT ''
 );
@@ -532,12 +534,14 @@ func (d *DB) migrate() error {
 	// v10: replace obsolete L0-L4 cron levels with the three task types used by
 	// routing. Existing task data is retained: conversational levels become
 	// general; implementation-oriented levels become engineering.
-	hasTaskType, err := tableHasColumn(tx, "scheduled_tasks", "task_type")
+	// The v27 schema has neither column, so the presence of task_level is what
+	// identifies a pre-v10 table.
+	hasLegacyTaskLevel, err := tableHasColumn(tx, "scheduled_tasks", "task_level")
 	if err != nil {
 		_ = tx.Rollback()
-		return fmt.Errorf("inspect scheduled_tasks task_type column: %w", err)
+		return fmt.Errorf("inspect scheduled_tasks task_level column: %w", err)
 	}
-	if !hasTaskType {
+	if hasLegacyTaskLevel {
 		if _, err := tx.Exec(`
 			DROP INDEX IF EXISTS idx_scheduled_tasks_next_run;
 			ALTER TABLE scheduled_tasks RENAME TO scheduled_tasks_legacy_router;
@@ -567,12 +571,12 @@ func (d *DB) migrate() error {
 		}
 	}
 
-	hasHistoryTaskType, err := tableHasColumn(tx, "cron_execution_history", "task_type")
+	hasHistoryTaskLevel, err := tableHasColumn(tx, "cron_execution_history", "task_level")
 	if err != nil {
 		_ = tx.Rollback()
-		return fmt.Errorf("inspect cron history task_type column: %w", err)
+		return fmt.Errorf("inspect cron history task_level column: %w", err)
 	}
-	if !hasHistoryTaskType {
+	if hasHistoryTaskLevel {
 		if _, err := tx.Exec(`
 			ALTER TABLE cron_execution_history RENAME TO cron_execution_history_legacy_router;
 			CREATE TABLE cron_execution_history (
@@ -592,6 +596,45 @@ func (d *DB) migrate() error {
 		`); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("migrate cron history to task types: %w", err)
+		}
+	}
+
+	// v27: scheduled tasks no longer carry a task type. Each task stores an
+	// optional model selection instead; empty means "use the default model",
+	// which is what every task type resolved to before. SQLite cannot drop a
+	// column named in a CHECK constraint, so rebuild the table.
+	hasTaskType, err := tableHasColumn(tx, "scheduled_tasks", "task_type")
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("inspect scheduled_tasks task_type column: %w", err)
+	}
+	if hasTaskType {
+		if _, err := tx.Exec(`
+			DROP INDEX IF EXISTS idx_scheduled_tasks_next_run;
+			ALTER TABLE scheduled_tasks RENAME TO scheduled_tasks_v26;
+			CREATE TABLE scheduled_tasks (
+				id TEXT PRIMARY KEY,
+				title TEXT NOT NULL CHECK(length(trim(title)) > 0),
+				provider_id TEXT NOT NULL DEFAULT '',
+				model_id TEXT NOT NULL DEFAULT '',
+				reasoning_effort TEXT NOT NULL DEFAULT '',
+				expression TEXT NOT NULL,
+				instruction TEXT NOT NULL,
+				target_agent TEXT NOT NULL,
+				status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','paused','running','completed','failed')),
+				last_run_at TEXT,
+				next_run_at TEXT NOT NULL,
+				created_at TEXT NOT NULL DEFAULT (datetime('now')),
+				updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+			);
+			INSERT INTO scheduled_tasks (id, title, expression, instruction, target_agent, status, last_run_at, next_run_at, created_at, updated_at)
+			SELECT id, title, expression, instruction, target_agent, status, last_run_at, next_run_at, created_at, updated_at
+			FROM scheduled_tasks_v26;
+			DROP TABLE scheduled_tasks_v26;
+			CREATE INDEX idx_scheduled_tasks_next_run ON scheduled_tasks(next_run_at) WHERE status = 'active';
+		`); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("migrate scheduled_tasks to model selection: %w", err)
 		}
 	}
 
@@ -980,6 +1023,7 @@ func (d *DB) migrate() error {
 		{"llm_call_metrics", "ttft_ms", `ALTER TABLE llm_call_metrics ADD COLUMN ttft_ms INTEGER NOT NULL DEFAULT 0`},
 		{"llm_call_metrics", "gen_ms", `ALTER TABLE llm_call_metrics ADD COLUMN gen_ms INTEGER NOT NULL DEFAULT 0`},
 		{"cron_execution_history", "terminal_code", `ALTER TABLE cron_execution_history ADD COLUMN terminal_code TEXT NOT NULL DEFAULT ''`},
+		{"cron_execution_history", "reasoning_effort", `ALTER TABLE cron_execution_history ADD COLUMN reasoning_effort TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, column := range cronHistoryColumns {
 		hasColumn, err := tableHasColumn(tx, column.table, column.name)
@@ -992,6 +1036,19 @@ func (d *DB) migrate() error {
 				_ = tx.Rollback()
 				return fmt.Errorf("migrate %s add %s: %w", column.table, column.name, err)
 			}
+		}
+	}
+
+	// v27: cron history no longer records a task type.
+	hasHistoryTaskType, err := tableHasColumn(tx, "cron_execution_history", "task_type")
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("inspect cron history task_type column: %w", err)
+	}
+	if hasHistoryTaskType {
+		if _, err := tx.Exec(`ALTER TABLE cron_execution_history DROP COLUMN task_type`); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("drop cron history task_type: %w", err)
 		}
 	}
 

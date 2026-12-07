@@ -112,7 +112,6 @@ func TestL1CronRunsUseDistinctTemporarySessionsWhilePermanentSessionBusy(t *test
 	for _, instruction := range []string{"first", "second"} {
 		task, err := store.CreateTask(context.Background(), CreateTaskInput{
 			Title:       instruction,
-			TaskType:    TaskTypeGeneral,
 			Expression:  "0 19 * * *",
 			Instruction: instruction,
 			TargetAgent: "L1",
@@ -215,7 +214,7 @@ func successfulCronEvents(content string) <-chan iface.AgentEvent {
 func TestL1CronToolRetryUsesStatefulSessionAndOneTimeline(t *testing.T) {
 	store := openTestDB(t)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
-		Title: "Stateful retry", TaskType: TaskTypeGeneral, Expression: "0 8 * * *",
+		Title: "Stateful retry", Expression: "0 8 * * *",
 		Instruction: "retry", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
@@ -305,7 +304,7 @@ func TestL1CronToolRetryUsesStatefulSessionAndOneTimeline(t *testing.T) {
 func TestL1CronRetriesWholeTaskUpToThreeTimesWithPriorSessionContext(t *testing.T) {
 	store := openTestDB(t)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
-		Title: "Task retry budget", TaskType: TaskTypeGeneral, Expression: "0 8 * * *",
+		Title: "Task retry budget", Expression: "0 8 * * *",
 		Instruction: "continue the task", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
@@ -365,7 +364,7 @@ func TestL1CronRetriesWholeTaskUpToThreeTimesWithPriorSessionContext(t *testing.
 func TestL1CronRetriesExecutionStartFailureAsTaskAttempt(t *testing.T) {
 	store := openTestDB(t)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
-		Title: "Start retry", TaskType: TaskTypeGeneral, Expression: "0 8 * * *",
+		Title: "Start retry", Expression: "0 8 * * *",
 		Instruction: "recover from start failure", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
@@ -407,7 +406,7 @@ func TestL1CronRetriesAttemptContextErrors(t *testing.T) {
 		t.Run(cause.Error(), func(t *testing.T) {
 			store := openTestDB(t)
 			task, err := store.CreateTask(context.Background(), CreateTaskInput{
-				Title: "Terminal context error", TaskType: TaskTypeGeneral, Expression: "0 8 * * *",
+				Title: "Terminal context error", Expression: "0 8 * * *",
 				Instruction: "stop", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 			})
 			if err != nil {
@@ -438,7 +437,7 @@ func TestL1CronRetriesAttemptContextErrors(t *testing.T) {
 func TestL1CronRetryModelResolutionFailureKeepsLastResolvedModel(t *testing.T) {
 	store := openTestDB(t)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
-		Title: "Model retry failure", TaskType: TaskTypeGeneral, Expression: "0 8 * * *",
+		Title: "Model retry failure", Expression: "0 8 * * *",
 		Instruction: "retry with model", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
@@ -457,7 +456,7 @@ func TestL1CronRetryModelResolutionFailureKeepsLastResolvedModel(t *testing.T) {
 	s := NewScheduler(store, &mockSessionManager{session: session}, nil)
 	s.SetWorkDir(t.TempDir())
 	s.retryDelay = 0
-	s.SetModelResolver(func(string) (ResolvedModel, error) {
+	s.SetModelResolver(func(ModelSelection) (ResolvedModel, error) {
 		resolveCalls++
 		if resolveCalls == 1 {
 			return ResolvedModel{Params: iface.ModelOverrideParams{ModelID: "first-model", ProviderID: "first-provider"}}, nil
@@ -481,7 +480,7 @@ func TestL1CronRetryModelResolutionFailureKeepsLastResolvedModel(t *testing.T) {
 func TestL1CronDropsOriginalPromptAfterRetryStarts(t *testing.T) {
 	store := openTestDB(t)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
-		Title: "Start then stream retry", TaskType: TaskTypeGeneral, Expression: "0 8 * * *",
+		Title: "Start then stream retry", Expression: "0 8 * * *",
 		Instruction: "resume task", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
@@ -525,7 +524,7 @@ func TestL1CronDropsOriginalPromptAfterRetryStarts(t *testing.T) {
 func TestL1CronUsesPermanentSessionForNotificationsWithoutChangingStatus(t *testing.T) {
 	store := openTestDB(t)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
-		Title: "Notify", TaskType: TaskTypeGeneral, Expression: "0 8 * * *",
+		Title: "Notify", Expression: "0 8 * * *",
 		Instruction: "notify", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
@@ -585,7 +584,7 @@ func TestL1CronUsesPermanentSessionForNotificationsWithoutChangingStatus(t *test
 func TestL1CronSessionBuildFailureIsRecordedAndNotified(t *testing.T) {
 	store := openTestDB(t)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
-		Title: "Build failure", TaskType: TaskTypeGeneral, Expression: "0 8 * * *",
+		Title: "Build failure", Expression: "0 8 * * *",
 		Instruction: "run", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
@@ -723,17 +722,6 @@ func TestNextTrigger(t *testing.T) {
 	}
 }
 
-func TestValidateTaskTypeSupportsThreeTypes(t *testing.T) {
-	for _, taskType := range []string{"general", "engineering", "research"} {
-		if err := ValidateTaskType(taskType); err != nil {
-			t.Errorf("ValidateTaskType(%q): %v", taskType, err)
-		}
-	}
-	if err := ValidateTaskType("other"); err == nil {
-		t.Fatal("ValidateTaskType accepted unsupported type")
-	}
-}
-
 func TestIsL1Target(t *testing.T) {
 	tests := []struct {
 		task Task
@@ -787,8 +775,7 @@ func TestOneTimeClaimErrorRearmsSameInstantExactlyOnce(t *testing.T) {
 			store := openTestDB(t)
 			runAt := time.Now().Add(-time.Second).Truncate(time.Second)
 			task, err := store.CreateTask(context.Background(), CreateTaskInput{
-				Title: "transient claim", TaskType: TaskTypeGeneral,
-				Expression: runAt.Format("2006-01-02 15:04:05"), Instruction: "retry claim",
+				Title: "transient claim", Expression: runAt.Format("2006-01-02 15:04:05"), Instruction: "retry claim",
 				TargetAgent: target, NextRunAt: runAt,
 			})
 			if err != nil {
@@ -845,8 +832,7 @@ func TestStaleOneTimeClaimErrorCannotResurrectAfterScheduleChange(t *testing.T) 
 			store := openTestDB(t)
 			oldRunAt := time.Now().Add(-time.Second).Truncate(time.Second)
 			oldTask, err := store.CreateTask(context.Background(), CreateTaskInput{
-				Title: "old generation", TaskType: TaskTypeGeneral,
-				Expression: oldRunAt.Format("2006-01-02 15:04:05"), Instruction: "OLD_INSTRUCTION_MUST_NOT_RUN",
+				Title: "old generation", Expression: oldRunAt.Format("2006-01-02 15:04:05"), Instruction: "OLD_INSTRUCTION_MUST_NOT_RUN",
 				TargetAgent: "L1", NextRunAt: oldRunAt,
 			})
 			if err != nil {
@@ -951,8 +937,7 @@ func TestOneTimeClaimRejectedDoesNotRetry(t *testing.T) {
 	store := openTestDB(t)
 	runAt := time.Now().Add(-time.Second).Truncate(time.Second)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
-		Title: "already owned", TaskType: TaskTypeGeneral,
-		Expression: runAt.Format("2006-01-02 15:04:05"), Instruction: "must not retry",
+		Title: "already owned", Expression: runAt.Format("2006-01-02 15:04:05"), Instruction: "must not retry",
 		TargetAgent: "L1", NextRunAt: runAt,
 	})
 	if err != nil {
@@ -1172,22 +1157,118 @@ func TestScheduler_NewAndInit(t *testing.T) {
 
 func TestSchedulerAskWithTaskModel(t *testing.T) {
 	s := newTestScheduler(t)
-	s.SetModelResolver(func(taskType string) (ResolvedModel, error) {
+	var got ModelSelection
+	s.SetModelResolver(func(sel ModelSelection) (ResolvedModel, error) {
+		got = sel
 		return ResolvedModel{
-			Params:            iface.ModelOverrideParams{ModelID: "engineering-model", ProviderID: "p", TaskType: taskType},
-			RequestedTaskType: "engineering",
+			Params: iface.ModelOverrideParams{ModelID: "api-model", ProviderID: sel.ProviderID, ReasoningEffort: sel.ReasoningEffort},
 		}, nil
 	})
 	sess := &mockSession{}
-	task := Task{ID: "t1", Title: "Health check", TaskType: "engineering", Instruction: "check"}
+	task := Task{ID: "t1", Title: "Health check", Instruction: "check", ProviderID: "p", ModelID: "m", ReasoningEffort: "high"}
 	_, ch, err := s.askWithTaskModel(context.Background(), task, sess)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range ch {
 	}
-	if sess.modelParams == nil || sess.modelParams.ModelID != "engineering-model" || sess.modelParams.TaskType != "engineering" {
+	if got != (ModelSelection{ProviderID: "p", ModelID: "m", ReasoningEffort: "high"}) {
+		t.Fatalf("resolver received %+v", got)
+	}
+	if sess.modelParams == nil || sess.modelParams.ModelID != "api-model" || sess.modelParams.ReasoningEffort != "high" || sess.modelParams.TaskType != "" {
 		t.Fatalf("unexpected model params: %+v", sess.modelParams)
+	}
+}
+
+func TestL1CronUnavailableModelFailsWithoutRetry(t *testing.T) {
+	store := openTestDB(t)
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+		Title: "Missing model", Model: ModelSelection{ProviderID: "p", ModelID: "gone"}, Expression: "0 8 * * *",
+		Instruction: "run", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := &mockSession{}
+	s := NewScheduler(store, &mockSessionManager{session: session}, nil)
+	s.SetWorkDir(t.TempDir())
+	s.retryDelay = 0
+	var resolveCalls int
+	s.SetModelResolver(func(ModelSelection) (ResolvedModel, error) {
+		resolveCalls++
+		return ResolvedModel{}, fmt.Errorf("%w: model p:gone is not enabled", ErrModelUnavailable)
+	})
+	s.runL1Task(context.Background(), *task, session)
+
+	if resolveCalls != 1 {
+		t.Fatalf("resolve calls = %d, want 1 (no retry)", resolveCalls)
+	}
+	records, err := store.ListExecutionHistory(context.Background(), task.ID, 1, 0)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("history err=%v records=%+v", err, records)
+	}
+	if records[0].Status != "failed" || records[0].TerminalCode != "model_unavailable" {
+		t.Fatalf("unexpected record: %+v", records[0])
+	}
+}
+
+func TestModelSelectionNormalize(t *testing.T) {
+	got := ModelSelection{ProviderID: " p ", ModelID: " m ", ReasoningEffort: " HIGH "}.Normalize()
+	if got != (ModelSelection{ProviderID: "p", ModelID: "m", ReasoningEffort: "high"}) {
+		t.Fatalf("Normalize = %+v", got)
+	}
+	// Without a model the provider is dropped but the effort overrides the default effort.
+	if got := (ModelSelection{ProviderID: "p", ReasoningEffort: "high"}).Normalize(); !got.IsDefault() || got != (ModelSelection{ReasoningEffort: "high"}) {
+		t.Fatalf("selection without model = %+v", got)
+	}
+}
+
+func TestStoreRoundTripsModelSelection(t *testing.T) {
+	store := openTestDB(t)
+	ctx := context.Background()
+	task, err := store.CreateTask(ctx, CreateTaskInput{
+		Title: "Model", Model: ModelSelection{ProviderID: "p", ModelID: "m", ReasoningEffort: "max"},
+		Expression: "0 8 * * *", Instruction: "run", NextRunAt: time.Now().Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.ModelSelection() != (ModelSelection{ProviderID: "p", ModelID: "m", ReasoningEffort: "max"}) {
+		t.Fatalf("loaded selection = %+v", loaded.ModelSelection())
+	}
+	loaded.SetModelSelection(ModelSelection{})
+	if err := store.UpdateTask(ctx, loaded); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := store.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reloaded.ModelSelection().IsDefault() || reloaded.ReasoningEffort != "" {
+		t.Fatalf("selection not cleared: %+v", reloaded.ModelSelection())
+	}
+}
+
+func TestValidateModelSelection(t *testing.T) {
+	s := newTestScheduler(t)
+	if got, err := s.ValidateModelSelection(ModelSelection{ModelID: " "}); err != nil || !got.IsDefault() {
+		t.Fatalf("default selection: %+v, %v", got, err)
+	}
+	s.SetModelValidator(func(sel ModelSelection) (ModelSelection, error) {
+		if sel.ModelID != "ok" {
+			return ModelSelection{}, errors.New("model not enabled")
+		}
+		return sel, nil
+	})
+	if _, err := s.ValidateModelSelection(ModelSelection{ProviderID: "p", ModelID: "bad"}); err == nil {
+		t.Fatal("expected validator error")
+	}
+	if got, err := s.ValidateModelSelection(ModelSelection{ProviderID: "p", ModelID: "ok", ReasoningEffort: "High"}); err != nil || got.ReasoningEffort != "high" {
+		t.Fatalf("valid selection: %+v, %v", got, err)
 	}
 }
 
@@ -1208,9 +1289,9 @@ func TestRecordAndListExecutionHistory(t *testing.T) {
 	now := time.Now()
 
 	// Record some executions.
-	rec1 := ExecutionRecord{ID: "e1", TaskID: "t1", ExecutedAt: now.Add(-2 * time.Hour), CompletedAt: now.Add(-2 * time.Hour).Add(5 * time.Second), DurationMs: 5000, Status: "success", ResultSummary: "All good 1", TaskType: "general", TargetAgent: "L1", ModelID: "m1", ProviderID: "p1", TimelineDir: "logs/cron/t1/e1"}
-	rec2 := ExecutionRecord{ID: "e2", TaskID: "t1", ExecutedAt: now.Add(-1 * time.Hour), CompletedAt: now.Add(-1 * time.Hour).Add(3 * time.Second), DurationMs: 3000, Status: "failed", ResultSummary: "", ErrorMessage: "timeout", TaskType: "general", TargetAgent: "L1", ModelID: "m2", ProviderID: "p1", TimelineDir: "logs/cron/t1/e2"}
-	rec3 := ExecutionRecord{ID: "e3", TaskID: "t1", ExecutedAt: now, CompletedAt: now.Add(7 * time.Second), DurationMs: 7000, Status: "panic", ResultSummary: "", ErrorMessage: "panic: nil pointer", TaskType: "general", TargetAgent: "L1", TimelineDir: "logs/cron/t1/e3"}
+	rec1 := ExecutionRecord{ID: "e1", TaskID: "t1", ExecutedAt: now.Add(-2 * time.Hour), CompletedAt: now.Add(-2 * time.Hour).Add(5 * time.Second), DurationMs: 5000, Status: "success", ResultSummary: "All good 1", TargetAgent: "L1", ModelID: "m1", ProviderID: "p1", TimelineDir: "logs/cron/t1/e1"}
+	rec2 := ExecutionRecord{ID: "e2", TaskID: "t1", ExecutedAt: now.Add(-1 * time.Hour), CompletedAt: now.Add(-1 * time.Hour).Add(3 * time.Second), DurationMs: 3000, Status: "failed", ResultSummary: "", ErrorMessage: "timeout", TargetAgent: "L1", ModelID: "m2", ProviderID: "p1", TimelineDir: "logs/cron/t1/e2"}
+	rec3 := ExecutionRecord{ID: "e3", TaskID: "t1", ExecutedAt: now, CompletedAt: now.Add(7 * time.Second), DurationMs: 7000, Status: "panic", ResultSummary: "", ErrorMessage: "panic: nil pointer", TargetAgent: "L1", TimelineDir: "logs/cron/t1/e3"}
 
 	if err := store.RecordExecution(ctx, rec1); err != nil {
 		t.Fatalf("RecordExecution 1: %v", err)
@@ -1277,7 +1358,7 @@ func TestGetExecutionHistory(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 
-	rec := ExecutionRecord{ID: "e1", TaskID: "t1", ExecutedAt: now, CompletedAt: now.Add(time.Second), DurationMs: 1000, Status: "success", ResultSummary: "done", TaskType: "general", TargetAgent: "L1", TimelineDir: "logs/cron/t1/e1"}
+	rec := ExecutionRecord{ID: "e1", TaskID: "t1", ExecutedAt: now, CompletedAt: now.Add(time.Second), DurationMs: 1000, Status: "success", ResultSummary: "done", TargetAgent: "L1", TimelineDir: "logs/cron/t1/e1"}
 	if err := store.RecordExecution(ctx, rec); err != nil {
 		t.Fatalf("RecordExecution: %v", err)
 	}
@@ -1302,9 +1383,9 @@ func TestDeleteExecutionHistory(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 
-	rec := ExecutionRecord{ID: "e1", TaskID: "t1", ExecutedAt: now, CompletedAt: now.Add(time.Second), DurationMs: 1000, Status: "success", ResultSummary: "done", TaskType: "general", TargetAgent: "L1", TimelineDir: "logs/cron/t1/e1"}
+	rec := ExecutionRecord{ID: "e1", TaskID: "t1", ExecutedAt: now, CompletedAt: now.Add(time.Second), DurationMs: 1000, Status: "success", ResultSummary: "done", TargetAgent: "L1", TimelineDir: "logs/cron/t1/e1"}
 	store.RecordExecution(ctx, rec)
-	rec2 := ExecutionRecord{ID: "e2", TaskID: "t2", ExecutedAt: now, CompletedAt: now.Add(time.Second), DurationMs: 1000, Status: "success", ResultSummary: "done", TaskType: "general", TargetAgent: "L1", TimelineDir: "logs/cron/t2/e2"}
+	rec2 := ExecutionRecord{ID: "e2", TaskID: "t2", ExecutedAt: now, CompletedAt: now.Add(time.Second), DurationMs: 1000, Status: "success", ResultSummary: "done", TargetAgent: "L1", TimelineDir: "logs/cron/t2/e2"}
 	store.RecordExecution(ctx, rec2)
 
 	// Delete history for t1 only.
@@ -1333,7 +1414,7 @@ func TestPruneExecutionHistory(t *testing.T) {
 			ExecutedAt:  now.Add(time.Duration(i) * time.Minute),
 			CompletedAt: now.Add(time.Duration(i)*time.Minute + time.Second),
 			DurationMs:  1000, Status: "success", ResultSummary: fmt.Sprintf("run %d", i),
-			TaskType: "general", TargetAgent: "L1", TimelineDir: fmt.Sprintf("logs/cron/t1/e%d", i),
+			TargetAgent: "L1", TimelineDir: fmt.Sprintf("logs/cron/t1/e%d", i),
 		}
 		store.RecordExecution(ctx, rec)
 	}
@@ -1376,7 +1457,7 @@ func TestResultSummaryTruncation(t *testing.T) {
 		longSummary += "x"
 	}
 
-	rec := ExecutionRecord{ID: "e1", TaskID: "t1", ExecutedAt: now, CompletedAt: now.Add(time.Second), DurationMs: 1000, Status: "success", ResultSummary: longSummary, TaskType: "general", TargetAgent: "L1", TimelineDir: "logs/cron/t1/e1"}
+	rec := ExecutionRecord{ID: "e1", TaskID: "t1", ExecutedAt: now, CompletedAt: now.Add(time.Second), DurationMs: 1000, Status: "success", ResultSummary: longSummary, TargetAgent: "L1", TimelineDir: "logs/cron/t1/e1"}
 	if err := store.RecordExecution(ctx, rec); err != nil {
 		t.Fatalf("RecordExecution: %v", err)
 	}
@@ -1686,7 +1767,6 @@ func TestRunL1TaskDeliversCanonicalResults(t *testing.T) {
 			store := openTestDB(t)
 			task, err := store.CreateTask(context.Background(), CreateTaskInput{
 				Title:       "Cron delivery",
-				TaskType:    "general",
 				Expression:  "0 8 * * *",
 				Instruction: "produce a report",
 				TargetAgent: "L1",
@@ -1761,7 +1841,6 @@ func TestExecuteL2TaskDeliversGenericArtifactOnlyResult(t *testing.T) {
 	store := openTestDB(t)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
 		Title:       "Export snapshot",
-		TaskType:    "general",
 		Expression:  "0 8 * * *",
 		Instruction: "Export the current snapshot",
 		TargetAgent: "engineering",
@@ -1848,7 +1927,6 @@ func TestCronPanicsUseCanonicalFailureAndKeepRawDiagnosticsPrivate(t *testing.T)
 			store := openTestDB(t)
 			task, err := store.CreateTask(context.Background(), CreateTaskInput{
 				Title:       "Panic task",
-				TaskType:    "general",
 				Expression:  "0 8 * * *",
 				Instruction: "panic",
 				TargetAgent: "L1",
@@ -1896,7 +1974,6 @@ func TestFailedRetriesUseTerminalAttemptProvenance(t *testing.T) {
 			store := openTestDB(t)
 			task, err := store.CreateTask(context.Background(), CreateTaskInput{
 				Title:       "Retry task",
-				TaskType:    "general",
 				Expression:  "0 8 * * *",
 				Instruction: "retry",
 				TargetAgent: target,
@@ -1963,7 +2040,6 @@ func TestRetryStartFailureKeepsRawErrorOutOfPublicResult(t *testing.T) {
 	store := openTestDB(t)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
 		Title:       "Retry start task",
-		TaskType:    "general",
 		Expression:  "0 8 * * *",
 		Instruction: "retry",
 		TargetAgent: "L1",
@@ -2072,7 +2148,7 @@ func TestDrainEventsWithTimeline_PreservesTypedWatchdogCause(t *testing.T) {
 func TestRunL1Task_PersistsTypedWatchdogTerminalCode(t *testing.T) {
 	store := openTestDB(t)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
-		Title: "Typed watchdog", TaskType: "general", Expression: "0 8 * * *",
+		Title: "Typed watchdog", Expression: "0 8 * * *",
 		Instruction: "run", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
@@ -2103,7 +2179,7 @@ func TestRunL1Task_PersistsTypedWatchdogTerminalCode(t *testing.T) {
 func TestExecuteL2Task_PersistsTypedWatchdogTerminalCode(t *testing.T) {
 	store := openTestDB(t)
 	task, err := store.CreateTask(context.Background(), CreateTaskInput{
-		Title: "Typed L2 watchdog", TaskType: "engineering", Expression: "0 8 * * *",
+		Title: "Typed L2 watchdog", Expression: "0 8 * * *",
 		Instruction: "run", TargetAgent: "engineering", NextRunAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
@@ -2140,7 +2216,6 @@ func TestExecuteTask_UpdatesNextRunOnDrainError(t *testing.T) {
 	ctx := context.Background()
 	task, err := store.CreateTask(ctx, CreateTaskInput{
 		Title:       "Test Drain Error Task",
-		TaskType:    "general",
 		Expression:  "0 8 * * *",
 		Instruction: "do something",
 		NextRunAt:   time.Now().Add(-1 * time.Hour),
@@ -2280,7 +2355,7 @@ func TestCronRetriesEveryAttemptFailure(t *testing.T) {
 			for _, recoverOnRetry := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/recover=%t", target, failure, recoverOnRetry), func(t *testing.T) {
 					store := openTestDB(t)
-					task, err := store.CreateTask(context.Background(), CreateTaskInput{Title: "all failures", TaskType: "general", Expression: "0 8 * * *", Instruction: "original unique task", TargetAgent: target, NextRunAt: time.Now().Add(time.Hour)})
+					task, err := store.CreateTask(context.Background(), CreateTaskInput{Title: "all failures", Expression: "0 8 * * *", Instruction: "original unique task", TargetAgent: target, NextRunAt: time.Now().Add(time.Hour)})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -2340,7 +2415,7 @@ func TestCronRetriesEveryAttemptFailure(t *testing.T) {
 					s := NewScheduler(store, manager, nil)
 					s.retryDelay = 0
 					s.SetWorkDir(t.TempDir())
-					s.SetModelResolver(func(string) (ResolvedModel, error) {
+					s.SetModelResolver(func(ModelSelection) (ResolvedModel, error) {
 						if !strings.HasPrefix(failure, "acquire") && failure != "nil_session" {
 							attempts++
 						}
@@ -2380,7 +2455,7 @@ func TestCronExplicitCancellationStopsRetries(t *testing.T) {
 	for _, owner := range []bool{true, false} {
 		t.Run(fmt.Sprint(owner), func(t *testing.T) {
 			store := openTestDB(t)
-			task, err := store.CreateTask(context.Background(), CreateTaskInput{Title: "stop", TaskType: "general", Expression: "0 8 * * *", Instruction: "stop", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour)})
+			task, err := store.CreateTask(context.Background(), CreateTaskInput{Title: "stop", Expression: "0 8 * * *", Instruction: "stop", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour)})
 			if err != nil {
 				t.Fatal(err)
 			}

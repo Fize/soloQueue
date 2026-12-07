@@ -326,7 +326,11 @@ export interface AppConfig {
 export interface CronTask {
   id: string;
   title: string;
-	task_type: "general" | "engineering" | "research";
+  /** Empty provider_id/model_id: the task follows the default model. */
+  provider_id: string;
+  model_id: string;
+  /** Empty: the model's route decides; "off" disables thinking. */
+  reasoning_effort: string;
   expression: string;
   instruction: string;
   target_agent: string;
@@ -339,7 +343,9 @@ export interface CronTask {
 
 export interface CreateCronTaskRequest {
   title: string;
-	task_type: "general" | "engineering" | "research";
+  provider_id?: string;
+  model_id?: string;
+  reasoning_effort?: string;
   expression: string;
   instruction: string;
   target_agent?: string;
@@ -347,7 +353,10 @@ export interface CreateCronTaskRequest {
 
 export interface UpdateCronTaskRequest {
   title?: string;
-	task_type?: "general" | "engineering" | "research";
+  /** Present model_id replaces the selection; "" follows the default model. */
+  provider_id?: string;
+  model_id?: string;
+  reasoning_effort?: string;
   expression?: string;
   instruction?: string;
   target_agent?: string;
@@ -367,10 +376,10 @@ export interface CronExecutionRecord {
   status: "success" | "failed" | "panic";
   result_summary: string;
   error_message: string;
-	task_type: string;
   target_agent: string;
   model_id: string;
   provider_id: string;
+  reasoning_effort?: string;
   timeline_dir: string;
 }
 

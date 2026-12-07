@@ -20,16 +20,18 @@ import (
 
 // CronTaskStatus is a read-only representation of a scheduled task for the portal.
 type CronTaskStatus struct {
-	ID          string  `json:"id"`
-	Title       string  `json:"title"`
-	TaskType    string  `json:"task_type"`
-	Expression  string  `json:"expression"`
-	Instruction string  `json:"instruction"`
-	TargetAgent string  `json:"target_agent"`
-	Status      string  `json:"status"`
-	LastRunAt   *string `json:"last_run_at,omitempty"`
-	NextRunAt   string  `json:"next_run_at"`
-	IsOneTime   bool    `json:"is_one_time"`
+	ID              string  `json:"id"`
+	Title           string  `json:"title"`
+	ProviderID      string  `json:"provider_id"`
+	ModelID         string  `json:"model_id"`
+	ReasoningEffort string  `json:"reasoning_effort"`
+	Expression      string  `json:"expression"`
+	Instruction     string  `json:"instruction"`
+	TargetAgent     string  `json:"target_agent"`
+	Status          string  `json:"status"`
+	LastRunAt       *string `json:"last_run_at,omitempty"`
+	NextRunAt       string  `json:"next_run_at"`
+	IsOneTime       bool    `json:"is_one_time"`
 }
 
 // NotificationPayload is the unified payload for desktop notifications.
@@ -481,15 +483,17 @@ func (h *Hub) buildStateMessage() *WSMessage {
 			cronTasks := make([]CronTaskStatus, 0, len(tasks))
 			for _, t := range tasks {
 				cts := CronTaskStatus{
-					ID:          t.ID,
-					Title:       t.Title,
-					TaskType:    t.TaskType,
-					Expression:  t.Expression,
-					Instruction: t.Instruction,
-					TargetAgent: t.TargetAgent,
-					Status:      t.Status,
-					NextRunAt:   t.NextRunAt.Format("2006-01-02 15:04:05"),
-					IsOneTime:   t.IsOneTime(),
+					ID:              t.ID,
+					Title:           t.Title,
+					ProviderID:      t.ProviderID,
+					ModelID:         t.ModelID,
+					ReasoningEffort: t.ReasoningEffort,
+					Expression:      t.Expression,
+					Instruction:     t.Instruction,
+					TargetAgent:     t.TargetAgent,
+					Status:          t.Status,
+					NextRunAt:       t.NextRunAt.Format("2006-01-02 15:04:05"),
+					IsOneTime:       t.IsOneTime(),
 				}
 				if t.LastRunAt != nil {
 					s := t.LastRunAt.Format("2006-01-02 15:04:05")

@@ -18,7 +18,7 @@ func TestWechatCronFailureDiagnosticsPreserveExecutionSuccess(t *testing.T) {
 	for _, level := range []string{"L1", "L2"} {
 		t.Run(level, func(t *testing.T) {
 			store := openTestDB(t)
-			task, err := store.CreateTask(context.Background(), CreateTaskInput{Title: "Wechat notification", TaskType: TaskTypeGeneral, Expression: "0 8 * * *", Instruction: "notify", TargetAgent: level, NextRunAt: time.Now().Add(time.Hour)})
+			task, err := store.CreateTask(context.Background(), CreateTaskInput{Title: "Wechat notification", Expression: "0 8 * * *", Instruction: "notify", TargetAgent: level, NextRunAt: time.Now().Add(time.Hour)})
 			if err != nil {
 				t.Fatal(err)
 			}

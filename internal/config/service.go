@@ -216,6 +216,20 @@ func ResolveDefaultRoute(settings Settings) ModelRoute {
 	return ModelRoute{Model: model, Effort: declaredEffort(model, settings.ModelRoutes.DefaultEffort)}
 }
 
+// ResolveSelectedRoute resolves an explicitly selected model with an optional
+// reasoning effort. An effort the model no longer declares is dropped so the
+// provider decides. ok is false when the model is missing or disabled.
+func ResolveSelectedRoute(settings Settings, providerID, modelID, effort string) (ModelRoute, bool) {
+	if providerID == "" || modelID == "" {
+		return ModelRoute{}, false
+	}
+	model := enabledModelByRef(settings, providerID+":"+modelID)
+	if model == nil {
+		return ModelRoute{}, false
+	}
+	return ModelRoute{Model: model, Effort: declaredEffort(model, effort)}, true
+}
+
 // ResolveBackgroundRoute resolves the model for background work. A configured
 // background model that is missing or disabled falls back to the default model
 // rather than leaving background work without one.

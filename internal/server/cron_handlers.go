@@ -37,25 +37,30 @@ func (m *Mux) handleCreateCronTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Title       string `json:"title"`
-		TaskType    string `json:"task_type"`
-		Expression  string `json:"expression"`
-		Instruction string `json:"instruction"`
-		TargetAgent string `json:"target_agent"`
+		Title           string `json:"title"`
+		ProviderID      string `json:"provider_id"`
+		ModelID         string `json:"model_id"`
+		ReasoningEffort string `json:"reasoning_effort"`
+		Expression      string `json:"expression"`
+		Instruction     string `json:"instruction"`
+		TargetAgent     string `json:"target_agent"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
-	if strings.TrimSpace(req.Title) == "" || req.TaskType == "" || strings.TrimSpace(req.Expression) == "" || strings.TrimSpace(req.Instruction) == "" {
-		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "title, task_type, expression, and instruction are required"})
+	if strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Expression) == "" || strings.TrimSpace(req.Instruction) == "" {
+		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "title, expression, and instruction are required"})
 		return
 	}
 	if err := cron.ValidateTaskTitle(req.Title); err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := cron.ValidateTaskType(req.TaskType); err != nil {
+	model, err := m.toolsCfg.CronScheduler.ValidateModelSelection(cron.ModelSelection{
+		ProviderID: req.ProviderID, ModelID: req.ModelID, ReasoningEffort: req.ReasoningEffort,
+	})
+	if err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
@@ -67,7 +72,7 @@ func (m *Mux) handleCreateCronTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	task, err := m.toolsCfg.CronStore.CreateTask(r.Context(), cron.CreateTaskInput{
-		Title: req.Title, TaskType: req.TaskType, Expression: req.Expression,
+		Title: req.Title, Model: model, Expression: req.Expression,
 		Instruction: req.Instruction, TargetAgent: req.TargetAgent, NextRunAt: nextRun,
 	})
 	if err != nil {
@@ -87,12 +92,16 @@ func (m *Mux) handleUpdateCronTask(w http.ResponseWriter, r *http.Request) {
 	}
 	id := chi.URLParam(r, "id")
 	var req struct {
-		Title       *string `json:"title"`
-		TaskType    *string `json:"task_type"`
-		Expression  string  `json:"expression"`
-		Instruction string  `json:"instruction"`
-		TargetAgent string  `json:"target_agent"`
-		Status      string  `json:"status"` // 'active' | 'paused'
+		Title *string `json:"title"`
+		// A present model_id replaces the selection; "" follows the default
+		// model. reasoning_effort alone changes the effort of the current model.
+		ProviderID      *string `json:"provider_id"`
+		ModelID         *string `json:"model_id"`
+		ReasoningEffort *string `json:"reasoning_effort"`
+		Expression      string  `json:"expression"`
+		Instruction     string  `json:"instruction"`
+		TargetAgent     string  `json:"target_agent"`
+		Status          string  `json:"status"` // 'active' | 'paused'
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -117,13 +126,26 @@ func (m *Mux) handleUpdateCronTask(w http.ResponseWriter, r *http.Request) {
 		task.Title = *req.Title
 		changed = true
 	}
-	if req.TaskType != nil {
-		if err := cron.ValidateTaskType(*req.TaskType); err != nil {
-			m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
+	if req.ModelID != nil || req.ReasoningEffort != nil {
+		model := task.ModelSelection()
+		if req.ModelID != nil {
+			model = cron.ModelSelection{ModelID: *req.ModelID}
+			if req.ProviderID != nil {
+				model.ProviderID = *req.ProviderID
+			}
 		}
-		task.TaskType = *req.TaskType
-		changed = true
+		if req.ReasoningEffort != nil {
+			model.ReasoningEffort = *req.ReasoningEffort
+		}
+		// A model change does not move the schedule, so it is not "changed".
+		if model.Normalize() != task.ModelSelection() {
+			validated, err := m.toolsCfg.CronScheduler.ValidateModelSelection(model)
+			if err != nil {
+				m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			task.SetModelSelection(validated)
+		}
 	}
 
 	if req.Expression != "" && req.Expression != task.Expression {

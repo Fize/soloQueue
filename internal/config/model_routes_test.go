@@ -207,3 +207,26 @@ func TestNormalizationCanonicalizesHandEditedRoutes(t *testing.T) {
 		t.Fatalf("normalized = %+v", st.ModelRoutes)
 	}
 }
+
+func TestResolveSelectedRoute(t *testing.T) {
+	st := routesSettings()
+	r, ok := ResolveSelectedRoute(st, "p", "big", "high")
+	if !ok || r.Model == nil || r.Model.ID != "big" || r.Effort != "high" {
+		t.Fatalf("selected route = %+v, ok=%v", r, ok)
+	}
+	if enabled, _, effort := r.ThinkingParams(); !enabled || effort != "high" {
+		t.Errorf("thinking params = %v %q", enabled, effort)
+	}
+
+	// An effort the model no longer declares is dropped; the provider decides.
+	if r, ok := ResolveSelectedRoute(st, "p", "big", "max"); !ok || r.Effort != "" {
+		t.Errorf("undeclared effort must resolve to none: %+v", r)
+	}
+
+	// A missing or disabled model is never replaced by another one.
+	for _, ref := range [][2]string{{"p", "off-model"}, {"p", "gone"}, {"", "big"}, {"p", ""}} {
+		if _, ok := ResolveSelectedRoute(st, ref[0], ref[1], ""); ok {
+			t.Errorf("%s:%s must not resolve", ref[0], ref[1])
+		}
+	}
+}

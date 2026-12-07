@@ -4,6 +4,22 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ## [Unreleased]
 
+### Changed
+
+- Scheduled tasks choose a model (and optionally a thinking effort) instead of a task type. A task without a model follows the default model at run time, optionally with its own effort in place of the default effort; a task whose chosen model is later disabled or removed fails with `model_unavailable` rather than switching models.
+
+### Compatibility notes
+
+- Existing scheduled tasks migrate to "default model", which is what every task type already ran on. The `task_type` field is removed from the cron HTTP API and the `manage_cron` tool (replaced by `provider_id`/`model_id`/`reasoning_effort` and `model`/`reasoning_effort`), and cron runs no longer carry a task type in usage statistics or execution history.
+
+### 变更
+
+- 定时任务改为选择模型（可选思考强度），不再选择任务类型。未选模型的任务在执行时使用默认模型，也可单独指定思考强度以替代默认强度；所选模型之后被禁用或删除时，执行会以 `model_unavailable` 失败，而不是改用其他模型。
+
+### 兼容性说明
+
+- 现有定时任务迁移为“默认模型”，这与此前所有任务类型实际使用的模型一致。定时任务 HTTP 接口和 `manage_cron` 工具移除 `task_type` 字段（分别改为 `provider_id`/`model_id`/`reasoning_effort` 与 `model`/`reasoning_effort`），定时任务的执行不再在用量统计和执行历史中记录任务类型。
+
 ## [0.5.0-rc.1] - 2026-12-03
 
 ### Added

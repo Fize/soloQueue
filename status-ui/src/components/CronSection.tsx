@@ -5,7 +5,10 @@ import { CronHistoryModal } from './CronHistoryModal'
 interface CronTaskStatus {
   id: string
   title: string
-  task_type: 'L0' | 'L1' | 'L2' | 'L3'
+  /** Empty provider_id/model_id: the task follows the default model. */
+  provider_id: string
+  model_id: string
+  reasoning_effort: string
   expression: string
   instruction: string
   target_agent: string
@@ -107,7 +110,8 @@ export function CronSection({ tasks, t }: CronSectionProps) {
                         color: 'var(--color-primary)',
                       }}
                     >
-                      {task.task_type}
+                      {task.model_id ? `${task.provider_id}:${task.model_id}` : t('cron.defaultModel')}
+                      {task.reasoning_effort ? ` · ${task.reasoning_effort}` : ''}
                     </span>
                     <span
                       className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold"

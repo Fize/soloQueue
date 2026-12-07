@@ -53,7 +53,10 @@ interface AgentStreamState {
 interface CronTaskStatus {
   id: string
   title: string
-  task_type: 'L0' | 'L1' | 'L2' | 'L3'
+  /** Empty provider_id/model_id: the task follows the default model. */
+  provider_id: string
+  model_id: string
+  reasoning_effort: string
   expression: string
   instruction: string
   target_agent: string

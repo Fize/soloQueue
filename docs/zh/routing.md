@@ -65,9 +65,9 @@ flowchart TD
 1. `settings.yaml` 中的 `model_routes.default`，且其 Provider 与 Model 均已启用。
 2. 否则，按配置顺序使用第一个已启用 Provider 下的第一个已启用 Model。
 
-只有 Provider 和模型都启用时，配置引用才有效。空的或失效的 `model_routes.default` 仅视为自动选择偏好，不会造成启动错误。对话、定时任务和辅助分类器都使用这同一个模型；分类调用强制非思考模式。图片转写优先使用当前模型的 `vision: true`，否则使用第一个已启用的视觉模型。
+只有 Provider 和模型都启用时，配置引用才有效。空的或失效的 `model_routes.default` 仅视为自动选择偏好，不会造成启动错误。对话和辅助分类器都使用这同一个模型，未单独选择模型的定时任务也是如此；分类调用强制非思考模式。图片转写优先使用当前模型的 `vision: true`，否则使用第一个已启用的视觉模型。
 
-会话可以覆盖该默认值。选择保存在会话的 `meta.json`（`model`）中，因此重启后仍有效，并对共享该会话的所有入口生效：Web 控制台、QQ、微信、企微和 Telegram。优先级为 会话选择 → 有效的 `model_routes.default` → 第一个已启用 Provider 的第一个已启用 Model。若所选模型的 Provider 或模型之后被禁用或删除，会回落到解析后的默认模型并记录一条警告，而不是让本轮失败。渠道桥接提供 `/model` 用于查看或修改（`/model <provider:model> [low|high|max]`、`/model auto`）；Web 控制台通过 `PUT /api/session/model`（L1）和 `PUT /api/session/l2/{id}/model`（L2）写入同一份状态。压缩、分类器和定时任务使用解析后的默认模型；没人等待结果的工作（人格反思、对话摘要、资料助手）改用后台模型（见下文）。
+会话可以覆盖该默认值。选择保存在会话的 `meta.json`（`model`）中，因此重启后仍有效，并对共享该会话的所有入口生效：Web 控制台、QQ、微信、企微和 Telegram。优先级为 会话选择 → 有效的 `model_routes.default` → 第一个已启用 Provider 的第一个已启用 Model。若所选模型的 Provider 或模型之后被禁用或删除，会回落到解析后的默认模型并记录一条警告，而不是让本轮失败。渠道桥接提供 `/model` 用于查看或修改（`/model <provider:model> [low|high|max]`、`/model auto`）；Web 控制台通过 `PUT /api/session/model`（L1）和 `PUT /api/session/l2/{id}/model`（L2）写入同一份状态。压缩和分类器使用解析后的默认模型。定时任务可保存自己的模型和强度（`provider_id`、`model_id`、`reasoning_effort`），未设置时使用解析后的默认模型，若同时设置了强度且该模型支持，则以其替代 `default_effort`；与会话不同，若所选模型之后被禁用或删除，该次执行会以 `model_unavailable` 失败，而不会改用其他模型。没人等待结果的工作（人格反思、对话摘要、资料助手）改用后台模型（见下文）。
 
 ## 思考强度与后台模型
 
@@ -81,7 +81,7 @@ model_routes:
   background_effort: ""         # 空 = 关闭思考
 ```
 
-- **默认强度**作用于默认模型承担的所有对话：会话、智能体和定时任务。会话里仍可用 `/model <provider:model> <强度>` 临时覆盖。留空保持原有行为：模型能思考就开启，强度由服务商决定。
+- **默认强度**作用于默认模型承担的所有对话：会话、智能体和使用默认模型的定时任务。会话里仍可用 `/model <provider:model> <强度>` 临时覆盖。留空保持原有行为：模型能思考就开启，强度由服务商决定。
 - **后台模型**负责人格反思、对话摘要和资料助手。留空则使用默认模型。后台工作不会继承默认模型的强度：没有 `background_effort` 时思考保持关闭，这也是这些调用一贯的行为。
 - 强度必须是该路由模型在 `thinking.reasoning_efforts` 里声明过的；保存其他值会被拒绝并返回 `400`，已保存的路由不变。手工编辑文件留下的失效值会被忽略，不会被发送。
 - 两者都在每次调用时读取，修改后从下一轮或下一次调用起生效，无需重启。

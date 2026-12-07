@@ -11,7 +11,6 @@ interface ExecutionRecord {
   status: string
   result_summary: string
   error_message: string
-  task_type: string
   target_agent: string
   model_id: string
   provider_id: string

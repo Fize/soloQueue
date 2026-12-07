@@ -6,8 +6,8 @@ const api = vi.hoisted(() => ({ listCronHistory: vi.fn(), getCronHistory: vi.fn(
 vi.mock('@/lib/api', () => ({ listCronHistory: api.listCronHistory, getCronHistory: api.getCronHistory }))
 vi.mock('@/lib/i18n', () => ({ useTranslation: () => ({ t: api.t }) }))
 vi.mock('@/components/ui/streamdown-preview', () => ({ StreamdownPreview: ({ content }: { content: string }) => <div>{content}</div> }))
-const task: CronTask = { id: 'task1', title: 'Daily task', task_type: 'general', expression: '0 9 * * *', instruction: 'Report', target_agent: 'leader', status: 'active', next_run_at: '', created_at: '', updated_at: '' }
-const record: CronExecutionRecord = { id: 'exec1', task_id: 'task1', executed_at: '2026-10-26T00:00:00Z', completed_at: '2026-10-26T00:00:02Z', duration_ms: 2000, status: 'success', result_summary: '', error_message: '', task_type: 'general', target_agent: 'leader', model_id: 'model', provider_id: 'provider', timeline_dir: '' }
+const task: CronTask = { id: 'task1', title: 'Daily task', provider_id: '', model_id: '', reasoning_effort: '', expression: '0 9 * * *', instruction: 'Report', target_agent: 'leader', status: 'active', next_run_at: '', created_at: '', updated_at: '' }
+const record: CronExecutionRecord = { id: 'exec1', task_id: 'task1', executed_at: '2026-10-26T00:00:00Z', completed_at: '2026-10-26T00:00:02Z', duration_ms: 2000, status: 'success', result_summary: '', error_message: '', target_agent: 'leader', model_id: 'model', provider_id: 'provider', timeline_dir: '' }
 beforeEach(() => { vi.resetAllMocks(); api.listCronHistory.mockResolvedValue([record]); api.getCronHistory.mockResolvedValue({ execution: record, events: [] }) })
 it('distinguishes expired history from empty history and preserves the result summary and execution status', async () => {
   const expired = { ...record, details_expired: true, result_summary: 'Saved successful result' }

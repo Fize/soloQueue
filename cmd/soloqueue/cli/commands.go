@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -23,7 +22,6 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/channel/wechat"
 	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/cron"
-	"github.com/xiaobaitu/soloqueue/internal/iface"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/memory/engine"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
@@ -31,7 +29,6 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/server"
 	"github.com/xiaobaitu/soloqueue/internal/session"
 	"github.com/xiaobaitu/soloqueue/internal/storage"
-	"github.com/xiaobaitu/soloqueue/internal/tasktype"
 	"github.com/xiaobaitu/soloqueue/internal/transcript"
 )
 
@@ -150,34 +147,8 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				l2Store: l2Store,
 				workDir: workDir,
 			}, log)
-			cronScheduler.SetModelResolver(func(taskType string) (cron.ResolvedModel, error) {
-				if _, err := tasktype.Parse(taskType); err != nil {
-					return cron.ResolvedModel{}, err
-				}
-				route := config.ResolveDefaultRoute(cfg.Get())
-				model := route.Model
-				if model == nil {
-					return cron.ResolvedModel{}, errors.New("no enabled default model configured")
-				}
-				modelID := model.APIModel
-				if modelID == "" {
-					modelID = model.ID
-				}
-				thinkingEnabled, thinkingType, reasoningEffort := route.ThinkingParams()
-				return cron.ResolvedModel{
-					Params: iface.ModelOverrideParams{
-						ProviderID:      model.ProviderID,
-						ModelID:         modelID,
-						ThinkingEnabled: thinkingEnabled,
-						ThinkingType:    thinkingType,
-						ReasoningEffort: reasoningEffort,
-						TaskType:        taskType,
-						ContextWindow:   model.ContextWindow,
-						Vision:          model.Vision,
-					},
-					RequestedTaskType: taskType,
-				}, nil
-			})
+			cronScheduler.SetModelResolver(cronModelResolver(cfg))
+			cronScheduler.SetModelValidator(cronModelValidator(cfg))
 
 			if err := cronScheduler.Start(context.Background()); err != nil {
 				return fmt.Errorf("start cron scheduler: %w", err)

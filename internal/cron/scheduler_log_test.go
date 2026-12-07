@@ -42,7 +42,7 @@ func TestRunTaskAttempts_AttemptFailedLogsRunIDStatusAndDiagnostic(t *testing.T)
 	s.retryDelay = 0
 	s.SetWorkDir(t.TempDir())
 
-	task := Task{ID: "task-1", Title: "title", TaskType: TaskTypeGeneral, Instruction: "do work"}
+	task := Task{ID: "task-1", Title: "title", Instruction: "do work"}
 	var sess Session
 	var cleanup func()
 	if _, _, _ = s.runTaskAttempts(context.Background(), task, "run-1", &sess, &cleanup); cleanup != nil {

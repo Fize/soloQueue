@@ -368,7 +368,7 @@ function ExecutionItem({
         {record.model_id && (
           <span className="flex items-center gap-1">
             <Cpu className="w-3 h-3" />
-            {record.model_id}
+            {record.model_id}{record.reasoning_effort ? ` · ${record.reasoning_effort}` : ''}
           </span>
         )}
       </div>
@@ -518,7 +518,7 @@ export function CronHistoryDialog({ open, task, onClose }: Props) {
                     {detail.execution.model_id && (
                       <span className="flex items-center gap-1 font-mono">
                         <Cpu className="w-3.5 h-3.5 text-muted-foreground/70" />
-                        {detail.execution.model_id}
+                        {detail.execution.model_id}{detail.execution.reasoning_effort ? ` · ${detail.execution.reasoning_effort}` : ''}
                       </span>
                     )}
                     <span className="font-mono text-muted-foreground/80">{formatTime(detail.execution.executed_at)}</span>

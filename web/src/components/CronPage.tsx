@@ -12,6 +12,9 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { GlassCard } from '@/components/ui/glass-card'
 import { useTranslation } from '@/lib/i18n'
 import { CronHistoryDialog } from '@/components/CronHistoryDialog'
+import { ModelSelectField } from '@/components/model-select/ModelSelectField'
+import { declaredEfforts } from '@/components/settings/ConfigTab/ModelRoutesEditor'
+import { resolveRouteModel } from '@/components/model-select/ModelSelectPanel'
 import { toast } from 'sonner'
 import {
   Clock,
@@ -29,9 +32,24 @@ import {
   ChevronUp,
   AlertCircle,
   History,
+  Cpu,
 } from 'lucide-react'
 
 const L1_VALUE = 'L1'
+/** ModelSelectField value for "follow the default model". */
+const DEFAULT_MODEL = '__default__'
+const EFFORT_AUTO = '__effort_auto__'
+
+function taskModelRef(task: Pick<CronTask, 'provider_id' | 'model_id'>): string {
+  return task.model_id ? `${task.provider_id}:${task.model_id}` : DEFAULT_MODEL
+}
+
+/** Splits a `provider:model` reference; the provider ID never contains ':'. */
+function splitModelRef(ref: string): { provider_id: string; model_id: string } {
+  if (ref === DEFAULT_MODEL) return { provider_id: '', model_id: '' }
+  const i = ref.indexOf(':')
+  return { provider_id: ref.slice(0, i), model_id: ref.slice(i + 1) }
+}
 
 // ─── Skeleton Card ────────────────────────────────────────────────────────────
 
@@ -61,6 +79,7 @@ function SkeletonCard() {
 
 interface TaskCardProps {
   task: CronTask
+  modelLabel: string
   isToggling: boolean
   isExpanded: boolean
   copiedId: string | null
@@ -75,6 +94,7 @@ interface TaskCardProps {
 
 function TaskCard({
   task,
+  modelLabel,
   isToggling,
   isExpanded,
   copiedId,
@@ -96,11 +116,12 @@ function TaskCard({
       {/* Card Header */}
       <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border/30">
         {/* Left: switch + title and expression */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex flex-1 items-center gap-3 min-w-0">
           <Tooltip>
             <TooltipTrigger
               render={
                 <Switch
+                className="shrink-0"
                 id={`cron-switch-${task.id}`}
                 checked={isActive}
                 onCheckedChange={() => onToggle(task)}
@@ -117,16 +138,18 @@ function TaskCard({
             <h3 className="truncate text-sm font-semibold text-foreground" title={task.title}>
               {task.title}
             </h3>
-            <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
+            <div className="mt-0.5 flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
               <Clock className="h-3 w-3 shrink-0" />
-              <span className="truncate max-w-[180px]" title={task.expression}>{task.expression}</span>
+              <span className="truncate max-w-[180px] shrink-0 font-mono" title={task.expression}>{task.expression}</span>
+              <span className="shrink-0 text-muted-foreground/40">·</span>
+              <Cpu className="h-3 w-3 shrink-0" />
+              <span className="truncate" title={modelLabel}>{modelLabel}</span>
             </div>
           </div>
         </div>
 
         {/* Right: agent badge + status */}
         <div className="flex items-center gap-2 shrink-0">
-          <Badge variant="secondary" className="text-xs">{t(`cron.type${task.task_type.charAt(0).toUpperCase()}${task.task_type.slice(1)}`)}</Badge>
           <Badge variant="outline" className="gap-1 bg-background/50 text-xs hidden sm:flex">
             <Bot className="h-3 w-3 text-primary" />
             {task.target_agent?.toUpperCase() === 'L1' || !task.target_agent
@@ -286,7 +309,8 @@ export function CronPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingTask, setEditingTask] = useState<CronTask | null>(null)
   const [title, setTitle] = useState('')
-  const [taskType, setTaskType] = useState('')
+  const [modelRef, setModelRef] = useState(DEFAULT_MODEL)
+  const [effort, setEffort] = useState('')
   const [expression, setExpression] = useState('')
   const [instruction, setInstruction] = useState('')
   const [targetAgent, setTargetAgent] = useState('L1')
@@ -311,7 +335,10 @@ export function CronPage() {
   const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set())
 
   const [teamOptions, setTeamOptions] = useState<{ value: string; label: string }[]>([assistantOption])
-  const [defaultModelName, setDefaultModelName] = useState('')
+  const [defaultRef, setDefaultRef] = useState('')
+  const [defaultEffort, setDefaultEffort] = useState('')
+  const [providers, setProviders] = useState<LLMProvider[]>([])
+  const [models, setModels] = useState<LLMModel[]>([])
 
   // Dialog first-field ref for auto-focus
   const titleInputRef = useRef<HTMLInputElement>(null)
@@ -319,7 +346,7 @@ export function CronPage() {
   useEffect(() => {
     fetchTasks()
     fetchTeams()
-    fetchDefaultModel()
+    fetchModels()
   }, [])
 
   // Keyboard shortcuts: N = new task, ⌘R = refresh
@@ -359,22 +386,61 @@ export function CronPage() {
     }
   }
 
-  async function fetchDefaultModel() {
+  async function fetchModels() {
     try {
-		const [defaults, models, providers] = await Promise.all([getModelRoutes(), listModels(), listProviders()])
-		const enabledProviders = new Set(providers.filter((provider: LLMProvider) => provider.enabled).map((provider: LLMProvider) => provider.id))
-		const chosen = models.find(
-			(model: LLMModel) => model.enabled && enabledProviders.has(model.providerId) && `${model.providerId}:${model.id}` === defaults.default
-		)
-		setDefaultModelName(chosen ? chosen.name || chosen.id : '')
+      const [defaults, modelList, providerList] = await Promise.all([getModelRoutes(), listModels(), listProviders()])
+      setModels(modelList)
+      setProviders(providerList)
+      setDefaultRef(defaults.default ?? '')
+      setDefaultEffort(defaults.defaultEffort ?? '')
     } catch {
       // Model labels are supporting context; task management remains available.
     }
   }
 
-	function taskTypeLabel(key: string) {
-		return defaultModelName ? `${t(key)} · ${defaultModelName}` : t(key)
-	}
+  function findEnabledModel(providerList: LLMProvider[], modelList: LLMModel[], ref: string): LLMModel | undefined {
+    const enabledProviders = new Set(providerList.filter((provider) => provider.enabled).map((provider) => provider.id))
+    return modelList.find(
+      (model) => model.enabled && enabledProviders.has(model.providerId) && `${model.providerId}:${model.id}` === ref
+    )
+  }
+
+  /** Resolved like the backend: model_routes.default, else the first enabled model. */
+  const defaultModel = resolveRouteModel(providers, models, defaultRef)
+  const defaultModelName = defaultModel ? defaultModel.name || defaultModel.id : ''
+  const defaultModelLabel = defaultModelName ? t('cron.modelDefaultNamed', { name: defaultModelName }) : t('cron.modelDefault')
+
+  /** The model a ref runs on now: the resolved default, or the chosen model while it is enabled. */
+  function effectiveModel(ref: string): LLMModel | undefined {
+    return ref === DEFAULT_MODEL ? defaultModel : findEnabledModel(providers, models, ref)
+  }
+
+  const selectedModelUnavailable = modelRef !== DEFAULT_MODEL && models.length > 0 && !effectiveModel(modelRef)
+  const selectableEfforts = declaredEfforts(effectiveModel(modelRef))
+  // For the default model "no effort" means the configured default effort.
+  const inheritedEffort = modelRef === DEFAULT_MODEL && selectableEfforts.includes(defaultEffort) ? defaultEffort : ''
+
+  function effortLabel(value: string): string {
+    return value === 'off' ? t('config.modelRouteEffortOff') : value
+  }
+
+  function taskModelLabel(task: CronTask): string {
+    if (!task.model_id) {
+      return task.reasoning_effort ? `${defaultModelLabel} · ${task.reasoning_effort}` : defaultModelLabel
+    }
+    const ref = taskModelRef(task)
+    const model = findEnabledModel(providers, models, ref)
+    // Before the model list loads, show the stored reference rather than "unavailable".
+    const name = model ? model.name || model.id : ref
+    const label = models.length > 0 && !model ? t('cron.modelUnavailable', { model: name }) : name
+    return task.reasoning_effort ? `${label} · ${task.reasoning_effort}` : label
+  }
+
+  function handleModelChange(ref: string) {
+    setModelRef(ref)
+    // An effort only applies to a model that declares it.
+    if (!declaredEfforts(effectiveModel(ref)).includes(effort)) setEffort('')
+  }
 
   async function fetchTasks() {
     setLoading(true)
@@ -393,7 +459,8 @@ export function CronPage() {
   function handleOpenCreateDialog() {
     setEditingTask(null)
     setTitle('')
-    setTaskType('')
+    setModelRef(DEFAULT_MODEL)
+    setEffort('')
     setExpression('')
     setInstruction('')
     setTargetAgent('L1')
@@ -405,7 +472,8 @@ export function CronPage() {
   function handleOpenEditDialog(task: CronTask) {
     setEditingTask(task)
     setTitle(task.title)
-    setTaskType(task.task_type)
+    setModelRef(taskModelRef(task))
+    setEffort(task.reasoning_effort || '')
     setExpression(task.expression)
     setInstruction(task.instruction)
     setTargetAgent(task.target_agent || 'L1')
@@ -414,17 +482,22 @@ export function CronPage() {
   }
 
   async function handleSaveTask() {
-    if (!title.trim() || !taskType || !expression.trim() || !instruction.trim()) {
+    if (!title.trim() || !expression.trim() || !instruction.trim()) {
       setDialogError(t('cron.requiredFields'))
       return
     }
     setDialogSaving(true)
     setDialogError(null)
     try {
+      const selection = { ...splitModelRef(modelRef), reasoning_effort: effort }
       if (editingTask) {
+        // Send the model only when it changed, so a task whose model was later
+        // disabled can still be edited in other ways.
+        const modelChanged =
+          modelRef !== taskModelRef(editingTask) || selection.reasoning_effort !== (editingTask.reasoning_effort || '')
         await updateCronTask(editingTask.id, {
           title: title.trim(),
-          task_type: taskType as CronTask['task_type'],
+          ...(modelChanged ? selection : {}),
           expression: expression.trim(),
           instruction: instruction.trim(),
           target_agent: targetAgent,
@@ -433,7 +506,7 @@ export function CronPage() {
       } else {
         await createCronTask({
           title: title.trim(),
-          task_type: taskType as CronTask['task_type'],
+          ...selection,
           expression: expression.trim(),
           instruction: instruction.trim(),
           target_agent: targetAgent,
@@ -569,7 +642,7 @@ export function CronPage() {
     return (
       task.expression.toLowerCase().includes(q) ||
       task.title.toLowerCase().includes(q) ||
-      task.task_type.toLowerCase().includes(q) ||
+      taskModelLabel(task).toLowerCase().includes(q) ||
       task.instruction.toLowerCase().includes(q) ||
       task.target_agent?.toLowerCase().includes(q) ||
       task.status.toLowerCase().includes(q)
@@ -703,6 +776,7 @@ export function CronPage() {
                 <TaskCard
                   key={task.id}
                   task={task}
+                  modelLabel={taskModelLabel(task)}
                   isToggling={togglingIds.has(task.id)}
                   isExpanded={expandedRows.has(task.id)}
                   copiedId={copiedId}
@@ -839,19 +913,45 @@ export function CronPage() {
               </p>
             </div>
 
-            {/* Task type */}
-            <Select
-              label={t('cron.taskType')}
-              options={[
-                { value: '', label: t('cron.selectTaskType') },
-				{ value: 'general', label: taskTypeLabel('cron.typeGeneral') },
-				{ value: 'engineering', label: taskTypeLabel('cron.typeEngineering') },
-				{ value: 'research', label: taskTypeLabel('cron.typeResearch') },
-              ]}
-              value={taskType}
-              onChange={setTaskType}
-              id="cron-task-type-select"
-            />
+            {/* Model + thinking effort on one row */}
+            <div className="grid gap-1.5">
+              <span className="text-sm font-medium text-foreground">{t('cron.model')}</span>
+              <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-2">
+                <ModelSelectField
+                  aria-label={t('cron.model')}
+                  providers={providers}
+                  models={models}
+                  value={modelRef}
+                  onChange={handleModelChange}
+                  extraOption={{ value: DEFAULT_MODEL, label: defaultModelLabel }}
+                />
+                <Select
+                  aria-label={t('cron.modelEffort')}
+                  id="cron-effort-select"
+                  disabled={selectableEfforts.length === 0}
+                  options={[
+                    {
+                      value: EFFORT_AUTO,
+                      label: selectableEfforts.length === 0
+                        ? t('cron.effortUnsupported')
+                        : inheritedEffort
+                          ? t('cron.effortInherit', { effort: effortLabel(inheritedEffort) })
+                          : t('cron.effortAuto'),
+                    },
+                    ...selectableEfforts.map((value) => ({ value, label: effortLabel(value) })),
+                  ]}
+                  value={selectableEfforts.includes(effort) ? effort : EFFORT_AUTO}
+                  onChange={(value) => setEffort(value === EFFORT_AUTO ? '' : value)}
+                />
+              </div>
+              {selectedModelUnavailable ? (
+                <p className="text-[10px] text-destructive leading-relaxed px-0.5">
+                  {t('cron.modelUnavailable', { model: modelRef })} — {t('cron.modelUnavailableHint')}
+                </p>
+              ) : (
+                <p className="text-[10px] text-muted-foreground/70 leading-relaxed px-0.5">{t('cron.modelHelp')}</p>
+              )}
+            </div>
 
             {/* Instruction */}
             <Textarea
@@ -879,7 +979,7 @@ export function CronPage() {
           )}
 
           <DialogFooter>
-            <Button size="sm" onClick={handleSaveTask} disabled={dialogSaving || !title.trim() || !taskType || !expression.trim() || !instruction.trim()} id="cron-save-btn">
+            <Button size="sm" onClick={handleSaveTask} disabled={dialogSaving || !title.trim() || !expression.trim() || !instruction.trim()} id="cron-save-btn">
               {dialogSaving ? t('cron.saving') : editingTask ? t('cron.saveChanges') : t('cron.scheduleTask')}
             </Button>
             <Button

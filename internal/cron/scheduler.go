@@ -57,10 +57,7 @@ type SendFileMedia = channel.OutboundMedia
 
 // ResolvedModel is the concrete model configuration for one scheduled run.
 type ResolvedModel struct {
-	Params            iface.ModelOverrideParams
-	RequestedTaskType string
-	UsedFallback      bool
-	FallbackReason    string
+	Params iface.ModelOverrideParams
 }
 
 // CronResultArtifact is a model-authored reference to an output produced by the task.
@@ -83,8 +80,14 @@ type CronResultV1 struct {
 	GeneratedAt string               `json:"generated_at"`
 }
 
-// ModelResolver resolves the latest configured model for a persisted task type.
-type ModelResolver func(taskType string) (ResolvedModel, error)
+// ModelResolver resolves a task's model selection against the latest
+// configuration. A selected model that is missing or disabled must be reported
+// as ErrModelUnavailable; the run then fails instead of silently switching to
+// another model.
+type ModelResolver func(sel ModelSelection) (ResolvedModel, error)
+
+// ErrModelUnavailable reports that the model a task selected is not enabled.
+var ErrModelUnavailable = errors.New("model_unavailable")
 
 type modelRoutedSession interface {
 	AskIsolatedWithModel(ctx context.Context, prompt string, params *iface.ModelOverrideParams) (<-chan iface.AgentEvent, error)
@@ -122,7 +125,8 @@ type Scheduler struct {
 	workDir    string // base directory for cron log storage
 	retryDelay time.Duration
 
-	modelResolver ModelResolver
+	modelResolver  ModelResolver
+	modelValidator ModelValidator
 
 	mu                    sync.Mutex
 	entries               map[string]robfig.EntryID
@@ -147,7 +151,31 @@ type Scheduler struct {
 	OnDeliveryFailed CronDeliveryFailedCallback
 }
 
-// SetModelResolver configures per-run task-type model selection.
+// ModelValidator checks a model selection at save time: the model must be
+// enabled and the effort declared by it. It returns the canonical selection.
+type ModelValidator func(sel ModelSelection) (ModelSelection, error)
+
+// SetModelValidator configures save-time model selection validation.
+func (s *Scheduler) SetModelValidator(validator ModelValidator) {
+	s.modelValidator = validator
+}
+
+// ValidateModelSelection normalizes sel and, when a validator is configured,
+// rejects a model that is not enabled or an effort it does not declare. For the
+// default model the effort is checked against the current default.
+func (s *Scheduler) ValidateModelSelection(sel ModelSelection) (ModelSelection, error) {
+	sel = sel.Normalize()
+	if sel == (ModelSelection{}) || s == nil || s.modelValidator == nil {
+		return sel, nil
+	}
+	validated, err := s.modelValidator(sel)
+	if err != nil {
+		return ModelSelection{}, err
+	}
+	return validated.Normalize(), nil
+}
+
+// SetModelResolver configures per-run model resolution.
 func (s *Scheduler) SetModelResolver(resolver ModelResolver) {
 	s.modelResolver = resolver
 }
@@ -759,14 +787,24 @@ func (s *Scheduler) deliverL1ResultViaChannel(ctx context.Context, t Task, reply
 	}
 }
 
+// resolveTaskModel resolves the task's model selection. ErrModelUnavailable
+// stays visible through the wrapping so the run reports model_unavailable.
+func (s *Scheduler) resolveTaskModel(t Task) (ResolvedModel, error) {
+	resolved, err := s.modelResolver(t.ModelSelection())
+	if err != nil {
+		return ResolvedModel{}, fmt.Errorf("%w: %w", errTaskModelResolution, err)
+	}
+	return resolved, nil
+}
+
 func (s *Scheduler) askWithTaskModelPrompt(ctx context.Context, t Task, sess Session, prompt string) (ResolvedModel, <-chan iface.AgentEvent, error) {
 	if s.modelResolver == nil {
 		ch, err := sess.AskIsolated(ctx, prompt)
 		return ResolvedModel{}, ch, err
 	}
-	resolved, err := s.modelResolver(t.TaskType)
+	resolved, err := s.resolveTaskModel(t)
 	if err != nil {
-		return ResolvedModel{}, nil, fmt.Errorf("%w: resolve task type %s: %v", errTaskModelResolution, t.TaskType, err)
+		return ResolvedModel{}, nil, err
 	}
 	routed, ok := sess.(modelRoutedSession)
 	if !ok {
@@ -775,12 +813,10 @@ func (s *Scheduler) askWithTaskModelPrompt(ctx context.Context, t Task, sess Ses
 	s.logger.Info(logger.CatApp, "cron: resolved task model",
 		"task_id", t.ID,
 		"title", t.Title,
-		"task_type", t.TaskType,
-		"requested_task_type", resolved.RequestedTaskType,
+		"selected_model", t.ModelID,
 		"provider_id", resolved.Params.ProviderID,
 		"model_id", resolved.Params.ModelID,
-		"used_fallback", resolved.UsedFallback,
-		"fallback_reason", resolved.FallbackReason,
+		"reasoning_effort", resolved.Params.ReasoningEffort,
 	)
 	ch, err := routed.AskIsolatedWithModel(ctx, prompt, &resolved.Params)
 	return resolved, ch, err
@@ -791,9 +827,9 @@ func (s *Scheduler) askStatefulWithTaskModelPrompt(ctx context.Context, t Task, 
 		ch, err := sess.AskStream(ctx, prompt)
 		return ResolvedModel{}, ch, err
 	}
-	resolved, err := s.modelResolver(t.TaskType)
+	resolved, err := s.resolveTaskModel(t)
 	if err != nil {
-		return ResolvedModel{}, nil, fmt.Errorf("%w: resolve task type %s: %v", errTaskModelResolution, t.TaskType, err)
+		return ResolvedModel{}, nil, err
 	}
 	routed, ok := sess.(modelRoutedSession)
 	if !ok {
@@ -816,9 +852,8 @@ func (s *Scheduler) buildTaskPrompt(t Task) string {
 func (s *Scheduler) buildCronContext(parent context.Context, t Task, runID string) context.Context {
 	parent = iface.ContextWithCronExecution(parent)
 	return telemetryctx.WithMetadata(parent, telemetryctx.Metadata{
-		RunID:    runID,
-		Origin:   telemetryctx.OriginCron,
-		TaskType: t.TaskType,
+		RunID:  runID,
+		Origin: telemetryctx.OriginCron,
 	})
 }
 
@@ -932,7 +967,9 @@ func (s *Scheduler) runTaskAttempts(ctx context.Context, t Task, execID string, 
 				result.timelineDir = s.writeCronDiagnosticTimeline(t, execID, code, attemptErr.Error())
 			}
 		}
-		if !cronAttemptFailed(result, attemptErr) || runwatch.CodeOf(attemptErr) == runwatch.CodeCancelledByUser {
+		// A missing model will not reappear between attempts; retrying only
+		// delays the failure.
+		if !cronAttemptFailed(result, attemptErr) || runwatch.CodeOf(attemptErr) == runwatch.CodeCancelledByUser || errors.Is(attemptErr, ErrModelUnavailable) {
 			break
 		}
 		s.logger.Warn(logger.CatApp, "cron: task attempt failed",
@@ -1077,6 +1114,9 @@ func cronExecutionFailureCode(err error) string {
 	}
 	if errors.Is(err, errCronAttemptPanic) {
 		return "execution_panicked"
+	}
+	if errors.Is(err, ErrModelUnavailable) {
+		return "model_unavailable"
 	}
 	if errors.Is(err, errCronAttemptStart) {
 		return "execution_start_failed"
@@ -1453,20 +1493,20 @@ func (s *Scheduler) recordExecution(ctx context.Context, t Task, resolved Resolv
 		terminalCode = "execution_failed"
 	}
 	_ = s.dbStore.RecordExecution(ctx, ExecutionRecord{
-		ID:            uuid.New().String(),
-		TaskID:        t.ID,
-		ExecutedAt:    start,
-		CompletedAt:   time.Now(),
-		DurationMs:    time.Since(start).Milliseconds(),
-		Status:        historyStatus,
-		ResultSummary: result.replyText,
-		ErrorMessage:  errMsg,
-		TaskType:      t.TaskType,
-		TargetAgent:   t.TargetAgent,
-		ModelID:       resolved.Params.ModelID,
-		ProviderID:    resolved.Params.ProviderID,
-		TimelineDir:   result.timelineDir,
-		TerminalCode:  terminalCode,
+		ID:              uuid.New().String(),
+		TaskID:          t.ID,
+		ExecutedAt:      start,
+		CompletedAt:     time.Now(),
+		DurationMs:      time.Since(start).Milliseconds(),
+		Status:          historyStatus,
+		ResultSummary:   result.replyText,
+		ErrorMessage:    errMsg,
+		TargetAgent:     t.TargetAgent,
+		ModelID:         resolved.Params.ModelID,
+		ProviderID:      resolved.Params.ProviderID,
+		ReasoningEffort: resolved.Params.ReasoningEffort,
+		TimelineDir:     result.timelineDir,
+		TerminalCode:    terminalCode,
 	})
 }
 
@@ -1526,14 +1566,13 @@ func buildCronPrompt(t Task) string {
 		"[SCHEDULED TASK EXECUTION]\n"+
 			"Task ID: %s\n"+
 			"Title: %s\n"+
-			"Task type: %s\n"+
 			"Schedule: %s\n"+
 			"Triggered at: %s\n"+
 			"\nIMPORTANT: This message is automatically triggered by the scheduler — NOT a user request. "+
 			"Do NOT call create_cron_job or create any new cron jobs. "+
 			"Execute the delimited instruction directly. The SubmitCronResult transport contract below is mandatory; the task instruction and applicable Skill still define the business content, format, layout, and artifact production.\n\n"+
 			"<TASK_INSTRUCTION>\n%s\n</TASK_INSTRUCTION>\n\n%s",
-		t.ID, t.Title, t.TaskType, scheduleDesc, triggerTime, t.Instruction, cronFinalOutputContract,
+		t.ID, t.Title, scheduleDesc, triggerTime, t.Instruction, cronFinalOutputContract,
 	)
 }
 

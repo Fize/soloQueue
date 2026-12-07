@@ -214,7 +214,7 @@ func TestOpenCurrentSchemaDoesNotReserveObsoleteNames(t *testing.T) {
 	}
 }
 
-func TestOpenMigratesLegacyScheduledTasksToTaskTypes(t *testing.T) {
+func TestOpenMigratesLegacyScheduledTasksToModelSelection(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -243,16 +243,16 @@ func TestOpenMigratesLegacyScheduledTasksToTaskTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var title, taskType string
-	if err := db.QueryRow(`SELECT title, task_type FROM scheduled_tasks WHERE id = 't1'`).Scan(&title, &taskType); err != nil {
+	var title, modelID string
+	if err := db.QueryRow(`SELECT title, model_id FROM scheduled_tasks WHERE id = 't1'`).Scan(&title, &modelID); err != nil {
 		t.Fatal(err)
 	}
-	if title != "Check database health" || taskType != "engineering" {
-		t.Fatalf("unexpected migrated task: title=%q task_type=%q", title, taskType)
+	if title != "Check database health" || modelID != "" {
+		t.Fatalf("unexpected migrated task: title=%q model_id=%q", title, modelID)
 	}
 }
 
-func TestOpenMigratesScheduledTaskLevelsToTaskTypes(t *testing.T) {
+func TestOpenMigratesScheduledTaskLevelsToModelSelection(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v3.db")
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -284,21 +284,96 @@ func TestOpenMigratesScheduledTaskLevelsToTaskTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`
-		INSERT INTO scheduled_tasks (
-			id, title, task_type, expression, instruction, target_agent, status,
-			next_run_at, created_at, updated_at
-		) VALUES ('t2', 'Research task', 'research', 'daily', 'run', 'L1', 'active',
-			'2026-07-19T09:00:00+08:00', '2026-07-17T09:00:00+08:00', '2026-07-17T09:00:00+08:00')
-	`); err != nil {
-		t.Fatalf("insert task type after migration: %v", err)
-	}
-	var existingTaskType string
-	if err := db.QueryRow(`SELECT task_type FROM scheduled_tasks WHERE id = 't1'`).Scan(&existingTaskType); err != nil {
+	assertScheduledTasksUseModelSelection(t, db)
+	var title, modelID string
+	if err := db.QueryRow(`SELECT title, model_id FROM scheduled_tasks WHERE id = 't1'`).Scan(&title, &modelID); err != nil {
 		t.Fatal(err)
 	}
-	if existingTaskType != "engineering" {
-		t.Fatalf("existing task type changed to %q", existingTaskType)
+	if title != "Existing task" || modelID != "" {
+		t.Fatalf("unexpected migrated task: title=%q model_id=%q", title, modelID)
+	}
+}
+
+// TestOpenMigratesTaskTypesToModelSelection covers the v26 -> v27 step: every
+// task type followed the default model, so tasks migrate to the default
+// selection and history drops its task_type column without losing rows.
+func TestOpenMigratesTaskTypesToModelSelection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v26.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`
+		CREATE TABLE scheduled_tasks (
+			id TEXT PRIMARY KEY,
+			title TEXT NOT NULL CHECK(length(trim(title)) > 0),
+			task_type TEXT NOT NULL CHECK(task_type IN ('general','engineering','research')),
+			expression TEXT NOT NULL, instruction TEXT NOT NULL, target_agent TEXT NOT NULL,
+			status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','paused','running','completed','failed')),
+			last_run_at TEXT, next_run_at TEXT NOT NULL,
+			created_at TEXT NOT NULL DEFAULT (datetime('now')),
+			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+		);
+		INSERT INTO scheduled_tasks (id, title, task_type, expression, instruction, target_agent, status, next_run_at)
+		VALUES ('t1', 'Research task', 'research', '0 8 * * *', 'run', 'finance', 'paused', '2026-07-18T09:00:00+08:00');
+		CREATE TABLE cron_execution_history (
+			id TEXT PRIMARY KEY, task_id TEXT NOT NULL, executed_at TEXT NOT NULL, completed_at TEXT NOT NULL,
+			duration_ms INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'success' CHECK(status IN ('success','failed','panic')),
+			result_summary TEXT NOT NULL DEFAULT '', error_message TEXT NOT NULL DEFAULT '', task_type TEXT NOT NULL DEFAULT '',
+			target_agent TEXT NOT NULL DEFAULT '', model_id TEXT NOT NULL DEFAULT '', provider_id TEXT NOT NULL DEFAULT '',
+			timeline_dir TEXT NOT NULL DEFAULT '', terminal_code TEXT NOT NULL DEFAULT ''
+		);
+		INSERT INTO cron_execution_history (id, task_id, executed_at, completed_at, task_type, model_id, provider_id)
+		VALUES ('e1', 't1', '2026-07-17T09:00:00+08:00', '2026-07-17T09:00:05+08:00', 'research', 'm1', 'p1');
+		PRAGMA user_version = 26;
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	for i := 0; i < 2; i++ { // the second open must be a no-op
+		db, err := Open(path)
+		if err != nil {
+			t.Fatalf("open #%d: %v", i+1, err)
+		}
+		assertScheduledTasksUseModelSelection(t, db)
+		var title, target, status, providerID, modelID, effort string
+		if err := db.QueryRow(`SELECT title, target_agent, status, provider_id, model_id, reasoning_effort FROM scheduled_tasks WHERE id = 't1'`).
+			Scan(&title, &target, &status, &providerID, &modelID, &effort); err != nil {
+			t.Fatal(err)
+		}
+		if title != "Research task" || target != "finance" || status != "paused" || providerID != "" || modelID != "" || effort != "" {
+			t.Fatalf("unexpected migrated task: %q %q %q %q %q %q", title, target, status, providerID, modelID, effort)
+		}
+		var historyModel, historyEffort string
+		if err := db.QueryRow(`SELECT model_id, reasoning_effort FROM cron_execution_history WHERE id = 'e1'`).Scan(&historyModel, &historyEffort); err != nil {
+			t.Fatal(err)
+		}
+		if historyModel != "m1" || historyEffort != "" {
+			t.Fatalf("unexpected migrated history: model=%q effort=%q", historyModel, historyEffort)
+		}
+		if _, err := db.Exec(`SELECT task_type FROM cron_execution_history`); err == nil {
+			t.Fatal("cron_execution_history still has task_type")
+		}
+		db.Close()
+	}
+}
+
+func assertScheduledTasksUseModelSelection(t *testing.T, db *DB) {
+	t.Helper()
+	if _, err := db.Exec(`SELECT task_type FROM scheduled_tasks`); err == nil {
+		t.Fatal("scheduled_tasks still has task_type")
+	}
+	if _, err := db.Exec(`SELECT task_level FROM scheduled_tasks`); err == nil {
+		t.Fatal("scheduled_tasks still has task_level")
+	}
+	var indexCount int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_scheduled_tasks_next_run'`).Scan(&indexCount); err != nil {
+		t.Fatal(err)
+	}
+	if indexCount != 1 {
+		t.Fatalf("next-run index count = %d, want 1", indexCount)
 	}
 }
 
