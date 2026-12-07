@@ -62,7 +62,8 @@ export function ExploreFileChip({ path, label }: ExploreFileChipProps) {
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          className="max-w-3xl h-[80vh] flex flex-col p-0 overflow-hidden rounded-2xl bg-background"
+          size="xl"
+          className="h-[80vh] flex flex-col p-0 overflow-hidden rounded-2xl bg-background"
           showCloseButton={false}
         >
           {/* Header */}

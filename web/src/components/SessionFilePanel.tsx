@@ -664,7 +664,8 @@ function SessionFilePanelInner({
       {!isInline && (
         <Dialog open={modalOpen} onOpenChange={setModalOpen}>
           <DialogContent
-            className="max-w-4xl h-[85vh] flex flex-col p-0 overflow-hidden rounded-2xl bg-background"
+            size="xl"
+            className="h-[85vh] flex flex-col p-0 overflow-hidden rounded-2xl bg-background"
             showCloseButton={false}
           >
             <DialogTitle className="sr-only">{t('common.preview')}</DialogTitle>

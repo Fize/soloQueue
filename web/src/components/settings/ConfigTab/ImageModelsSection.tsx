@@ -263,7 +263,7 @@ export function ImageModelsSection() {
           if (!open && !saving) setForm(null)
         }}
       >
-        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogContent size="lg" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{t('config.imageTitle')}</DialogTitle>
             <DialogDescription>{t('config.imageCredentialsHint')}</DialogDescription>

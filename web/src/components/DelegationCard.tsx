@@ -171,7 +171,7 @@ export function DelegationCard({
       </div>
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="sm:max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
+        <DialogContent size="xl" className="max-h-[85vh] flex flex-col overflow-hidden">
           <DialogHeader className="shrink-0 pr-8">
             <DialogTitle>{cleanName}</DialogTitle>
             <DialogDescription className="min-w-0 truncate">

@@ -98,7 +98,7 @@ export function BuiltinTeamInstallerDialog({
 
   return (
     <Dialog open={open} onOpenChange={installing ? undefined : onOpenChange}>
-      <DialogContent className="max-w-[min(92vw,720px)]" showCloseButton={!installing}>
+      <DialogContent size="lg" showCloseButton={!installing}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Boxes className="h-4 w-4" />

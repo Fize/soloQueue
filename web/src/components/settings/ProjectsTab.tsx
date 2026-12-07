@@ -76,7 +76,7 @@ function ProjectDialog({ open, onOpenChange, onSave, editProject }: ProjectDialo
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm w-[95vw]">
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{isEdit ? t('projects.editProject') : t('projects.createProject')}</DialogTitle>
           <DialogDescription>

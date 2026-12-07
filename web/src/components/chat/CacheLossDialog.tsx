@@ -28,7 +28,7 @@ export function CacheLossDialog({ cache, busy = false, onSwitch, onCompactAndSwi
   const partial = cache?.state === 'partial'
   return (
     <Dialog open={cache !== null} onOpenChange={(open) => { if (!open && !busy) onCancel() }}>
-      <DialogContent className="max-w-md">
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t('chat.cacheLossTitle')}</DialogTitle>
           <DialogDescription>

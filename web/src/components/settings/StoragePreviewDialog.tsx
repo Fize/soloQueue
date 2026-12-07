@@ -18,7 +18,7 @@ export function StoragePreviewDialog({ preview, mode, busy, error, onClose, onCo
     return () => clearTimeout(timeout)
   }, [preview])
   return <Dialog open={!!preview} onOpenChange={(open) => { if (!open && !busy) onClose() }}>
-    <DialogContent className="max-w-xl">
+    <DialogContent>
       <DialogHeader><DialogTitle>{t('storage.previewTitle')}</DialogTitle><DialogDescription>{t('storage.previewDescription')}</DialogDescription></DialogHeader>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {preview && <div className="space-y-3 text-sm">

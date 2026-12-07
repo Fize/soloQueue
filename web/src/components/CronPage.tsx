@@ -349,23 +349,23 @@ export function CronPage() {
     fetchModels()
   }, [])
 
-  // Keyboard shortcuts: N = new task, ⌘R = refresh
+  // Keyboard shortcut: N = new task. Browser-reserved chords (⌘R reload,
+  // ⌘N new window, …) are left alone — in-page refresh uses the header button.
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.isComposing) return
       const target = e.target as HTMLElement
       if (
         target.tagName === 'INPUT' ||
         target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable ||
         target.closest('[role="dialog"]')
       ) return
 
       if (e.key === 'n' || e.key === 'N') {
         e.preventDefault()
         handleOpenCreateDialog()
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key === 'r') {
-        e.preventDefault()
-        fetchTasks()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -802,7 +802,7 @@ export function CronPage() {
           if (open) requestAnimationFrame(() => titleInputRef.current?.focus())
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
               <Clock className="h-4 w-4 text-primary" />
@@ -960,8 +960,8 @@ export function CronPage() {
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
               placeholder={t('cron.instrPlaceholder')}
-              rows={5}
-              className="font-mono"
+              rows={8}
+              className="font-mono field-sizing-content min-h-48 max-h-[50vh]"
             />
 
             {/* Target Agent */}

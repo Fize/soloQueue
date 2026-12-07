@@ -458,7 +458,7 @@ export function CronHistoryDialog({ open, task, onClose }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-w-5xl h-[80vh] flex flex-col p-0 gap-0" showCloseButton>
+      <DialogContent size="xl" className="h-[80vh] flex flex-col p-0 gap-0" showCloseButton>
         <DialogHeader className="px-5 py-4 border-b border-border/50 shrink-0">
           <DialogTitle className="flex items-center gap-2 text-base">
             <History className="w-4 h-4 text-muted-foreground" />

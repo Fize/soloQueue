@@ -169,7 +169,7 @@ function WeChatLoginDialog({ open, account, onOpenChange, onConnected }: WeChatL
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) void cancel() }}>
-      <DialogContent className="max-w-md">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{account ? t('channels.reconnectTitle') : t('channels.connect')}</DialogTitle>
           <DialogDescription>{t('channels.credentialNote')}</DialogDescription>
@@ -305,7 +305,7 @@ function TelegramBotDialog({ open, account, accounts, onOpenChange, onSaved }: T
 
   return (
     <Dialog open={open} onOpenChange={(value) => { if (!savingRef.current) onOpenChange(value) }}>
-      <DialogContent className="max-w-md">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{account ? 'Edit Telegram bot' : 'Add Telegram bot'}</DialogTitle>
           <DialogDescription>

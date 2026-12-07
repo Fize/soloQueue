@@ -34,7 +34,7 @@ export function ConfirmDialog({
   const { t } = useTranslation()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {destructive && <AlertTriangle className="h-4.5 w-4.5 text-destructive" />}

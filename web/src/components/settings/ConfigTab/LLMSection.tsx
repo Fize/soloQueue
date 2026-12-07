@@ -483,7 +483,7 @@ export function LLMSection({
             if (!open) cancelProviderForm()
           }}
         >
-          <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+          <DialogContent size="lg" className="max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {isAddingProvider ? t('config.llmAddProviderTitle') : t('config.llmEditProviderTitle', { name: editingProvider?.name || '' })}
@@ -706,7 +706,7 @@ export function LLMSection({
             if (!open && !isSavingModel) cancelModelForm()
           }}
         >
-          <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+          <DialogContent size="lg" className="max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {isAddingModel ? t('config.llmAddModelTitle') : t('config.llmEditModelTitle', { name: editingModel?.name || '' })}
