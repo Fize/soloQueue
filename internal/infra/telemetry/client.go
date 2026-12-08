@@ -197,6 +197,10 @@ func (c *TelemetryClient) logCallAsync(
 		record.call.PromptTokens = metric.PromptTokens
 		record.call.CompletionTokens = metric.CompletionTokens
 		record.call.TotalTokens = metric.TotalTokens
+		record.call.ReasoningTokens = metric.ReasoningTokens
+		record.promptMu.Lock()
+		record.call.InputTransformations = record.transformations
+		record.promptMu.Unlock()
 		record.call.AttemptCount = n
 		record.call.RetryCount = metric.RetryCount
 		record.call.AttemptsReported = reported

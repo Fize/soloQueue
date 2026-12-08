@@ -186,3 +186,40 @@ func TestOversizedLogicalRequestMarkedPartial(t *testing.T) {
 		t.Fatalf("prompt status=%s logical=%d err=%v", p.RecordingStatus, len(p.LogicalRequest), err)
 	}
 }
+
+type transformationsFake struct{ raw string }
+
+func (f transformationsFake) Chat(ctx context.Context, _ agent.LLMRequest) (*agent.LLMResponse, error) {
+	if f.raw != "" {
+		llm.ReportInputTransformations(ctx, []byte(f.raw))
+	}
+	return &agent.LLMResponse{Content: "answer", Usage: llm.Usage{TotalTokens: 9, ReasoningTokens: 7, ReasoningDetailsReported: true}}, nil
+}
+func (f transformationsFake) ChatStream(context.Context, agent.LLMRequest) (<-chan llm.Event, error) {
+	return nil, nil
+}
+
+func TestObservationRecordsReasoningTokensAndInputTransformations(t *testing.T) {
+	for name, tc := range map[string]struct{ raw, want string }{
+		"reported":  {raw: `[{"reason":"prefix_mismatch"}]`, want: `[{"reason":"prefix_mismatch"}]`},
+		"oversized": {raw: `["` + strings.Repeat("x", 70<<10) + `"]`, want: `{"truncated":true}`},
+		"absent":    {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := observability.ForWorkDir(t.TempDir())
+			c := NewTelemetryClient(transformationsFake{raw: tc.raw}, nil, s)
+			ctx := WithTelemetryMetadata(context.Background(), Metadata{SessionID: "l1", RequestID: "r"})
+			if _, err := c.Chat(ctx, agent.LLMRequest{Model: "m"}); err != nil {
+				t.Fatal(err)
+			}
+			r, err := s.Request("l1", "r")
+			if err != nil || len(r.Calls) != 1 {
+				t.Fatalf("%#v %v", r, err)
+			}
+			call := r.Calls[0]
+			if call.ReasoningTokens != 7 || string(call.InputTransformations) != tc.want {
+				t.Fatalf("reasoning_tokens=%d input_transformations=%s", call.ReasoningTokens, call.InputTransformations)
+			}
+		})
+	}
+}

@@ -231,7 +231,12 @@ export interface RewindFillDetail {
 }
 
 export type ChatSegment =
-  | { type: "thinking"; text: string }
+  | {
+      type: "thinking";
+      text: string;
+      /** Reasoning tokens the model spent in this round, when the provider reported them. */
+      reasoningTokens?: number;
+    }
   | { type: "content"; text: string }
   | { type: "compact"; text: string }
   | {

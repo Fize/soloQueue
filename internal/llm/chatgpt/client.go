@@ -37,14 +37,23 @@ func NewClient(account *Manager, timeoutMs int) *Client {
 var _ agent.LLMClient = (*Client)(nil)
 
 type responseRequest struct {
-	Model        string             `json:"model"`
-	Instructions string             `json:"instructions,omitempty"`
-	Input        []any              `json:"input"`
-	Tools        []map[string]any   `json:"tools,omitempty"`
-	ToolChoice   string             `json:"tool_choice,omitempty"`
-	Stream       bool               `json:"stream"`
-	Store        bool               `json:"store"`
-	Reasoning    *map[string]string `json:"reasoning,omitempty"`
+	Model        string           `json:"model"`
+	Instructions string           `json:"instructions,omitempty"`
+	Input        []any            `json:"input"`
+	Tools        []map[string]any `json:"tools,omitempty"`
+	ToolChoice   string           `json:"tool_choice,omitempty"`
+	Stream       bool             `json:"stream"`
+	Store        bool             `json:"store"`
+	Reasoning    *reasoningParam  `json:"reasoning,omitempty"`
+}
+
+// reasoningParam is the Responses API reasoning setting. Effort is omitted when
+// the session selected none, so the provider applies the model default; the
+// summary is always requested because OpenAI never returns raw reasoning and
+// the summary is the only visible account of it.
+type reasoningParam struct {
+	Effort  string `json:"effort,omitempty"`
+	Summary string `json:"summary"`
 }
 
 func buildRequest(req agent.LLMRequest) responseRequest {
@@ -86,8 +95,17 @@ func buildRequestAndConsumedContinuations(req agent.LLMRequest, continuations ma
 					}
 				}
 			} else {
+				// The original output items (which carry phase) are gone, for
+				// example after a restart. Text that preceded tool calls was a
+				// preamble; text that ended the turn was the answer. Dropping
+				// phase lets the model read a preamble as a final answer and
+				// stop early.
 				if m.Content != "" {
-					out.Input = append(out.Input, map[string]any{"role": "assistant", "content": m.Content})
+					phase := "final_answer"
+					if len(m.ToolCalls) > 0 {
+						phase = "commentary"
+					}
+					out.Input = append(out.Input, map[string]any{"role": "assistant", "content": m.Content, "phase": phase})
 				}
 				for _, tc := range m.ToolCalls {
 					out.Input = append(out.Input, map[string]any{"type": "function_call", "call_id": tc.ID, "name": tc.Function.Name, "arguments": tc.Function.Arguments})
@@ -113,17 +131,22 @@ func buildRequestAndConsumedContinuations(req agent.LLMRequest, continuations ma
 		}
 		out.Tools = append(out.Tools, map[string]any{"type": "namespace", "name": "soloqueue", "description": "Tools provided by SoloQueue and executed locally.", "tools": functions})
 	}
-	if req.ThinkingEnabled && req.ReasoningEffort != "" {
-		effort := req.ReasoningEffort
-		if effort == "max" {
-			effort = "high"
-		}
-		if effort != "low" && effort != "medium" && effort != "high" && effort != "xhigh" {
-			effort = "medium"
-		}
-		out.Reasoning = &map[string]string{"effort": effort, "summary": "auto"}
+	if req.ThinkingEnabled {
+		out.Reasoning = &reasoningParam{Effort: responsesEffort(req.ReasoningEffort), Summary: "auto"}
 	}
 	return out, consumed
+}
+
+// responsesEffort passes a configured effort through unchanged. The model's
+// declared reasoning_efforts decide what is valid; only "off", which is not a
+// Responses value (thinking disabled never reaches here), and unknown words
+// fall back to the provider default.
+func responsesEffort(effort string) string {
+	switch effort {
+	case "none", "minimal", "low", "medium", "high", "xhigh", "max":
+		return effort
+	}
+	return ""
 }
 
 func (c *Client) responseRequest(req agent.LLMRequest) (responseRequest, []string) {
@@ -295,14 +318,55 @@ type sseEvent struct {
 			Code    string `json:"code"`
 			Message string `json:"message"`
 		} `json:"error"`
-		Usage *struct {
-			InputTokens  int `json:"input_tokens"`
-			OutputTokens int `json:"output_tokens"`
-			TotalTokens  int `json:"total_tokens"`
-		} `json:"usage"`
+		Usage                *responsesUsageWire `json:"usage"`
+		InputTransformations json.RawMessage     `json:"input_transformations"`
 	} `json:"response"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
+}
+
+type responsesUsageWire struct {
+	InputTokens        int `json:"input_tokens"`
+	OutputTokens       int `json:"output_tokens"`
+	TotalTokens        int `json:"total_tokens"`
+	InputTokensDetails *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"input_tokens_details"`
+	OutputTokensDetails *struct {
+		ReasoningTokens int `json:"reasoning_tokens"`
+	} `json:"output_tokens_details"`
+}
+
+// responsesUsage maps Responses usage. The detail fields are reported only when
+// the provider sent them, so a missing breakdown stays distinguishable from a
+// real zero.
+func responsesUsage(u *responsesUsageWire) *llm.Usage {
+	if u == nil {
+		return nil
+	}
+	out := &llm.Usage{PromptTokens: u.InputTokens, CompletionTokens: u.OutputTokens, TotalTokens: u.TotalTokens}
+	if d := u.InputTokensDetails; d != nil {
+		out.PromptCacheHitTokens = d.CachedTokens
+		out.PromptCacheMissTokens = max(0, u.InputTokens-d.CachedTokens)
+		out.CacheDetailsReported = true
+	}
+	if d := u.OutputTokensDetails; d != nil {
+		out.ReasoningTokens = d.ReasoningTokens
+		out.ReasoningDetailsReported = true
+	}
+	return out
+}
+
+// reportInputTransformations forwards the server's account of input items it
+// removed (for example reasoning dropped after earlier history changed). The
+// shape is not documented in detail, so it is passed on verbatim; empty values
+// are ignored.
+func reportInputTransformations(ctx context.Context, raw json.RawMessage) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || bytes.Equal(trimmed, []byte("[]")) || bytes.Equal(trimmed, []byte("{}")) {
+		return
+	}
+	llm.ReportInputTransformations(ctx, trimmed)
 }
 
 type responseOutputItem struct {
@@ -327,6 +391,7 @@ func readResponsesWithContinuation(ctx context.Context, r io.Reader, out chan<- 
 	toolCount := 0
 	outputItems := make(map[int]json.RawMessage)
 	var callIDs []string
+	reasoningSeen, pendingReasoningBreak := false, false
 	emit := func(e llm.Event) bool {
 		select {
 		case out <- e:
@@ -358,8 +423,24 @@ func readResponsesWithContinuation(ctx context.Context, r io.Reader, out chan<- 
 		switch typ {
 		case "response.output_text.delta", "response.refusal.delta":
 			return emit(llm.Event{Type: llm.EventDelta, ContentDelta: ev.Delta})
+		case "response.reasoning_summary_part.added":
+			// Summary parts are separate paragraphs; the deltas inside them
+			// carry no separator, so one is inserted before every part after
+			// the first visible reasoning text of this response.
+			if reasoningSeen {
+				pendingReasoningBreak = true
+			}
 		case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
-			return emit(llm.Event{Type: llm.EventDelta, ReasoningContentDelta: ev.Delta})
+			if ev.Delta == "" {
+				return true
+			}
+			delta := ev.Delta
+			if pendingReasoningBreak {
+				delta = "\n\n" + delta
+				pendingReasoningBreak = false
+			}
+			reasoningSeen = true
+			return emit(llm.Event{Type: llm.EventDelta, ReasoningContentDelta: delta})
 		case "response.output_item.added":
 			var item responseOutputItem
 			_ = json.Unmarshal(ev.Item, &item)
@@ -417,10 +498,8 @@ func readResponsesWithContinuation(ctx context.Context, r io.Reader, out chan<- 
 				}
 				remember(ordered, callIDs)
 			}
-			usage := (*llm.Usage)(nil)
-			if ev.Response.Usage != nil {
-				usage = &llm.Usage{PromptTokens: ev.Response.Usage.InputTokens, CompletionTokens: ev.Response.Usage.OutputTokens, TotalTokens: ev.Response.Usage.TotalTokens}
-			}
+			reportInputTransformations(ctx, ev.Response.InputTransformations)
+			usage := responsesUsage(ev.Response.Usage)
 			reason := llm.FinishStop
 			if toolCount > 0 {
 				reason = llm.FinishToolCalls

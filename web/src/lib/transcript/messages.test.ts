@@ -154,4 +154,25 @@ describe('transcript messages', () => {
     )
     expect(messages.map((m) => m.id)).toEqual(['in:r', 'command:c'])
   })
+
+  it('attaches reported reasoning tokens to the round that spent them', () => {
+    let state = start()
+    state = run(state, [
+      frame('request_started', { request_id: 'r' }),
+      frame('input_committed', { request_id: 'r', item_id: 'in:r', text: 'Q' }),
+      frame('item_delta', { request_id: 'r', item_id: 'out:r:0', channel: 'reasoning', text: 'plan' }),
+      frame('item_delta', { request_id: 'r', item_id: 'out:r:0', text: 'step' }),
+      frame('item_done', { request_id: 'r', item_id: 'out:r:0', metrics: { completion_tokens: 9, reasoning_tokens: 7 } }),
+      frame('item_delta', { request_id: 'r', item_id: 'out:r:1', text: 'answer' }),
+      frame('item_done', { request_id: 'r', item_id: 'out:r:1', metrics: { completion_tokens: 30, reasoning_tokens: 20 } }),
+    ])
+    const segments = render(state).messages[1].segments
+    expect(segments).toEqual([
+      { type: 'thinking', text: 'plan', reasoningTokens: 7 },
+      { type: 'content', text: 'step' },
+      { type: 'thinking', text: '', reasoningTokens: 20 },
+      { type: 'content', text: 'answer' },
+    ])
+  })
 })
+

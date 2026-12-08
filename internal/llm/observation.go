@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 )
 
@@ -13,6 +14,7 @@ type CallObserver struct {
 	reported    bool
 	instruction func(string)
 	body        func([]byte)
+	transforms  func(json.RawMessage)
 }
 type observerContextKey struct{}
 
@@ -23,6 +25,17 @@ func NewCallObserver(instruction func(string)) *CallObserver {
 	return &CallObserver{instruction: instruction}
 }
 func (o *CallObserver) SetRequestBodyObserver(fn func([]byte)) { o.body = fn }
+
+// SetInputTransformationsObserver receives the provider's report of input items
+// it removed or rewrote before sampling (OpenAI Responses input_transformations).
+func (o *CallObserver) SetInputTransformationsObserver(fn func(json.RawMessage)) {
+	o.transforms = fn
+}
+func ReportInputTransformations(ctx context.Context, raw json.RawMessage) {
+	if o, _ := ctx.Value(observerContextKey{}).(*CallObserver); o != nil && o.transforms != nil {
+		o.transforms(raw)
+	}
+}
 func ReportRequestBody(ctx context.Context, body []byte) {
 	if o, _ := ctx.Value(observerContextKey{}).(*CallObserver); o != nil && o.body != nil {
 		o.body(body)

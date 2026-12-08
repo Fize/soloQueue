@@ -58,4 +58,19 @@ describe('ThinkingSegment', () => {
     rerender(<ThinkingSegment segment={{ ...segment, text: 'more' }} isLastSegment isStreaming />)
     expect((container.querySelector('[data-thinking-batch]') as HTMLDetailsElement).open).toBe(false)
   })
+
+  it('shows the reasoning token count on a batch that has a summary', () => {
+    render(<ThinkingSegment segment={{ ...segment, reasoningTokens: 1234 }} isLastSegment={false} />)
+    expect(screen.getByText(/1,234/)).toBeInTheDocument()
+  })
+
+  it('renders a non-expandable placeholder when reasoning happened without a summary', () => {
+    const { container } = render(
+      <ThinkingSegment segment={{ type: 'thinking', text: '', reasoningTokens: 50 }} isLastSegment={false} />
+    )
+    const row = container.querySelector('[data-reasoning-unavailable]')
+    expect(row).not.toBeNull()
+    expect(row).toHaveTextContent(/50/)
+    expect(container.querySelector('details')).toBeNull()
+  })
 })

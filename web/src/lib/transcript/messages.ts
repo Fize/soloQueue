@@ -104,6 +104,31 @@ function iterationSpeed(item: TranscriptItem): IterationSpeed | undefined {
   return { id: item.id, startedAt: item.ts, estimatedTokens: estimateTokens(text) }
 }
 
+/**
+ * Chat segments of one model round. When the provider reported reasoning
+ * tokens, the round's last thinking batch carries the count; a round that
+ * reasoned without returning any visible reasoning (OpenAI withholds raw
+ * reasoning and its summary can be empty) gets a placeholder thinking segment
+ * so the work is not invisible.
+ */
+function itemSegments(item: TranscriptItem): ChatSegment[] {
+  const segments = item.segments.map(toChatSegment)
+  const tokens = item.metrics?.reasoning_tokens
+  if (!tokens) return segments
+  for (let i = segments.length - 1; i >= 0; i--) {
+    const segment = segments[i]
+    if (segment.type === 'thinking' && segment.text.trim()) {
+      segments[i] = { ...segment, reasoningTokens: tokens }
+      return segments
+    }
+  }
+  const anchor = segments.findIndex((s) => s.type === 'thinking')
+  const placeholder: ChatSegment = { type: 'thinking', text: '', reasoningTokens: tokens }
+  if (anchor >= 0) segments[anchor] = placeholder
+  else segments.unshift(placeholder)
+  return segments
+}
+
 function assistantMessage(items: TranscriptItem[], running: boolean, continuation: boolean): ChatMessage {
   return {
     id: items[0].id,
@@ -112,7 +137,7 @@ function assistantMessage(items: TranscriptItem[], running: boolean, continuatio
     // An empty content delta (for example a compact that now only publishes a
     // segment) must not become an empty bubble.
     segments: items
-      .flatMap((item) => item.segments.map(toChatSegment))
+      .flatMap(itemSegments)
       .filter((segment) => segment.type !== 'content' || segment.text.trim().length > 0),
     timestamp: items[0].ts,
     running,

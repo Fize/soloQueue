@@ -28,6 +28,7 @@ type callRecord struct {
 	checkpointAt                   time.Time
 	checkpointBytes                int
 	truncated                      bool
+	transformations                json.RawMessage // guarded by promptMu
 }
 
 func (r *callRecord) finish() bool { return r.done.CompareAndSwap(false, true) }
@@ -127,6 +128,16 @@ func (c *TelemetryClient) begin(ctx context.Context, req agent.LLMRequest, start
 				r.call.RecordingStatus = "partial"
 			}
 		}
+	})
+	r.observer.SetInputTransformationsObserver(func(raw json.RawMessage) {
+		// Bounded: the report is diagnostic and must not bloat call records.
+		const maxTransformBytes = 64 << 10
+		if len(raw) > maxTransformBytes || !json.Valid(raw) {
+			raw = json.RawMessage(`{"truncated":true}`)
+		}
+		r.promptMu.Lock()
+		defer r.promptMu.Unlock()
+		r.transformations = append(json.RawMessage(nil), raw...)
 	})
 	return context.WithValue(llm.WithCallObserver(ctx, r.observer), callRecordKey{}, r), r
 }

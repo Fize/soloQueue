@@ -7,7 +7,9 @@ export interface ObservedCall {
   provider_id: string; model_id: string; usage_type: string; status: string
   started_at: string; finished_at?: string; duration_ms: number; ttft_ms?: number; gen_ms?: number; attempt_count: number
   retry_count: number; attempts_reported: boolean; prompt_tokens: number; completion_tokens: number
-  total_tokens: number; prompt_available: boolean; recording_status: RecordingStatus
+  total_tokens: number; reasoning_tokens?: number; prompt_available: boolean; recording_status: RecordingStatus
+  /** Provider's verbatim report of input items it removed (OpenAI Responses). */
+  input_transformations?: unknown
   content?: string; reasoning?: string; error?: string
   prompt_source_call_id?: string; metrics_only?: boolean
 }

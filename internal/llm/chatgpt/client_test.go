@@ -499,3 +499,125 @@ func TestObservedWireBodyMatchesHTTPBytes(t *testing.T) {
 		t.Fatal("authorization leaked into body")
 	}
 }
+
+func TestBuildRequestAlwaysAsksForReasoningSummaryAndPassesEffortThrough(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		enabled    bool
+		effort     string
+		wantNil    bool
+		wantEffort string
+	}{
+		{name: "thinking off", enabled: false, effort: "high", wantNil: true},
+		{name: "no effort selected", enabled: true, effort: "", wantEffort: ""},
+		{name: "max passes through", enabled: true, effort: "max", wantEffort: "max"},
+		{name: "xhigh passes through", enabled: true, effort: "xhigh", wantEffort: "xhigh"},
+		{name: "unknown falls back to default", enabled: true, effort: "turbo", wantEffort: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wire := buildRequest(agent.LLMRequest{Model: "gpt-test", ThinkingEnabled: tc.enabled, ReasoningEffort: tc.effort})
+			b, _ := json.Marshal(wire)
+			if tc.wantNil {
+				if wire.Reasoning != nil || bytes.Contains(b, []byte(`"reasoning"`)) {
+					t.Fatalf("reasoning sent while thinking disabled: %s", b)
+				}
+				return
+			}
+			if wire.Reasoning == nil || wire.Reasoning.Summary != "auto" || wire.Reasoning.Effort != tc.wantEffort {
+				t.Fatalf("reasoning = %+v, want summary auto effort %q", wire.Reasoning, tc.wantEffort)
+			}
+			if tc.wantEffort == "" && bytes.Contains(b, []byte(`"effort"`)) {
+				t.Fatalf("empty effort must be omitted so the provider decides: %s", b)
+			}
+		})
+	}
+}
+
+func TestBuildRequestFallbackAssistantTextCarriesPhase(t *testing.T) {
+	wire := buildRequest(agent.LLMRequest{Model: "gpt-test", Messages: []agent.LLMMessage{
+		{Role: "user", Content: "fix it"},
+		{Role: "assistant", Content: "Reading the file first.", ToolCalls: []llm.ToolCall{{ID: "call-1", Function: llm.FunctionCall{Name: "read_file", Arguments: "{}"}}}},
+		{Role: "tool", ToolCallID: "call-1", Content: "contents"},
+		{Role: "assistant", Content: "Fixed."},
+		{Role: "user", Content: "thanks"},
+	}})
+	var phases []any
+	for _, item := range wire.Input {
+		if m, ok := item.(map[string]any); ok && m["role"] == "assistant" {
+			phases = append(phases, m["phase"])
+		}
+	}
+	if len(phases) != 2 || phases[0] != "commentary" || phases[1] != "final_answer" {
+		t.Fatalf("assistant phases = %v, want [commentary final_answer]", phases)
+	}
+}
+
+func TestReadResponsesSeparatesSummaryPartsAndMapsUsageDetails(t *testing.T) {
+	body := strings.Join([]string{
+		`data: {"type":"response.reasoning_summary_part.added","output_index":0,"summary_index":0}`, "",
+		`data: {"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"delta":"First "}`, "",
+		`data: {"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"delta":"part."}`, "",
+		`data: {"type":"response.reasoning_summary_part.added","output_index":0,"summary_index":1}`, "",
+		`data: {"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":1,"delta":"Second part."}`, "",
+		`data: {"type":"response.output_text.delta","delta":"answer"}`, "",
+		`data: {"type":"response.completed","response":{"usage":{"input_tokens":100,"output_tokens":50,"total_tokens":150,"input_tokens_details":{"cached_tokens":80},"output_tokens_details":{"reasoning_tokens":40}}}}`, "",
+	}, "\n")
+	out := make(chan llm.Event, 16)
+	readResponses(context.Background(), strings.NewReader(body), out)
+	close(out)
+	var reasoning string
+	var usage *llm.Usage
+	for ev := range out {
+		reasoning += ev.ReasoningContentDelta
+		if ev.Type == llm.EventDone {
+			usage = ev.Usage
+		}
+		if ev.Type == llm.EventError {
+			t.Fatalf("unexpected error: %v", ev.Err)
+		}
+	}
+	if reasoning != "First part.\n\nSecond part." {
+		t.Fatalf("reasoning = %q", reasoning)
+	}
+	if usage == nil || usage.ReasoningTokens != 40 || !usage.ReasoningDetailsReported ||
+		usage.PromptCacheHitTokens != 80 || usage.PromptCacheMissTokens != 20 || !usage.CacheDetailsReported {
+		t.Fatalf("usage = %+v", usage)
+	}
+}
+
+func TestReadResponsesWithoutUsageDetailsLeavesThemUnreported(t *testing.T) {
+	body := `data: {"type":"response.completed","response":{"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}` + "\n\n"
+	out := make(chan llm.Event, 4)
+	readResponses(context.Background(), strings.NewReader(body), out)
+	close(out)
+	for ev := range out {
+		if ev.Type == llm.EventDone && (ev.Usage == nil || ev.Usage.ReasoningDetailsReported || ev.Usage.CacheDetailsReported) {
+			t.Fatalf("usage = %+v, want details unreported", ev.Usage)
+		}
+	}
+}
+
+func TestReadResponsesReportsInputTransformations(t *testing.T) {
+	for name, tc := range map[string]struct {
+		field string
+		want  string
+	}{
+		"reported": {field: `,"input_transformations":[{"type":"reasoning_removed","reason":"prefix_mismatch"}]`, want: `[{"type":"reasoning_removed","reason":"prefix_mismatch"}]`},
+		"empty":    {field: `,"input_transformations":[]`},
+		"absent":   {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got string
+			observer := llm.NewCallObserver(nil)
+			observer.SetInputTransformationsObserver(func(raw json.RawMessage) { got = string(raw) })
+			ctx := llm.WithCallObserver(context.Background(), observer)
+			body := `data: {"type":"response.completed","response":{"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}` + tc.field + `}}` + "\n\n"
+			out := make(chan llm.Event, 4)
+			readResponses(ctx, strings.NewReader(body), out)
+			close(out)
+			if got != tc.want {
+				t.Fatalf("reported = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

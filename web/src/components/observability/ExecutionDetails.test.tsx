@@ -557,3 +557,30 @@ it('shows logical and exact transport request on demand', async () => {
   expect(within(dialog).getByText('observability.wireRequest 1')).toBeInTheDocument()
   expect(within(dialog).queryByText('observability.legacyPromptOnly')).not.toBeInTheDocument()
 })
+it('shows reasoning tokens and the provider input transformation report', async () => {
+  api.getObservedRequest.mockResolvedValue({
+    ...data,
+    calls: [
+      {
+        ...call,
+        reasoning_tokens: 321,
+        input_transformations: [{ reason: 'prefix_mismatch' }],
+      },
+    ],
+  })
+  render(<ExecutionDetails sessionId="l1" requestId="transformed" />)
+  fireEvent.click(screen.getByRole('button', { name: /observability.title/ }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.click(await within(dialog).findByText('provider / model'))
+  expect(within(dialog).getByText(/observability.reasoningTokens: 321/)).toBeInTheDocument()
+  expect(within(dialog).getByText('observability.inputTransformations')).toBeInTheDocument()
+  expect(within(dialog).getByText(/prefix_mismatch/)).toBeInTheDocument()
+})
+it('omits the transformation notice when the provider reported none', async () => {
+  api.getObservedRequest.mockResolvedValue({ ...data, calls: [{ ...call }] })
+  render(<ExecutionDetails sessionId="l1" requestId="clean" />)
+  fireEvent.click(screen.getByRole('button', { name: /observability.title/ }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.click(await within(dialog).findByText('provider / model'))
+  expect(within(dialog).queryByText('observability.inputTransformations')).not.toBeInTheDocument()
+})

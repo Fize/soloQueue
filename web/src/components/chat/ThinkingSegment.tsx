@@ -63,6 +63,28 @@ export function ThinkingSegment({
     setIsOpen(autoOpen)
   }, [activeSessionId, autoOpen])
 
+  const tokens = segment.reasoningTokens
+  const tokenLabel = tokens ? t('chat.reasoningTokens', { count: tokens.toLocaleString() }) : ''
+
+  // The model reasoned but the provider returned no visible reasoning (raw
+  // reasoning withheld, summary empty). Nothing to expand; show that it happened.
+  if (!segment.text.trim() && tokens) {
+    return (
+      <div
+        className={`flex items-center gap-1.5 text-xs ${compact ? 'py-0.5' : 'py-1'} text-muted-foreground`}
+        data-thinking-batch
+        data-reasoning-unavailable
+      >
+        <div className="h-2 w-2 rounded-full bg-muted-foreground/20 shrink-0 flex items-center justify-center">
+          <div className="h-1 w-1 rounded-full bg-muted-foreground/60" />
+        </div>
+        <span className="font-medium">
+          {t('chat.reasoningSummaryUnavailable', { count: tokens.toLocaleString() })}
+        </span>
+      </div>
+    )
+  }
+
   return (
     <details className="group/thinking" open={isOpen} data-thinking-batch>
       <summary
@@ -89,6 +111,7 @@ export function ThinkingSegment({
           </div>
         )}
         <span className="font-medium">{t('chat.thinking')}</span>
+        {tokenLabel && <span className="opacity-60 font-normal">{tokenLabel}</span>}
         <ChevronRight className="h-3 w-3 ml-auto group-open/thinking:hidden" />
         <ChevronDown className="h-3 w-3 ml-auto hidden group-open/thinking:block" />
       </summary>

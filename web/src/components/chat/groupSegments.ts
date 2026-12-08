@@ -50,7 +50,7 @@ export function groupSegments(segments: ChatMessage['segments']): GroupedItem[] 
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index]
 
-    if (segment.type === 'thinking' && !segment.text.trim()) {
+    if (segment.type === 'thinking' && !segment.text.trim() && !segment.reasoningTokens) {
       emptyThinkingAnchor ??= index
       continue
     }

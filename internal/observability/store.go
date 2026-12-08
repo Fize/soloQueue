@@ -74,42 +74,47 @@ type Prompt struct {
 	Instructions        string          `json:"instructions,omitempty"`
 }
 type Call struct {
-	Kind                  string     `json:"kind,omitempty"`
-	ToolName              string     `json:"tool_name,omitempty"`
-	Arguments             string     `json:"arguments,omitempty"`
-	CallID                string     `json:"call_id"`
-	RequestID             string     `json:"request_id"`
-	RequestIDs            []string   `json:"request_ids,omitempty"`
-	SessionID             string     `json:"session_id"`
-	RunID                 string     `json:"run_id,omitempty"`
-	AgentID               string     `json:"agent_id,omitempty"`
-	DispatchID            string     `json:"dispatch_id,omitempty"`
-	ParentDispatchID      string     `json:"parent_dispatch_id,omitempty"`
-	ToolCallID            string     `json:"tool_call_id,omitempty"`
-	ProviderID            string     `json:"provider_id"`
-	ModelID               string     `json:"model_id"`
-	UsageType             string     `json:"usage_type"`
-	Status                string     `json:"status"`
-	StartedAt             time.Time  `json:"started_at"`
-	FinishedAt            *time.Time `json:"finished_at,omitempty"`
-	DurationMS            int64      `json:"duration_ms"`
-	TTFTMS                int64      `json:"ttft_ms,omitempty"`
-	GenMS                 int64      `json:"gen_ms,omitempty"`
-	AttemptCount          int        `json:"attempt_count"`
-	RetryCount            int        `json:"retry_count"`
-	AttemptsReported      bool       `json:"attempts_reported"`
-	PromptTokens          int        `json:"prompt_tokens"`
-	CompletionTokens      int        `json:"completion_tokens"`
-	TotalTokens           int        `json:"total_tokens"`
-	PromptAvailable       bool       `json:"prompt_available"`
-	PromptHash            string     `json:"-"`
-	PromptRecordingStatus string     `json:"-"`
-	PromptSourceCallID    string     `json:"prompt_source_call_id,omitempty"`
-	MetricsOnly           bool       `json:"metrics_only,omitempty"`
-	RecordingStatus       string     `json:"recording_status"`
-	Content               string     `json:"content,omitempty"`
-	Reasoning             string     `json:"reasoning,omitempty"`
-	Error                 string     `json:"error,omitempty"`
+	Kind             string     `json:"kind,omitempty"`
+	ToolName         string     `json:"tool_name,omitempty"`
+	Arguments        string     `json:"arguments,omitempty"`
+	CallID           string     `json:"call_id"`
+	RequestID        string     `json:"request_id"`
+	RequestIDs       []string   `json:"request_ids,omitempty"`
+	SessionID        string     `json:"session_id"`
+	RunID            string     `json:"run_id,omitempty"`
+	AgentID          string     `json:"agent_id,omitempty"`
+	DispatchID       string     `json:"dispatch_id,omitempty"`
+	ParentDispatchID string     `json:"parent_dispatch_id,omitempty"`
+	ToolCallID       string     `json:"tool_call_id,omitempty"`
+	ProviderID       string     `json:"provider_id"`
+	ModelID          string     `json:"model_id"`
+	UsageType        string     `json:"usage_type"`
+	Status           string     `json:"status"`
+	StartedAt        time.Time  `json:"started_at"`
+	FinishedAt       *time.Time `json:"finished_at,omitempty"`
+	DurationMS       int64      `json:"duration_ms"`
+	TTFTMS           int64      `json:"ttft_ms,omitempty"`
+	GenMS            int64      `json:"gen_ms,omitempty"`
+	AttemptCount     int        `json:"attempt_count"`
+	RetryCount       int        `json:"retry_count"`
+	AttemptsReported bool       `json:"attempts_reported"`
+	PromptTokens     int        `json:"prompt_tokens"`
+	CompletionTokens int        `json:"completion_tokens"`
+	TotalTokens      int        `json:"total_tokens"`
+	ReasoningTokens  int        `json:"reasoning_tokens,omitempty"`
+	// InputTransformations is the provider's verbatim report of input items it
+	// removed before sampling, such as reasoning dropped because earlier history
+	// changed (OpenAI Responses). Empty when the provider reported nothing.
+	InputTransformations  json.RawMessage `json:"input_transformations,omitempty"`
+	PromptAvailable       bool            `json:"prompt_available"`
+	PromptHash            string          `json:"-"`
+	PromptRecordingStatus string          `json:"-"`
+	PromptSourceCallID    string          `json:"prompt_source_call_id,omitempty"`
+	MetricsOnly           bool            `json:"metrics_only,omitempty"`
+	RecordingStatus       string          `json:"recording_status"`
+	Content               string          `json:"content,omitempty"`
+	Reasoning             string          `json:"reasoning,omitempty"`
+	Error                 string          `json:"error,omitempty"`
 }
 
 // diskCall keeps snapshot identity private; the API never accepts snapshot paths.

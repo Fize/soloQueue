@@ -75,6 +75,11 @@ export function CallInspector({ call, sessionId, requestId }: CallProps) {
           <dd>
             {t('observability.input')}: {call.prompt_tokens} · {t('observability.output')}:{' '}
             {call.completion_tokens}
+            {!!call.reasoning_tokens && (
+              <>
+                {' '}· {t('observability.reasoningTokens')}: {call.reasoning_tokens}
+              </>
+            )}
           </dd>
         </div>
         {!!call.ttft_ms && (
@@ -108,6 +113,16 @@ export function CallInspector({ call, sessionId, requestId }: CallProps) {
         <p role="alert" className="text-destructive whitespace-pre-wrap">
           {call.error}
         </p>
+      )}
+      {call.input_transformations != null && (
+        <details data-input-transformations>
+          <summary className="cursor-pointer text-warning">
+            {t('observability.inputTransformations')}
+          </summary>
+          <pre className="mt-2 whitespace-pre-wrap break-words rounded bg-muted/40 p-3 font-mono text-xs">
+            {JSON.stringify(call.input_transformations, null, 2)}
+          </pre>
+        </details>
       )}
       {!call.metrics_only && call.recording_status !== 'complete' && (
         <p className="text-muted-foreground">{status(call.recording_status)}</p>
