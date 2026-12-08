@@ -584,6 +584,44 @@ describe('useStickToBottom', () => {
   })
 })
 
+it('keeps following when output grows before its own scroll event arrives', async () => {
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver
+  let follow: (() => void) | undefined
+  let latest = false
+  function Harness() {
+    const { scrollRef, followOutput, showReturnToLatest } = useStickToBottom()
+    follow = followOutput
+    latest = showReturnToLatest
+    return <div ref={scrollRef} data-testid="viewport">output</div>
+  }
+  render(<Harness />)
+  const viewport = screen.getByTestId('viewport')
+  let height = 1000
+  Object.defineProperties(viewport, {
+    scrollHeight: { configurable: true, get: () => height },
+    clientHeight: { configurable: true, value: 400 },
+    scrollTop: { configurable: true, writable: true, value: 0 },
+  })
+  const scrollTo = vi.fn(({ top }: { top: number }) => { viewport.scrollTop = Math.min(top, height - 400) })
+  HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo
+
+  follow?.()
+  await nextFrame()
+  expect(viewport.scrollTop).toBe(600)
+
+  // A streamed paragraph lands before the browser dispatches our scroll event.
+  height = 1100
+  fireEvent.scroll(viewport)
+  await nextFrame()
+  expect(latest).toBe(false)
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 1100, behavior: 'auto' })
+
+  // A real upward scroll still detaches.
+  viewport.scrollTop = 300
+  fireEvent.scroll(viewport)
+  expect(latest).toBe(true)
+})
+
 it('coalesces follow requests into one scroll per animation frame', async () => {
   globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver
   const scrollTo = vi.fn()

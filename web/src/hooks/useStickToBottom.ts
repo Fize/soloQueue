@@ -13,6 +13,10 @@ export function useStickToBottom(options?: UseStickToBottomOptions) {
   const isAttachedRef = useRef(true)
   const [showReturnToLatest, setShowReturnToLatest] = useState(false)
   const viewportHeightRef = useRef(0)
+  // Where the hook itself last put the viewport. The browser delivers the
+  // scroll event for a programmatic scroll a frame later; streamed output can
+  // grow in between, so that event must not be mistaken for the user leaving.
+  const followAnchorRef = useRef<number | null>(null)
 
   const frameRef = useRef<number | null>(null)
 
@@ -21,6 +25,7 @@ export function useStickToBottom(options?: UseStickToBottomOptions) {
     const viewport = activeScrollRef.current.current
     if (!viewport || !isAttachedRef.current) return
     viewport.scrollTo({ top: viewport.scrollHeight, behavior: 'auto' })
+    followAnchorRef.current = viewport.scrollTop
   }, [])
 
   /**
@@ -57,6 +62,7 @@ export function useStickToBottom(options?: UseStickToBottomOptions) {
 
   const detachFollow = useCallback(() => {
     isAttachedRef.current = false
+    followAnchorRef.current = null
   }, [])
 
   const jumpToLatest = useCallback(() => {
@@ -76,6 +82,13 @@ export function useStickToBottom(options?: UseStickToBottomOptions) {
       return
     }
     const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+    // Attached and not above where we last followed to: output grew after our
+    // own scroll, the user did not move. Keep following instead of detaching.
+    const anchor = followAnchorRef.current
+    if (isAttachedRef.current && anchor !== null && viewport.scrollTop >= anchor - 1) {
+      if (distanceFromBottom > 48) followOutput()
+      return
+    }
     setShowReturnToLatest(distanceFromBottom > 48)
     if (distanceFromBottom > 48) {
       detachFollow()
