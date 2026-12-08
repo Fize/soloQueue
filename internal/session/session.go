@@ -348,6 +348,8 @@ type Session struct {
 
 	idleTimeout       time.Duration // 0 = disabled; auto-clear idle sessions
 	compactThreshold  int           // 0 = disabled; minimum CW tokens to trigger compact
+	idleTimerMu       sync.Mutex
+	idleTimer         *time.Timer   // proactive idle compaction; re-armed by touch
 	requestTimeout    time.Duration // session-scoped so deadline behavior can be tested without a production-length wait
 	askStreamHistory  func(context.Context, *ctxwin.ContextWindow, string) (<-chan agent.AgentEvent, error)
 	rebuildGeneration func(context.Context) (*agent.Agent, *agent.Supervisor, error)
@@ -2116,12 +2118,11 @@ func (s *Session) FlushMemory(ctx context.Context) {
 	}
 }
 
-// checkAutoClear checks if the session has been idle for long enough and
-// the context window is large enough to warrant automatic compression.
-// If both conditions are met, it compresses the conversation history into
-// a summary and replaces the CW content with system_prompt + summary.
-//
-// Must be called while inFlight is held (no concurrent request).
+// checkAutoClear starts a background compaction when the session has been
+// idle for at least idleTimeout and the context window holds at least
+// compactThreshold tokens. It never blocks the caller: the incoming request
+// proceeds with the current context, and the summary replaces only the
+// messages captured in the compaction snapshot once it is ready.
 func (s *Session) checkAutoClear() {
 	timeout := s.idleTimeout
 	threshold := s.compactThreshold
@@ -2147,24 +2148,56 @@ func (s *Session) checkAutoClear() {
 		return
 	}
 
-	s.logger.InfoContext(context.Background(), logger.CatApp, "auto-clear: compressing idle session context",
-		"tokens", tokens, "threshold", threshold)
+	if s.cw.CompactAsync() {
+		s.logger.InfoContext(context.Background(), logger.CatApp, "auto-clear: compressing idle session context in background",
+			"tokens", tokens, "threshold", threshold)
+	}
+}
 
-	s.usageMu.Lock()
-	compactSegment := s.usageIndex
-	s.usageMu.Unlock()
-	compactCtx, cancel := context.WithTimeout(s.usageTelemetryContext(compactSegment), 5*time.Minute)
-	defer cancel()
-
-	summary, err := s.cw.CompactAndReplace(compactCtx)
-	if err != nil {
-		s.logger.WarnContext(context.Background(), logger.CatApp, "auto-clear: compact failed, keeping context",
-			"err", err.Error())
+// armIdleCompact (re)schedules the proactive idle check so a long-idle
+// session is compacted while the user is away instead of when they return.
+func (s *Session) armIdleCompact() {
+	timeout := s.idleTimeout
+	if timeout <= 0 || s.compactThreshold <= 0 {
 		return
 	}
+	s.idleTimerMu.Lock()
+	defer s.idleTimerMu.Unlock()
+	// stopIdleCompact runs after closed is set, so checking under the lock
+	// guarantees no timer is armed once the session has stopped it.
+	if s.closed.Load() {
+		return
+	}
+	if s.idleTimer == nil {
+		s.idleTimer = time.AfterFunc(timeout, s.onIdleTimer)
+		return
+	}
+	s.idleTimer.Reset(timeout)
+}
 
-	s.logger.InfoContext(context.Background(), logger.CatApp, "auto-clear: context compressed and replaced",
-		"summary_len", len(summary))
+func (s *Session) onIdleTimer() {
+	if s.closed.Load() || !s.Idle() {
+		// A running request re-arms the timer when it touches the session.
+		return
+	}
+	idle := time.Since(time.Unix(0, s.lastActive.Load()))
+	if remaining := s.idleTimeout - idle; remaining > 0 {
+		s.idleTimerMu.Lock()
+		if s.idleTimer != nil && !s.closed.Load() {
+			s.idleTimer.Reset(remaining)
+		}
+		s.idleTimerMu.Unlock()
+		return
+	}
+	s.checkAutoClear()
+}
+
+func (s *Session) stopIdleCompact() {
+	s.idleTimerMu.Lock()
+	defer s.idleTimerMu.Unlock()
+	if s.idleTimer != nil {
+		s.idleTimer.Stop()
+	}
 }
 
 // AskStream streaming version; caller must range over the returned channel until closed
@@ -3236,6 +3269,7 @@ func (s *Session) beginClose() {
 		s.reflectionCancel()
 	}
 	s.reflectionMu.Unlock()
+	s.stopIdleCompact()
 	s.reflectionWG.Wait()
 	// Synchronize with generation construction/publication. A factory already
 	// in progress observes closed before publish and retires its fresh domain.
@@ -3339,6 +3373,7 @@ func (s *Session) newTurnDone() {
 
 func (s *Session) touch() {
 	s.lastActive.Store(time.Now().UnixNano())
+	s.armIdleCompact()
 }
 
 // LastActive returns the last active time of the session.
@@ -3756,6 +3791,7 @@ func (m *SessionManager) Init(ctx context.Context, teamID string) (*Session, err
 	if m.idleTimeout > 0 {
 		s.idleTimeout = m.idleTimeout
 		s.compactThreshold = m.compactThreshold
+		s.armIdleCompact()
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

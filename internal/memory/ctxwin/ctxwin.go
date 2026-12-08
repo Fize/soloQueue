@@ -595,17 +595,7 @@ func (cw *ContextWindow) Push(role MessageRole, content string, opts ...PushOpti
 				"waterline_exceeded_pct", float64(cw.currentTokens-cw.summaryTokens)*100.0/float64(cw.summaryTokens),
 			)
 		}
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					if cw.log != nil {
-						cw.log.ErrorContext(context.Background(), logger.CatMessages, "asyncCompact panic recovered", fmt.Errorf("panic: %v", r))
-					}
-					cw.summarizing.Store(false)
-				}
-			}()
-			cw.asyncCompact()
-		}()
+		go cw.runAsyncCompact()
 	}
 
 	// Push hook (not called during replay)
@@ -1416,6 +1406,30 @@ func (cw *ContextWindow) replaceSummaryLocked(snapshotLen int, summary Message) 
 	}
 	cw.currentTokens = total
 	return total
+}
+
+// CompactAsync starts a background compaction without blocking the caller.
+// It reports false when no compactor is configured or a compaction is
+// already running. The result is applied with the same snapshot and epoch
+// guards as waterline compaction, so later turns may proceed concurrently.
+func (cw *ContextWindow) CompactAsync() bool {
+	if cw.compactor == nil || cw.summarizing.Load() {
+		return false
+	}
+	go cw.runAsyncCompact()
+	return true
+}
+
+func (cw *ContextWindow) runAsyncCompact() {
+	defer func() {
+		if r := recover(); r != nil {
+			if cw.log != nil {
+				cw.log.ErrorContext(context.Background(), logger.CatMessages, "asyncCompact panic recovered", fmt.Errorf("panic: %v", r))
+			}
+			cw.summarizing.Store(false)
+		}
+	}()
+	cw.asyncCompact()
 }
 
 // asyncCompact compresses the conversation history using the Compactor.

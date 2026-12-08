@@ -17,7 +17,10 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
 )
 
-type countingSessionCompactor struct{ calls atomic.Int32 }
+type countingSessionCompactor struct {
+	calls atomic.Int32
+	block chan struct{} // optional: Compact waits until closed
+}
 
 func TestBuildL2ProjectInstructionsAreInitialUserInputAcrossReplay(t *testing.T) {
 	workDir, cfg, rt := newBuilderRegistryTestHarness(t)
@@ -153,7 +156,14 @@ func TestBuildL2ProjectInstructionsAreInitialUserInputAcrossReplay(t *testing.T)
 	assertInstructions(t, s, 1)
 }
 
-func (c *countingSessionCompactor) Compact(context.Context, []ctxwin.Message) (string, error) {
+func (c *countingSessionCompactor) Compact(ctx context.Context, _ []ctxwin.Message) (string, error) {
+	if c.block != nil {
+		select {
+		case <-c.block:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
 	c.calls.Add(1)
 	return "Preserved conversation summary.", nil
 }
@@ -244,7 +254,88 @@ func TestL1RetainsIdleCompression(t *testing.T) {
 			t.Fatal(failure.Err)
 		}
 	}
+	waitIdleCompaction(t, s, compactor)
 	if got := compactor.calls.Load(); got != 1 {
 		t.Fatalf("idle L1 compacted %d times, want 1", got)
+	}
+}
+
+func TestL1IdleCompressionDoesNotBlockReply(t *testing.T) {
+	workDir, cfg, rt := newBuilderRegistryTestHarness(t)
+	rt.SystemPrompt = "System"
+	rt.DefaultModel.ContextWindow = 1048576
+	rt.LLMClient = &agenttest.FakeLLM{Responses: []string{"reply"}}
+	release := make(chan struct{})
+	compactor := &countingSessionCompactor{block: release}
+	rt.Compactor = compactor
+	mgr := NewSessionManager(NewBuilder(rt, workDir, cfg, false).Build, nil)
+	mgr.SetIdleReaper(30*time.Minute, 200000)
+	s, err := mgr.Init(t.Context(), "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mgr.Shutdown(time.Second) })
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	s.cw.Push(ctxwin.RoleUser, strings.Repeat("x ", 210000), ctxwin.WithSuppressAutoCompact())
+	s.lastActive.Store(time.Now().Add(-time.Hour).UnixNano())
+
+	stream, err := s.AskStream(t.Context(), "continue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range stream {
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("reply waited for idle compaction")
+	}
+	close(release)
+	waitIdleCompaction(t, s, compactor)
+	payload := s.cw.BuildPayload()
+	last := payload[len(payload)-1]
+	if last.Role != "assistant" || last.Content != "reply" {
+		t.Fatalf("reply was not preserved after background compaction: %+v", last)
+	}
+}
+
+func TestL1IdleCompressionRunsProactively(t *testing.T) {
+	workDir, cfg, rt := newBuilderRegistryTestHarness(t)
+	rt.SystemPrompt = "System"
+	rt.DefaultModel.ContextWindow = 1048576
+	rt.LLMClient = &agenttest.FakeLLM{Responses: []string{"reply"}}
+	compactor := &countingSessionCompactor{}
+	rt.Compactor = compactor
+	mgr := NewSessionManager(NewBuilder(rt, workDir, cfg, false).Build, nil)
+	mgr.SetIdleReaper(50*time.Millisecond, 200000)
+	s, err := mgr.Init(t.Context(), "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mgr.Shutdown(time.Second) })
+	s.cw.Push(ctxwin.RoleUser, strings.Repeat("x ", 210000), ctxwin.WithSuppressAutoCompact())
+	s.touch()
+	waitIdleCompaction(t, s, compactor)
+}
+
+func waitIdleCompaction(t *testing.T, s *Session, compactor *countingSessionCompactor) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for compactor.calls.Load() == 0 || s.cw.ActiveCompactionID() != "" {
+		select {
+		case <-deadline:
+			t.Fatal("idle compaction did not complete")
+		case <-time.After(time.Millisecond):
+		}
 	}
 }
