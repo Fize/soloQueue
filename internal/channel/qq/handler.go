@@ -131,6 +131,8 @@ func NewSessionBridge(sess SessionProvider, api *APIClient, log *logger.Logger, 
 
 // OnQQMessage implements EventHandler. Called by the Gateway when a QQ message arrives.
 func (b *SessionBridge) OnQQMessage(ctx context.Context, msg QQMessage) {
+	msg.Content = normalizeFaces(msg.Content)
+
 	// 1. Intercept /myid or /openid query commands locally
 	trimmed := strings.ToLower(strings.TrimSpace(msg.Content))
 	if trimmed == "/myid" || trimmed == "/openid" {

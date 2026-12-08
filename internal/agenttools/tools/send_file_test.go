@@ -55,6 +55,9 @@ func TestSendFileCopiesUnpreviewableLocalFileToArtifacts(t *testing.T) {
 	if result.Status != "success" || result.FileName != "plan.png" || result.FileType != "image" || result.URL != "" {
 		t.Fatalf("result shape changed: %#v", result)
 	}
+	if result.Source != source {
+		t.Fatalf("source = %q, want %q", result.Source, source)
+	}
 	data, err := os.ReadFile(result.Path)
 	if err != nil || string(data) != "image data" {
 		t.Fatalf("copied data = %q, err=%v", data, err)

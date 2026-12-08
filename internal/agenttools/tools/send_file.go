@@ -54,7 +54,10 @@ type sendFileResult struct {
 	FileName string `json:"file_name"`
 	FileType string `json:"file_type"`
 	Path     string `json:"path,omitempty"`
-	URL      string `json:"url,omitempty"`
+	// Source is the original local file when Path is a preview copy, so the
+	// console can recognise an image it already shows from another tool.
+	Source string `json:"source,omitempty"`
+	URL    string `json:"url,omitempty"`
 }
 
 func (t *sendFileTool) Execute(ctx context.Context, raw string) (string, error) {
@@ -111,6 +114,7 @@ func (t *sendFileTool) Execute(ctx context.Context, raw string) (string, error) 
 			FileName: fileName,
 			FileType: fileType,
 			Path:     path,
+			Source:   abs,
 		}
 		if t.logger != nil {
 			t.logger.InfoContext(ctx, logger.CatTool, "send_file: completed",

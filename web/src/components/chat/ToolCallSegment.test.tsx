@@ -1,7 +1,12 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { ChatMessage } from '@/types'
-import { extractImagePaths, ImageResultPreviews, ToolCallSegment } from './ToolCallSegment'
+import {
+  collectGalleryImagePaths,
+  extractImagePaths,
+  ImageResultPreviews,
+  ToolCallSegment,
+} from './ToolCallSegment'
 
 type ToolSegment = Extract<ChatMessage['segments'][number], { type: 'tool_call' }>
 
@@ -113,5 +118,53 @@ describe('extractImagePaths', () => {
     const image = screen.getByRole('img', { name: 'Generated image 1' })
     expect(image).toHaveAttribute('src', 'https://cdn.example.com/result.png')
     expect(image.closest('a')).toHaveAttribute('href', 'https://cdn.example.com/result.png')
+  })
+})
+
+describe('collectGalleryImagePaths', () => {
+  const generated = toolSegment({
+    callId: 'gen',
+    name: 'ImageTool',
+    result: JSON.stringify({ status: 'completed', local_paths: ['/data/images/a.png'] }),
+  })
+
+  it('shows an image once when SendFile delivers the same path', () => {
+    const sent = toolSegment({
+      callId: 'send',
+      name: 'SendFile',
+      result: JSON.stringify({ status: 'success', file_type: 'image', path: '/data/images/a.png' }),
+    })
+    expect(collectGalleryImagePaths([generated, sent])).toEqual(['/data/images/a.png'])
+  })
+
+  it('shows an image once when SendFile delivers a preview copy of it', () => {
+    const sent = toolSegment({
+      callId: 'send',
+      name: 'SendFile',
+      result: JSON.stringify({
+        status: 'success',
+        file_type: 'image',
+        path: '/work/artifacts/sendfile/sendfile-0011-a.png',
+        source: '/data/images/a.png',
+      }),
+    })
+    expect(collectGalleryImagePaths([generated, sent])).toEqual(['/data/images/a.png'])
+  })
+
+  it('keeps distinct images', () => {
+    const sent = toolSegment({
+      callId: 'send',
+      name: 'SendFile',
+      result: JSON.stringify({
+        status: 'success',
+        file_type: 'image',
+        path: '/data/b.png',
+        source: '/data/b.png',
+      }),
+    })
+    expect(collectGalleryImagePaths([generated, sent])).toEqual([
+      '/data/images/a.png',
+      '/data/b.png',
+    ])
   })
 })

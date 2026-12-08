@@ -722,6 +722,45 @@ func TestConsumeAskStreamEvents_SendFileResult(t *testing.T) {
 	}
 }
 
+func TestConsumeAskStreamEvents_SendFileDoesNotRepeatGeneratedImage(t *testing.T) {
+	generated := agent.ToolExecDoneEvent{
+		Name:   "ImageTool",
+		Result: `{"status":"completed","image_urls":["https://example.com/a.png"],"local_paths":["/data/images/a.png"]}`,
+	}
+	cases := []struct {
+		name      string
+		sendFile  string
+		wantMedia int
+	}{
+		{"same path", `{"status":"success","file_type":"image","file_name":"a.png","path":"/data/images/a.png","source":"/data/images/a.png"}`, 1},
+		{"preview copy", `{"status":"success","file_type":"image","file_name":"a.png","path":"/work/artifacts/sendfile/sendfile-0011-a.png","source":"/data/images/a.png"}`, 1},
+		{"different image", `{"status":"success","file_type":"image","file_name":"b.png","path":"/data/b.png","source":"/data/b.png"}`, 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			testLog := newTestLog(t)
+			base := &channelAdapterBase{log: testLog}
+			ag := startAgent(t, &agenttest.FakeLLM{Responses: []string{"ok"}})
+			sess := NewSession("consume-dedupe", "team", ag, nil, nil, testLog)
+			t.Cleanup(func() { sess.Close() })
+
+			ch := make(chan iface.AgentEvent, 3)
+			ch <- generated
+			ch <- agent.ToolExecDoneEvent{Name: "SendFile", Result: tc.sendFile}
+			ch <- agent.DoneEvent{}
+			close(ch)
+
+			result, err := base.consumeAskStreamEvents(context.Background(), sess, ch, nil)
+			if err != nil {
+				t.Fatalf("consumeAskStreamEvents: %v", err)
+			}
+			if len(result.MediaList) != tc.wantMedia {
+				t.Fatalf("media = %d (%+v), want %d", len(result.MediaList), result.MediaList, tc.wantMedia)
+			}
+		})
+	}
+}
+
 func TestChannelTurnDoesNotEnterRouteLessPendingQueue(t *testing.T) {
 	testLog := newTestLog(t)
 	sess := &Session{logger: testLog, pending: &PendingQueue{}}

@@ -289,6 +289,9 @@ func (b *channelAdapterBase) consumeAskStreamEventsWithDelegation(
 	var reasoningContent string
 	var imageURLs []string
 	var mediaList []channel.PendingMedia
+	// Local files of ImageTool images already queued; a later SendFile of the
+	// same image must not deliver it to the user a second time.
+	deliveredImages := map[string]struct{}{}
 
 	for ev := range eventCh {
 		switch e := ev.(type) {
@@ -313,6 +316,9 @@ func (b *channelAdapterBase) consumeAskStreamEventsWithDelegation(
 			if e.Name == "ImageTool" && e.Result != "" {
 				urls := parseImageGenResult(e.Result)
 				if len(urls) > 0 {
+					for _, p := range parseImageLocalPaths(e.Result) {
+						deliveredImages[p] = struct{}{}
+					}
 					imageURLs = append(imageURLs, urls...)
 					for _, url := range urls {
 						mediaList = append(mediaList, channel.PendingMedia{
@@ -323,7 +329,7 @@ func (b *channelAdapterBase) consumeAskStreamEventsWithDelegation(
 				}
 			} else if e.Name == "SendFile" && e.Result != "" {
 				res := parseSendFileResult(e.Result)
-				if res != nil {
+				if res != nil && !alreadyDeliveredImage(deliveredImages, res) {
 					kind := channel.MediaFile
 					switch res.FileType {
 					case "image":
@@ -795,4 +801,31 @@ type sendFileToolResult struct {
 	FileType string `json:"file_type"`
 	Path     string `json:"path"`
 	URL      string `json:"url"`
+	// Source is the original local file when Path is a preview copy.
+	Source string `json:"source"`
+}
+
+// parseImageLocalPaths returns the local files an ImageTool result saved.
+func parseImageLocalPaths(raw string) []string {
+	var r struct {
+		LocalPaths []string `json:"local_paths"`
+	}
+	if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		return nil
+	}
+	return r.LocalPaths
+}
+
+// alreadyDeliveredImage reports whether a SendFile result delivers an image
+// that ImageTool output already queued for the channel in this turn.
+func alreadyDeliveredImage(delivered map[string]struct{}, res *sendFileToolResult) bool {
+	for _, p := range []string{res.Path, res.Source} {
+		if p == "" {
+			continue
+		}
+		if _, ok := delivered[p]; ok {
+			return true
+		}
+	}
+	return false
 }
