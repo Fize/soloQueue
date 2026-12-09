@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/xiaobaitu/soloqueue/internal/session"
 	"github.com/xiaobaitu/soloqueue/internal/team/store"
 )
 
@@ -55,6 +56,35 @@ func TestListL2GroupsIncludesRuntimeInstalledTeam(t *testing.T) {
 	}
 	if hasWorkerOnly {
 		t.Fatalf("groups = %v, must exclude teams without a leader", body.Groups)
+	}
+}
+
+// A deleted team's sessions remain as history, but the team itself must not be
+// offered for conversations it can no longer run.
+func TestListL2GroupsExcludesTeamsKnownOnlyFromSessions(t *testing.T) {
+	workDir := t.TempDir()
+	l2 := session.NewL2SessionStore(nil, workDir, nil)
+	if _, err := l2.Create(context.Background(), "old", "retired", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.SaveMeta(workDir, "old", &session.SessionMeta{Group: "retired"}); err != nil {
+		t.Fatal(err)
+	}
+	m := NewMux(workDir, nil, WithL2SessionStore(l2))
+	defer m.Close()
+
+	recorder := httptest.NewRecorder()
+	m.ServeHTTP(recorder, newLocalhostRequest(http.MethodGet, "/api/session/groups", nil))
+	var body struct {
+		Groups []string `json:"groups"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	for _, g := range body.Groups {
+		if g == "retired" {
+			t.Fatalf("groups = %v, must not offer a team that only exists in old sessions", body.Groups)
+		}
 	}
 }
 

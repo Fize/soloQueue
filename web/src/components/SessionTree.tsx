@@ -1,30 +1,42 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
 import {
   Plus,
   Trash2,
   Bot,
   FolderOpen,
+  Folder,
+  FolderPlus,
   ChevronRight,
   ChevronDown,
   ChevronUp,
-  Users,
   Loader2,
+  MoreHorizontal,
+  Pencil,
 } from 'lucide-react'
 import { useChatStore, isDraftSessionId } from '@/stores/chatStore'
 import { useAgentStore } from '@/stores/agentStore'
 import { useConnectionStore } from '@/stores/connectionStore'
 import { BackendUnavailable } from '@/components/BackendUnavailable'
-import { listL2Groups, listProjects, getTeams } from '@/lib/api'
+import { ProjectDialog } from '@/components/ProjectDialog'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { listL2Groups, listProjects, deleteProject } from '@/lib/api'
+import { defaultTeamForProject, isRetiredTeam } from '@/lib/projectTeams'
 import type { ChatSession, Project } from '@/types'
 import { cn, pathsMatch } from '@/lib/utils'
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip'
 import { useTranslation } from '@/lib/i18n'
 
-const TREE_STATE_KEY = 'soloqueue_session_tree_state'
+// v2: the tree is keyed by project instead of team; the v1 team-keyed state
+// no longer maps onto any row, so it is ignored rather than migrated.
+const TREE_STATE_KEY = 'soloqueue_session_tree_state_v2'
+
+/** Bucket key for sessions that are not inside any known project. */
+export const NO_PROJECT_KEY = '__no_project__'
 
 interface TreeState {
-  groups: Record<string, boolean>
   projects: Record<string, boolean>
   lists: Record<string, boolean>
 }
@@ -35,18 +47,47 @@ function loadTreeState(): TreeState | null {
     if (!raw) return null
     const v = JSON.parse(raw)
     if (!v || typeof v !== 'object') return null
-    return { groups: v.groups ?? {}, projects: v.projects ?? {}, lists: v.lists ?? {} }
+    return { projects: v.projects ?? {}, lists: v.lists ?? {} }
   } catch {
     return null
   }
 }
 
-interface GroupInfo {
-  name: string
+interface TreeData {
+  /** Teams that can run a conversation; every team works in every project. */
+  groupNames: string[]
+  /** False until the team list loaded, so no session is shown as retired early. */
+  groupsLoaded: boolean
   projects: Project[]
+  /** False until the project list loaded, so "no projects" never flashes. */
+  projectsLoaded: boolean
 }
 
-export function SessionTree() {
+const EMPTY_TREE_DATA: TreeData = {
+  groupNames: [],
+  groupsLoaded: false,
+  projects: [],
+  projectsLoaded: false,
+}
+
+interface ProjectBucket {
+  key: string
+  project: Project | null
+  sessions: ChatSession[]
+}
+
+// VISIBLE_SESSION_COUNT: max sessions shown before the "Show N more" affordance appears.
+const VISIBLE_SESSION_COUNT = 5
+
+interface SessionTreeProps {
+  /** Whether the project list is shown; the section header always is. */
+  open?: boolean
+  onToggle?: () => void
+  /** Highlights the header while a chat route is shown. */
+  active?: boolean
+}
+
+export function SessionTree({ open = true, onToggle, active = false }: SessionTreeProps = {}) {
   const navigate = useNavigate()
   const sessions = useChatStore((s) => s.sessions)
   const drafts = useChatStore((s) => s.drafts)
@@ -62,17 +103,14 @@ export function SessionTree() {
   const fetchLiveAgents = useAgentStore((s) => s.fetchLiveAgents)
   const backendRunning = useConnectionStore((s) => s.backendStatus.running)
 
-  const [groups, setGroups] = useState<GroupInfo[]>([])
-  // All groups expanded by default; projects collapsed by default.
+  const [data, setData] = useState<TreeData>(EMPTY_TREE_DATA)
+  // Projects are collapsed by default; the active session's project opens.
   // Restored from localStorage so a refresh keeps the last tree state.
   const [restored] = useState(loadTreeState)
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
-    () => restored?.groups ?? {}
-  )
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>(
     () => restored?.projects ?? {}
   )
-  // Per-container "show all" disclosure for session lists > 5 items.
+  // Per-bucket "show all" disclosure for session lists > VISIBLE_SESSION_COUNT.
   const [expandedSessionLists, setExpandedSessionLists] = useState<Record<string, boolean>>(
     () => restored?.lists ?? {}
   )
@@ -83,105 +121,92 @@ export function SessionTree() {
     try {
       localStorage.setItem(
         TREE_STATE_KEY,
-        JSON.stringify({
-          groups: expandedGroups,
-          projects: expandedProjects,
-          lists: expandedSessionLists,
-        })
+        JSON.stringify({ projects: expandedProjects, lists: expandedSessionLists })
       )
     } catch {
       // best-effort persistence
     }
-  }, [expandedGroups, expandedProjects, expandedSessionLists])
+  }, [expandedProjects, expandedSessionLists])
   const focusedSessionPathRef = useRef<string | null>(null)
 
   const { t } = useTranslation()
 
-  // Placeholder sessions live next to real ones so every bucket below (project /
-  // unassociated / no-projects) renders and orders them with the same code.
+  // Placeholder sessions live next to real ones so every bucket renders and
+  // orders them with the same code.
   const allSessions = useMemo(() => [...drafts, ...sessions], [drafts, sessions])
 
-  // VISIBLE_SESSION_COUNT: max sessions shown before the "Show N more" affordance appears.
-  const VISIBLE_SESSION_COUNT = 5
-  const sessionListKey = useCallback(
-    (groupName: string, projectId?: string) => `${groupName}::${projectId || '__group__'}`,
-    []
-  )
-  const isListExpanded = useCallback(
-    (key: string) => expandedSessionLists[key] === true,
-    [expandedSessionLists]
-  )
-  const toggleList = useCallback((key: string) => {
-    setExpandedSessionLists((prev) => ({ ...prev, [key]: !prev[key] }))
+  const loadTreeData = useCallback(async () => {
+    const [groups, projects] = await Promise.allSettled([listL2Groups(), listProjects()])
+    setData((prev) => ({
+      groupNames: groups.status === 'fulfilled' ? groups.value : prev.groupNames,
+      groupsLoaded: groups.status === 'fulfilled' || prev.groupsLoaded,
+      projects:
+        projects.status === 'fulfilled'
+          ? [...projects.value].sort((a, b) => a.name.localeCompare(b.name))
+          : prev.projects,
+      projectsLoaded: projects.status === 'fulfilled' || prev.projectsLoaded,
+    }))
   }, [])
 
-  const loadGroupInfo = useCallback(async () => {
-    try {
-      const [groupNames, projects, teamsData] = await Promise.all([
-        listL2Groups(),
-        listProjects(),
-        getTeams().catch(() => ({ teams: [] })),
-      ])
-      const projectMap = new Map(projects.map((p) => [p.id, p]))
-      const groupProjects: Record<string, Project[]> = {}
-      for (const team of (teamsData as any).teams || []) {
-        if (team.projects && Array.isArray(team.projects)) {
-          for (const pid of team.projects) {
-            const proj = projectMap.get(pid)
-            if (proj) {
-              if (!groupProjects[team.name]) groupProjects[team.name] = []
-              groupProjects[team.name].push(proj)
-            }
-          }
-        }
-      }
-      setGroups(
-        groupNames
-          .map((name) => ({ name, projects: groupProjects[name] || [] }))
-          .sort((a, b) => a.name.localeCompare(b.name))
-      )
-    } catch {
-      try {
-        const names = await listL2Groups()
-        setGroups(
-          names.map((name) => ({ name, projects: [] })).sort((a, b) => a.name.localeCompare(b.name))
-        )
-      } catch {
-        setGroups([])
-      }
-    }
-  }, [])
-
-  // Refetch when the backend transitions to running. The initial run fires
-  // the three loaders in parallel; if the backend isn't ready yet they all
-  // fail silently. When the IPC `getBackendStatus()` finally returns
-  // `running: true`, this effect re-runs and picks up the data — including
-  // loadGroupInfo, which is a local function the App-level auto-retry
-  // cannot reach (it's not in a store).
+  // Refetch when the backend transitions to running. If the backend isn't
+  // ready on the first pass the loaders fail silently and this effect picks
+  // the data up once `running` flips — loadTreeData is local state the
+  // App-level auto-retry cannot reach.
   useEffect(() => {
     // Initial tree load synchronizes local state from the session API.
     loadSessions()
-    // The group listing also hydrates local tree state from the API.
+    // The project listing also hydrates local tree state from the API.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadGroupInfo()
+    loadTreeData()
     fetchLiveAgents()
   }, [backendRunning])
 
-  // On active session change: open the active group+project, collapse all other
-  // groups and projects. Preserves the active session's own "show all" flag.
+  const projectKeyForPath = useCallback(
+    (path?: string) => {
+      if (!path) return NO_PROJECT_KEY
+      const proj = data.projects.find((p) => pathsMatch(path, p.path))
+      return proj ? proj.id : NO_PROJECT_KEY
+    },
+    [data.projects]
+  )
+
+  // Bucket L2 sessions by project. Ordering inside a bucket is owned by the
+  // store (server order + local activity touches); filter() keeps it intact.
+  const buckets = useMemo<ProjectBucket[]>(() => {
+    const l2 = allSessions.filter((s) => s.type === 'l2')
+    const byKey: Record<string, ChatSession[]> = {}
+    for (const s of l2) {
+      const key = projectKeyForPath(s.project_path)
+      if (!byKey[key]) byKey[key] = []
+      byKey[key].push(s)
+    }
+    const result: ProjectBucket[] = data.projects.map((p) => ({
+      key: p.id,
+      project: p,
+      sessions: byKey[p.id] || [],
+    }))
+    // Sessions outside every known project stay reachable at the bottom; there
+    // is deliberately no way to start a new one here.
+    if (byKey[NO_PROJECT_KEY]?.length) {
+      result.push({ key: NO_PROJECT_KEY, project: null, sessions: byKey[NO_PROJECT_KEY] })
+    }
+    return result
+  }, [allSessions, data.projects, projectKeyForPath])
+
+  // On active session change: open its project and collapse the others.
+  // Preserves each bucket's own "show all" flag.
   useEffect(() => {
     if (!activeSessionId) {
       focusedSessionPathRef.current = null
       return
     }
-    if (allSessions.length === 0 || groups.length === 0) return
+    if (allSessions.length === 0) return
     const s = allSessions.find((x) => x.id === activeSessionId)
     if (!s) return
-    const activeGroupName = s?.group
-    const activeProjectId = s?.project_path
-      ? groups.flatMap((g) => g.projects).find((p) => pathsMatch(s.project_path!, p.path))?.id
-      : undefined
-    const focusedPath = `${activeSessionId}:${activeGroupName || ''}:${activeProjectId || ''}`
+    const activeKey = projectKeyForPath(s.project_path)
+    // Wait for the project list before deciding a session has no project.
+    if (activeKey === NO_PROJECT_KEY && s.project_path && data.projects.length === 0) return
+    const focusedPath = `${activeSessionId}:${activeKey}`
     if (focusedSessionPathRef.current === focusedPath) return
     focusedSessionPathRef.current = focusedPath
     if (skipFirstFocusRef.current) {
@@ -189,32 +214,14 @@ export function SessionTree() {
       return
     }
 
-    // Merge-update groups: active → true, others → false.
-    setExpandedGroups((prev) => {
-      let changed = false
-      const next = { ...prev }
-      for (const g of groups) {
-        const target = g.name === activeGroupName
-        if (next[g.name] !== target) {
-          next[g.name] = target
-          changed = true
-        }
-      }
-      return changed ? next : prev
-    })
-    // Merge-update projects: active project → true, others → false.
     setExpandedProjects((prev) => {
       let changed = false
       const next = { ...prev }
-      for (const g of groups) {
-        for (const p of g.projects) {
-          const target =
-            activeProjectId != null ? p.id === activeProjectId && g.name === activeGroupName : false
-          const k = `${g.name}:${p.id}`
-          if (next[k] !== target) {
-            next[k] = target
-            changed = true
-          }
+      for (const b of buckets) {
+        const target = b.key === activeKey
+        if (next[b.key] !== target) {
+          next[b.key] = target
+          changed = true
         }
       }
       return changed ? next : prev
@@ -226,41 +233,119 @@ export function SessionTree() {
         el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
       }
     })
-  }, [activeSessionId, allSessions, groups])
-
-  const l2Sessions = allSessions.filter((s) => s.type === 'l2')
-
-  // Build tree: sessions nested under their parent (group or project).
-  // Ordering is owned by the store (server order + local activity touches), so
-  // this only buckets: filter() keeps the relative order intact.
-  const buildSessionTree = useCallback(() => {
-    const grouped: Record<string, ChatSession[]> = {}
-    for (const s of l2Sessions) {
-      const bucket = s.group || 'unknown'
-      if (!grouped[bucket]) grouped[bucket] = []
-      grouped[bucket].push(s)
-    }
-    return grouped
-  }, [l2Sessions])
-
-  const sessionTree = buildSessionTree()
+  }, [activeSessionId, allSessions, buckets, data.projects.length, projectKeyForPath])
 
   // Unstarted new chats are labelled differently from an already-started
   // session whose title has not been generated yet.
   const sessionLabel = useCallback(
-    (s: ChatSession) =>
-      s.name || (s.draft ? t('sessionTree.draftLabel') : 'New chat'),
+    (s: ChatSession) => s.name || (s.draft ? t('sessionTree.draftLabel') : 'New chat'),
     [t]
   )
 
+  const defaultTeamFor = useCallback(
+    (proj: Project) => defaultTeamForProject(proj.path, data.groupNames, sessions),
+    [data.groupNames, sessions]
+  )
+
+  // ─── Project management (lives here, where projects are used) ───
+  const [projectDialog, setProjectDialog] = useState<{ open: boolean; project: Project | null }>({
+    open: false,
+    project: null,
+  })
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const openProjectDialog = (project: Project | null) => setProjectDialog({ open: true, project })
+
+  const handleProjectSaved = useCallback(
+    async (saved: Project) => {
+      await loadTreeData()
+      // Sessions follow the project's directory; a moved path changes which
+      // sessions belong to it, so refresh them too.
+      loadSessions()
+      setExpandedProjects((prev) => (prev[saved.id] ? prev : { ...prev, [saved.id]: true }))
+    },
+    [loadTreeData, loadSessions]
+  )
+
+  const sessionsInProject = useCallback(
+    (proj: Project) =>
+      allSessions.filter(
+        (s) => s.type === 'l2' && !!s.project_path && pathsMatch(s.project_path, proj.path)
+      ),
+    [allSessions]
+  )
+
+  const confirmDeleteProject = useCallback(async () => {
+    if (!deleteTarget) return
+    const target = deleteTarget
+    const affected = sessionsInProject(target)
+    setDeleting(true)
+    try {
+      await deleteProject(target.id)
+      for (const s of affected) if (s.draft) clearDraft(s.id)
+      const activeWasInside = affected.some((s) => s.id === activeSessionId)
+      await Promise.all([loadSessions(), loadTreeData()])
+      if (activeWasInside) navigate('/chat')
+      setDeleteTarget(null)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('sessionTree.deleteProjectFailed'))
+    } finally {
+      setDeleting(false)
+    }
+  }, [
+    deleteTarget,
+    sessionsInProject,
+    clearDraft,
+    activeSessionId,
+    loadSessions,
+    loadTreeData,
+    navigate,
+    t,
+  ])
+
+  const deleteCount = deleteTarget
+    ? sessionsInProject(deleteTarget).filter((s) => !s.draft).length
+    : 0
+  const projectDialogs = (
+    <>
+      <ProjectDialog
+        key={`${projectDialog.open}:${projectDialog.project?.id || 'new'}`}
+        open={projectDialog.open}
+        onOpenChange={(open) => setProjectDialog((prev) => ({ ...prev, open }))}
+        onSave={handleProjectSaved}
+        editProject={projectDialog.project}
+      />
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null)
+        }}
+        title={t('sessionTree.deleteProjectTitle', { name: deleteTarget?.name ?? '' })}
+        message={
+          deleteCount > 0
+            ? t('sessionTree.deleteProjectMessage', { count: deleteCount })
+            : t('sessionTree.deleteProjectMessageEmpty')
+        }
+        destructive
+        loading={deleting}
+        onConfirm={confirmDeleteProject}
+        confirmLabel={t('sessionTree.deleteProject')}
+      />
+    </>
+  )
+
   const handleNewSession = useCallback(
-    (group: string, workDir?: string) => {
+    (proj: Project) => {
+      const team = defaultTeamFor(proj)
+      if (!team) return
       // No backend call: the session is created when the first message is sent,
       // so an abandoned new chat disappears without leaving anything behind.
-      const draftId = beginDraft(group, workDir || '')
+      const draftId = beginDraft(team, proj.path)
+      setExpandedProjects((prev) => (prev[proj.id] ? prev : { ...prev, [proj.id]: true }))
       navigate(`/chat/${draftId}`)
     },
-    [beginDraft, navigate]
+    [beginDraft, defaultTeamFor, navigate]
   )
 
   const handleDelete = useCallback(
@@ -287,352 +372,188 @@ export function SessionTree() {
     [streamingSessions, clearDraft, deleteL2Session, activeSessionId, allSessions, navigate]
   )
 
-  const toggleGroup = (name: string) =>
-    setExpandedGroups((prev) => ({ ...prev, [name]: prev[name] === false }))
-
   const toggleProject = (key: string) =>
     setExpandedProjects((prev) => ({ ...prev, [key]: !prev[key] }))
-
-  const isGroupExp = (name: string) => expandedGroups[name] !== false
   const isProjExp = (key: string) => expandedProjects[key] === true
+  const toggleList = (key: string) =>
+    setExpandedSessionLists((prev) => ({ ...prev, [key]: !prev[key] }))
 
-  // Empty-tree loading state: visible when the first load is still in flight
-  // AND we don't have any sessions to show yet. Shown only on the very first
-  // mount — once the user has data, a refresh doesn't show this placeholder
-  // (the Sidebar button spinner handles that case at the toggle level).
-  if (sessionsLoading && sessions.length === 0 && groups.length === 0) {
+  const hasData = data.groupNames.length > 0 || data.projects.length > 0
+
+  const renderBody = () => {
+    // Empty-tree loading state: visible when the first load is still in flight
+    // AND we don't have anything to show yet. Once the user has data, a refresh
+    // doesn't show this placeholder (the Sidebar toggle spinner handles that).
+    if (sessionsLoading && sessions.length === 0 && !hasData) {
+      return (
+        <div
+          className="flex items-center gap-2 pl-3 pr-2 py-2 text-[11px] text-muted-foreground/70"
+          role="status"
+          aria-live="polite"
+        >
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-signal/70 shrink-0" />
+          <span>{t('sessionTree.loading')}</span>
+        </div>
+      )
+    }
+
+    // Stale-empty state: the initial load finished with nothing AND the backend
+    // isn't running. Without this, the user stares at an empty tree.
+    if (!sessionsLoading && !hasData && sessions.length === 0 && !backendRunning) {
+      return (
+        <BackendUnavailable
+          onRetry={() => {
+            loadSessions()
+            loadTreeData()
+          }}
+        />
+      )
+    }
+
+    if (buckets.length === 0) {
+      if (!data.projectsLoaded) return null
+      return (
+        <div className="flex flex-col gap-1 pl-3 pr-2 py-2 text-[11px] text-muted-foreground/70">
+          <span>{t('sessionTree.noProjects')}</span>
+          <button
+            type="button"
+            onClick={() => openProjectDialog(null)}
+            className="self-start text-primary hover:underline underline-offset-2 cursor-pointer"
+          >
+            {t('sessionTree.addProject')}
+          </button>
+        </div>
+      )
+    }
+
+    const renderSessionRow = (s: ChatSession, showTeam: boolean) => {
+      // A deleted team's sessions are history: always say so, so the row
+      // explains why the chat can be read but not continued.
+      const retired = data.groupsLoaded && isRetiredTeam(s.group, data.groupNames)
+      const meta = retired
+        ? t('sessionTree.retiredTeam', { team: s.group ?? '' })
+        : showTeam
+          ? s.group
+          : undefined
+      return (
+        <TreeItem
+          key={s.id}
+          draft={!!s.draft}
+          sessionId={s.id}
+          label={sessionLabel(s)}
+          meta={meta}
+          isPast={s.name ? s.name.startsWith('Past') : false}
+          active={activeSessionId === s.id}
+          onClick={() => {
+            setActiveSession(s.id)
+            navigate(`/chat/${s.id}`)
+          }}
+          onDelete={(e) => handleDelete(e, s.id)}
+          disabled={!!streamingSessions[s.id]}
+          indent={1}
+        />
+      )
+    }
+
     return (
-      <div
-        className="flex items-center gap-2 pl-3 pr-2 py-2 text-[11px] text-muted-foreground/70"
-        role="status"
-        aria-live="polite"
-      >
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-signal/70 shrink-0" />
-        <span>{t('sessionTree.loading')}</span>
-      </div>
-    )
-  }
-
-  // Stale-empty state: the initial load finished but produced no groups AND
-  // the backend isn't running. Without this, the user is left staring at an
-  // empty tree with no explanation. (Backend is up but legitimately empty
-  // groups are rare and would be visible on the next refresh anyway.)
-  if (!sessionsLoading && groups.length === 0 && sessions.length === 0 && !backendRunning) {
-    return (
-      <BackendUnavailable
-        onRetry={() => {
-          loadSessions()
-          loadGroupInfo()
-        }}
-      />
-    )
-  }
-
-  return (
-    <div className="flex flex-col py-1 space-y-1 select-none">
-      {/* ─── L2 groups with nested projects ─── */}
-      <div className="space-y-2">
-        {groups.map((group) => {
-          const groupSessions = sessionTree[group.name] || []
-          const hasProjects = group.projects.length > 0
-          const gExpanded = isGroupExp(group.name)
+      <div className="flex flex-col py-1 space-y-0.5 select-none">
+        {buckets.map((bucket) => {
+          const { key, project, sessions: bucketSessions } = bucket
+          const expanded = isProjExp(key)
+          const name = project ? project.name : t('sessionTree.noProject')
+          const team = project ? defaultTeamFor(project) : undefined
+          // The team is only worth showing when the project mixes several.
+          const showTeam = new Set(bucketSessions.map((s) => s.group)).size > 1
+          const visible = bucketSessions.slice(0, VISIBLE_SESSION_COUNT)
+          const hidden = bucketSessions.slice(VISIBLE_SESSION_COUNT)
+          const listExpanded = expandedSessionLists[key] === true
+          const FolderIcon = expanded ? FolderOpen : Folder
 
           return (
-            <div key={group.name} className="space-y-0.5">
-              {/* Group header */}
-              <div className="flex items-center group/header w-full pl-3 pr-2 py-1 rounded-md hover:bg-muted/20 transition-colors">
+            <div key={key} className="space-y-0.5">
+              {/* Project row */}
+              <div
+                className={cn(
+                  'group/proj flex items-center gap-2 w-full pl-3 pr-2 py-1 text-xs rounded-md transition-colors hover:bg-muted/20',
+                  project
+                    ? 'text-muted-foreground hover:text-foreground'
+                    : 'text-muted-foreground/60'
+                )}
+              >
                 <button
-                  onClick={() => toggleGroup(group.name)}
-                  className="flex-1 flex items-center gap-2 text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider hover:text-foreground cursor-pointer text-left"
+                  type="button"
+                  onClick={() => toggleProject(key)}
+                  aria-expanded={expanded}
+                  className="flex flex-1 min-w-0 items-center gap-2 text-left cursor-pointer"
                 >
-                  {hasProjects || groupSessions.length > 0 ? (
-                    gExpanded ? (
-                      <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform duration-200" />
+                  {bucketSessions.length > 0 ? (
+                    expanded ? (
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
                     ) : (
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform duration-200" />
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
                     )
                   ) : (
                     <span className="w-3.5 shrink-0" />
                   )}
-                  <Users className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                  <span className="flex-1 text-left truncate">{group.name || 'UNGROUPED'}</span>
+                  <FolderIcon className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                  <span className="flex-1 truncate font-medium">{name}</span>
                 </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleNewSession(group.name)
-                  }}
-                  className="p-0.5 rounded hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground transition-colors cursor-pointer opacity-0 group-hover/header:opacity-100"
-                  title={`New chat in ${group.name || 'this group'}`}
-                >
-                  <Plus className="h-3 w-3" />
-                </button>
+                {project && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleNewSession(project)}
+                      disabled={!team}
+                      className="p-0.5 rounded hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground transition-colors cursor-pointer opacity-0 group-hover/proj:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                      title={
+                        team
+                          ? t('sessionTree.newInProject', { project: project.name, team })
+                          : t('sessionTree.noTeams')
+                      }
+                      aria-label={t('sessionTree.newInProject', {
+                        project: project.name,
+                        team: team || '',
+                      })}
+                    >
+                      <Plus className="h-3 w-3" />
+                    </button>
+                    <ProjectActions
+                      project={project}
+                      onEdit={() => openProjectDialog(project)}
+                      onDelete={() => setDeleteTarget(project)}
+                    />
+                  </>
+                )}
               </div>
 
-              {/* Children */}
-              {gExpanded && (
+              {/* Sessions in this project */}
+              {expanded && bucketSessions.length > 0 && (
                 <div className="space-y-0.5 mt-0.5">
-                  {hasProjects ? (
-                    <>
-                      {/* Projects & their sessions */}
-                      {group.projects.map((proj) => {
-                        const projKey = `${group.name}:${proj.id}`
-                        const projSessions = groupSessions.filter(
-                          (s) => s.project_path && pathsMatch(s.project_path, proj.path)
-                        )
-                        const pExpanded = isProjExp(projKey)
-
-                        return (
-                          <div key={proj.id} className="space-y-0.5">
-                            {/* Project row */}
-                            <div
-                              onClick={() => toggleProject(projKey)}
-                              className="group/proj flex items-center gap-2 w-full pl-[28px] pr-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/20 rounded-md transition-colors cursor-pointer relative"
-                            >
-                              {projSessions.length > 0 ? (
-                                pExpanded ? (
-                                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200" />
-                                ) : (
-                                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200" />
-                                )
-                              ) : (
-                                <span className="w-3.5 shrink-0" />
-                              )}
-                              <FolderOpen className="h-3.5 w-3.5 shrink-0 opacity-70 text-muted-foreground/60" />
-                              <span className="flex-1 text-left truncate font-medium">
-                                {proj.name}
-                              </span>
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  handleNewSession(group.name, proj.path)
-                                }}
-                                className="p-0.5 rounded hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground transition-colors cursor-pointer opacity-0 group-hover/proj:opacity-100"
-                                title={`New chat in ${proj.name}`}
-                              >
-                                <Plus className="h-3 w-3" />
-                              </button>
-                            </div>
-
-                            {/* Sessions under this project */}
-                            {pExpanded &&
-                              projSessions.length > 0 &&
-                              (() => {
-                                const listKey = sessionListKey(group.name, proj.id)
-                                const visible = projSessions.slice(0, VISIBLE_SESSION_COUNT)
-                                const hidden = projSessions.slice(VISIBLE_SESSION_COUNT)
-                                const listExpanded = isListExpanded(listKey)
-                                return (
-                                  <div className="space-y-0.5 mt-0.5">
-                                    {visible.map((s) => (
-                                      <TreeItem
-                                        key={s.id} draft={!!s.draft}
-                                        sessionId={s.id}
-                                        label={sessionLabel(s)}
-                                        isPast={s.name ? s.name.startsWith('Past') : false}
-                                        active={activeSessionId === s.id}
-                                        onClick={() => {
-                                          setActiveSession(s.id)
-                                          navigate(`/chat/${s.id}`)
-                                        }}
-                                        onDelete={(e) => handleDelete(e, s.id)}
-                                        disabled={!!streamingSessions[s.id]}
-                                        indent={2}
-                                      />
-                                    ))}
-                                    {listExpanded &&
-                                      hidden.map((s) => (
-                                        <TreeItem
-                                          key={s.id} draft={!!s.draft}
-                                          sessionId={s.id}
-                                          label={sessionLabel(s)}
-                                          isPast={s.name ? s.name.startsWith('Past') : false}
-                                          active={activeSessionId === s.id}
-                                          onClick={() => {
-                                            setActiveSession(s.id)
-                                            navigate(`/chat/${s.id}`)
-                                          }}
-                                          onDelete={(e) => handleDelete(e, s.id)}
-                                          disabled={!!streamingSessions[s.id]}
-                                          indent={2}
-                                        />
-                                      ))}
-                                    {hidden.length > 0 && (
-                                      <button
-                                        type="button"
-                                        onClick={() => toggleList(listKey)}
-                                        aria-expanded={listExpanded}
-                                        aria-label={
-                                          listExpanded
-                                            ? t('sessionTree.showLess')
-                                            : t('sessionTree.showMore', { count: hidden.length })
-                                        }
-                                        className="w-full flex items-center gap-1.5 pl-[44px] pr-3 py-1 rounded-md text-[11px] text-muted-foreground/60 hover:text-foreground hover:bg-muted/20 transition-colors cursor-pointer"
-                                      >
-                                        {listExpanded ? (
-                                          <ChevronUp className="h-3 w-3 shrink-0" />
-                                        ) : (
-                                          <ChevronDown className="h-3 w-3 shrink-0" />
-                                        )}
-                                        <span>
-                                          {listExpanded
-                                            ? t('sessionTree.showLess')
-                                            : t('sessionTree.showMore', { count: hidden.length })}
-                                        </span>
-                                      </button>
-                                    )}
-                                  </div>
-                                )
-                              })()}
-                          </div>
-                        )
-                      })}
-                      {/* Sessions without a matching project path (unassociated) */}
-                      {(() => {
-                        const unassociated = groupSessions.filter(
-                          (s) =>
-                            !s.project_path ||
-                            !group.projects.some((p) => pathsMatch(s.project_path!, p.path))
-                        )
-                        if (unassociated.length === 0) return null
-                        const listKey = sessionListKey(group.name)
-                        const visible = unassociated.slice(0, VISIBLE_SESSION_COUNT)
-                        const hidden = unassociated.slice(VISIBLE_SESSION_COUNT)
-                        const listExpanded = isListExpanded(listKey)
-                        return (
-                          <div className="space-y-0.5 mt-0.5">
-                            {visible.map((s) => (
-                              <TreeItem
-                                key={s.id} draft={!!s.draft}
-                                sessionId={s.id}
-                                label={sessionLabel(s)}
-                                isPast={s.name ? s.name.startsWith('Past') : false}
-                                active={activeSessionId === s.id}
-                                onClick={() => {
-                                  setActiveSession(s.id)
-                                  navigate(`/chat/${s.id}`)
-                                }}
-                                onDelete={(e) => handleDelete(e, s.id)}
-                                disabled={!!streamingSessions[s.id]}
-                                indent={1}
-                              />
-                            ))}
-                            {listExpanded &&
-                              hidden.map((s) => (
-                                <TreeItem
-                                  key={s.id} draft={!!s.draft}
-                                  sessionId={s.id}
-                                  label={sessionLabel(s)}
-                                  isPast={s.name ? s.name.startsWith('Past') : false}
-                                  active={activeSessionId === s.id}
-                                  onClick={() => {
-                                    setActiveSession(s.id)
-                                    navigate(`/chat/${s.id}`)
-                                  }}
-                                  onDelete={(e) => handleDelete(e, s.id)}
-                                  disabled={!!streamingSessions[s.id]}
-                                  indent={1}
-                                />
-                              ))}
-                            {hidden.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => toggleList(listKey)}
-                                aria-expanded={listExpanded}
-                                aria-label={
-                                  listExpanded
-                                    ? t('sessionTree.showLess')
-                                    : t('sessionTree.showMore', { count: hidden.length })
-                                }
-                                className="w-full flex items-center gap-1.5 pl-[28px] pr-3 py-1 rounded-md text-[11px] text-muted-foreground/60 hover:text-foreground hover:bg-muted/20 transition-colors cursor-pointer"
-                              >
-                                {listExpanded ? (
-                                  <ChevronUp className="h-3 w-3 shrink-0" />
-                                ) : (
-                                  <ChevronDown className="h-3 w-3 shrink-0" />
-                                )}
-                                <span>
-                                  {listExpanded
-                                    ? t('sessionTree.showLess')
-                                    : t('sessionTree.showMore', { count: hidden.length })}
-                                </span>
-                              </button>
-                            )}
-                          </div>
-                        )
-                      })()}
-                    </>
-                  ) : (
-                    <>
-                      {/* No projects: show sessions directly */}
-                      {(() => {
-                        const listKey = sessionListKey(group.name)
-                        const visible = groupSessions.slice(0, VISIBLE_SESSION_COUNT)
-                        const hidden = groupSessions.slice(VISIBLE_SESSION_COUNT)
-                        const listExpanded = isListExpanded(listKey)
-                        return (
-                          <div className="space-y-0.5 mt-0.5">
-                            {visible.map((s) => (
-                              <TreeItem
-                                key={s.id} draft={!!s.draft}
-                                sessionId={s.id}
-                                label={sessionLabel(s)}
-                                isPast={s.name ? s.name.startsWith('Past') : false}
-                                active={activeSessionId === s.id}
-                                onClick={() => {
-                                  setActiveSession(s.id)
-                                  navigate(`/chat/${s.id}`)
-                                }}
-                                onDelete={(e) => handleDelete(e, s.id)}
-                                disabled={!!streamingSessions[s.id]}
-                                indent={1}
-                              />
-                            ))}
-                            {listExpanded &&
-                              hidden.map((s) => (
-                                <TreeItem
-                                  key={s.id} draft={!!s.draft}
-                                  sessionId={s.id}
-                                  label={sessionLabel(s)}
-                                  isPast={s.name ? s.name.startsWith('Past') : false}
-                                  active={activeSessionId === s.id}
-                                  onClick={() => {
-                                    setActiveSession(s.id)
-                                    navigate(`/chat/${s.id}`)
-                                  }}
-                                  onDelete={(e) => handleDelete(e, s.id)}
-                                  disabled={!!streamingSessions[s.id]}
-                                  indent={1}
-                                />
-                              ))}
-                            {hidden.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => toggleList(listKey)}
-                                aria-expanded={listExpanded}
-                                aria-label={
-                                  listExpanded
-                                    ? t('sessionTree.showLess')
-                                    : t('sessionTree.showMore', { count: hidden.length })
-                                }
-                                className="w-full flex items-center gap-1.5 pl-[28px] pr-3 py-1 rounded-md text-[11px] text-muted-foreground/60 hover:text-foreground hover:bg-muted/20 transition-colors cursor-pointer"
-                              >
-                                {listExpanded ? (
-                                  <ChevronUp className="h-3 w-3 shrink-0" />
-                                ) : (
-                                  <ChevronDown className="h-3 w-3 shrink-0" />
-                                )}
-                                <span>
-                                  {listExpanded
-                                    ? t('sessionTree.showLess')
-                                    : t('sessionTree.showMore', { count: hidden.length })}
-                                </span>
-                              </button>
-                            )}
-                          </div>
-                        )
-                      })()}
-                    </>
+                  {visible.map((s) => renderSessionRow(s, showTeam))}
+                  {listExpanded && hidden.map((s) => renderSessionRow(s, showTeam))}
+                  {hidden.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleList(key)}
+                      aria-expanded={listExpanded}
+                      aria-label={
+                        listExpanded
+                          ? t('sessionTree.showLess')
+                          : t('sessionTree.showMore', { count: hidden.length })
+                      }
+                      className="w-full flex items-center gap-1.5 pl-[28px] pr-3 py-1 rounded-md text-[11px] text-muted-foreground/60 hover:text-foreground hover:bg-muted/20 transition-colors cursor-pointer"
+                    >
+                      {listExpanded ? (
+                        <ChevronUp className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3 shrink-0" />
+                      )}
+                      <span>
+                        {listExpanded
+                          ? t('sessionTree.showLess')
+                          : t('sessionTree.showMore', { count: hidden.length })}
+                      </span>
+                    </button>
                   )}
                 </div>
               )}
@@ -640,7 +561,167 @@ export function SessionTree() {
           )
         })}
       </div>
+    )
+  }
+
+  return (
+    <div className="space-y-0.5">
+      {/* Section header: the collapse toggle and the add-project action are
+          siblings (a button cannot contain a button). "Add project" lives
+          here, at a fixed place, instead of at the end of a list whose length
+          moves it — and it stays visible because it is the only way in. */}
+      <div
+        className={cn(
+          'flex items-center rounded-lg transition-all duration-150 w-full',
+          active ? 'bg-primary text-white shadow-sm' : 'text-foreground hover:bg-foreground/5'
+        )}
+      >
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          title={t('sidebar.newChatShortcut')}
+          className={cn(
+            'flex flex-1 min-w-0 items-center gap-2 pl-2.5 py-1.5 text-xs font-medium cursor-pointer text-left',
+            active ? 'font-semibold' : open ? '' : 'text-muted-foreground hover:text-foreground'
+          )}
+        >
+          <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+          <span className="flex-1 truncate">{t('sidebar.projects')}</span>
+          {sessionsLoading ? (
+            <Loader2
+              className="h-3 w-3 shrink-0 opacity-70 animate-spin"
+              aria-label={t('sessionTree.loading')}
+              role="status"
+            />
+          ) : open ? (
+            <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
+          ) : (
+            <ChevronRight className="h-3 w-3 shrink-0 opacity-70" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => openProjectDialog(null)}
+          title={t('sessionTree.addProject')}
+          aria-label={t('sessionTree.addProject')}
+          className={cn(
+            'mx-1 p-1 rounded-md transition-colors cursor-pointer',
+            active
+              ? 'text-white/80 hover:text-white hover:bg-white/15'
+              : 'text-muted-foreground/70 hover:text-foreground hover:bg-foreground/10'
+          )}
+        >
+          <FolderPlus className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {open && <div className="pr-1 py-1">{renderBody()}</div>}
+      {projectDialogs}
     </div>
+  )
+}
+
+// ─── Project row actions (edit / delete) ──────────────────────────────────
+function ProjectActions({
+  project,
+  onEdit,
+  onDelete,
+}: {
+  project: Project
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  const { t } = useTranslation()
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  // The menu is portaled with fixed coordinates: the sidebar scrolls and would
+  // clip an absolutely positioned menu near its bottom edge.
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+
+  useEffect(() => {
+    if (!pos) return
+    const onPointer = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest('[data-project-menu]')) setPos(null)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPos(null)
+    }
+    document.addEventListener('mousedown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [pos])
+
+  const toggle = () => {
+    if (pos) {
+      setPos(null)
+      return
+    }
+    const rect = buttonRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const width = 160
+    setPos({
+      top: Math.min(rect.bottom + 4, window.innerHeight - 88),
+      left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
+    })
+  }
+
+  const choose = (action: () => void) => {
+    setPos(null)
+    action()
+  }
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        data-project-menu
+        onClick={toggle}
+        aria-haspopup="menu"
+        aria-expanded={!!pos}
+        aria-label={t('sessionTree.projectActions', { project: project.name })}
+        className={cn(
+          'p-0.5 rounded hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground transition-colors cursor-pointer focus-visible:opacity-100',
+          pos
+            ? 'opacity-100'
+            : 'opacity-0 group-hover/proj:opacity-100 [@media(hover:none)]:opacity-100'
+        )}
+      >
+        <MoreHorizontal className="h-3 w-3" />
+      </button>
+      {pos &&
+        createPortal(
+          <div
+            data-project-menu
+            role="menu"
+            className="fixed z-50 w-40 rounded-lg border border-border bg-popover p-1 shadow-lg"
+            style={{ top: pos.top, left: pos.left }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => choose(onEdit)}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-foreground hover:bg-muted cursor-pointer"
+            >
+              <Pencil className="h-3 w-3" />
+              {t('sessionTree.editProject')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => choose(onDelete)}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-destructive hover:bg-destructive/10 cursor-pointer"
+            >
+              <Trash2 className="h-3 w-3" />
+              {t('sessionTree.deleteProject')}
+            </button>
+          </div>,
+          document.body
+        )}
+    </>
   )
 }
 
@@ -648,6 +729,7 @@ export function SessionTree() {
 function TreeItem({
   icon: Icon,
   label,
+  meta,
   active,
   onClick,
   onDelete,
@@ -662,6 +744,8 @@ function TreeItem({
 }: {
   icon?: typeof Bot
   label: string
+  /** Secondary text after the label, e.g. the team of a session. */
+  meta?: string
   active: boolean
   onClick: () => void
   onDelete?: (e: React.MouseEvent) => void
@@ -724,7 +808,9 @@ function TreeItem({
                 {busy && (
                   <Loader2
                     role="status"
-                    aria-label={t(busy === 'delegating' ? 'sessionTree.delegating' : 'sessionTree.working')}
+                    aria-label={t(
+                      busy === 'delegating' ? 'sessionTree.delegating' : 'sessionTree.working'
+                    )}
                     data-testid="session-busy"
                     className={cn(
                       'mr-1.5 -mt-px inline-block h-3 w-3 animate-spin align-middle',
@@ -733,6 +819,11 @@ function TreeItem({
                   />
                 )}
                 {label}
+                {meta && (
+                  <span className="ml-1.5 align-middle text-[10px] font-normal text-muted-foreground/60">
+                    {meta}
+                  </span>
+                )}
                 {draft && (
                   <span className="ml-1.5 align-middle inline-block px-1.5 py-px rounded text-[9px] font-medium bg-muted-foreground/10 text-muted-foreground/70">
                     {t('sessionTree.draftBadge')}
@@ -755,7 +846,7 @@ function TreeItem({
         <button
           onClick={onDelete}
           disabled={disabled}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground/30 opacity-0 group-hover:opacity-100 transition-all cursor-pointer disabled:opacity-0 z-10"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground/30 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-all cursor-pointer disabled:opacity-0 z-10"
           title="Delete chat"
         >
           <Trash2 className="h-3.5 w-3.5" />

@@ -6,7 +6,7 @@ import { useConnectionStore } from '@/stores/connectionStore'
 import { Sidebar } from './Sidebar'
 import { SafetyTab } from './settings/SafetyTab'
 
-vi.mock('./SessionTree', () => ({ SessionTree: () => null }))
+vi.mock('./SessionTree', () => ({ SessionTree: () => <div data-testid="session-tree" /> }))
 vi.mock('@/lib/i18n', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
@@ -45,18 +45,19 @@ it('keeps core navigation and safety settings usable without simulation', async 
     ['sidebar.assistant', '/assistant'],
     ['sidebar.scheduledTasks', '/cron'],
     ['sidebar.usageStats', '/stats'],
-    ['chat.newChat', '/chat'],
   ]) {
     await user.click(screen.getByRole('button', { name, exact: true }))
     expect(screen.getByTestId('current-route')).toHaveTextContent(path)
   }
+  // Work starts inside a project, not from a global "new chat" button.
+  expect(screen.queryByRole('button', { name: 'chat.newChat' })).not.toBeInTheDocument()
+  expect(screen.getByTestId('session-tree')).toBeInTheDocument()
   expect.soft(screen.queryByRole('button', { name: 'sidebar.simulations' })).not.toBeInTheDocument()
 
   await user.click(screen.getByTitle('sidebar.settings'))
   for (const name of [
     'general',
     'connection',
-    'projects',
     'models',
     'memory',
     'safety',
@@ -66,6 +67,8 @@ it('keeps core navigation and safety settings usable without simulation', async 
   ]) {
     expect(screen.getByRole('button', { name: `sidebar.${name}`, exact: true })).toBeInTheDocument()
   }
+  // Projects are managed in the sidebar, not in settings.
+  expect(screen.queryByRole('button', { name: 'sidebar.projects', exact: true })).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'sidebar.safety', exact: true }))
   expect(screen.getByTestId('current-route')).toHaveTextContent('/settings/safety')
   expect(await screen.findByRole('heading', { name: 'config.toolsTitle' })).toBeInTheDocument()

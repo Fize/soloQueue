@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, lazy, Suspense, Component, type ErrorInfo, type ReactNode } from 'react'
-import { HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { HashRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { fetchNewChatContext } from '@/lib/projectTeams'
 import { cn } from '@/lib/utils'
 import { PanelRightOpen, Loader2 } from 'lucide-react'
 import { Sidebar } from '@/components/Sidebar'
@@ -45,9 +46,6 @@ const CapabilitiesTab = lazy(() =>
 )
 const ChannelsTab = lazy(() =>
   import('@/components/settings/ChannelsTab').then((m) => ({ default: m.ChannelsTab }))
-)
-const ProjectsTab = lazy(() =>
-  import('@/components/settings/ProjectsTab').then((m) => ({ default: m.ProjectsTab }))
 )
 const ConnectionTab = lazy(() =>
   import('@/components/settings/ConnectionTab').then((m) => ({ default: m.ConnectionTab }))
@@ -152,18 +150,43 @@ function App() {
     setSidebarCollapsed(!sidebarCollapsed)
   }, [sidebarCollapsed, setSidebarCollapsed])
 
+  // New chat in the project in view (or the last used one) with that project's
+  // default team — no selection step. ⌘/Ctrl+N belongs to the browser and
+  // cannot be intercepted, so this uses ⌘/Ctrl+Shift+O.
+  const navigate = useNavigate()
+  const startNewChat = useCallback(async () => {
+    const { sessions, activeSessionId, beginDraft } = useChatStore.getState()
+    const inView = sessions.find((s) => s.id === activeSessionId)?.project_path || ''
+    try {
+      const ctx = await fetchNewChatContext(inView, sessions)
+      if (!ctx) {
+        navigate('/chat')
+        return
+      }
+      navigate(`/chat/${beginDraft(ctx.group, ctx.projectPath)}`)
+    } catch {
+      navigate('/chat')
+    }
+  }, [navigate])
+
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       const typing = target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName || '')
-      if (!typing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
+      const mod = event.metaKey || event.ctrlKey
+      if (!typing && mod && event.key.toLowerCase() === 'b') {
         event.preventDefault()
         toggleCollapse()
+      }
+      // Works while typing too: it is a chord, not a character.
+      if (mod && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'o') {
+        event.preventDefault()
+        void startNewChat()
       }
     }
     window.addEventListener('keydown', onShortcut)
     return () => window.removeEventListener('keydown', onShortcut)
-  }, [toggleCollapse])
+  }, [toggleCollapse, startNewChat])
 
   useEffect(() => {
     // Transient redirect routes (launch root, /new-chat) must never clobber
@@ -347,7 +370,8 @@ function App() {
                     <Route path="storage" element={<StorageTab />} />
                     <Route path="general" element={<GeneralTab />} />
                     <Route path="connection" element={<ConnectionTab />} />
-                    <Route path="projects" element={<ProjectsTab />} />
+                    {/* Projects are managed in the sidebar, where they are used. */}
+                    <Route path="projects" element={<Navigate to="/chat" replace />} />
                     <Route path="models" element={<ModelsTab />} />
                     <Route path="memory" element={<MemoryTab />} />
                     <Route path="safety" element={<SafetyTab />} />

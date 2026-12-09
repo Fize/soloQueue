@@ -12,7 +12,6 @@ export function SettingsLayout() {
     '/settings/general': t('sidebar.general'),
     '/settings/storage': t('storage.title'),
     '/settings/connection': t('connection.title'),
-    '/settings/projects': t('projects.title'),
     '/settings/models': t('sidebar.models'),
     '/settings/memory': t('sidebar.memory'),
     '/settings/safety': t('sidebar.safety'),

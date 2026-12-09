@@ -550,28 +550,40 @@ func (m *Mux) handleDeleteL2Session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Try in-memory removal first.
-	if err := m.l2Store.Remove(r.Context(), id); err != nil {
-		// Session not in memory — try removing from disk directly.
-		tlDir := filepath.Join(m.workDir, "logs", "timelines", "l2-"+id)
-		if info, statErr := os.Stat(tlDir); statErr == nil && info.IsDir() {
-			if err := os.RemoveAll(tlDir); err != nil {
-				m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-				return
-			}
-			m.writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+	if err := m.removeL2Session(r.Context(), id); err != nil {
+		if errors.Is(err, errL2SessionNotFound) {
+			m.writeJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
 			return
 		}
-		m.writeJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
+		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 
 	m.writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+var errL2SessionNotFound = errors.New("session not found")
+
+// removeL2Session destroys a live L2 session (cancelling its work) and deletes
+// its timeline; a session that only exists on disk has its timeline removed.
+func (m *Mux) removeL2Session(ctx context.Context, id string) error {
+	if err := m.l2Store.Remove(ctx, id); err == nil {
+		return nil
+	}
+	// Session not in memory — remove it from disk directly.
+	tlDir := filepath.Join(m.workDir, "logs", "timelines", "l2-"+id)
+	info, statErr := os.Stat(tlDir)
+	if statErr != nil || !info.IsDir() {
+		return errL2SessionNotFound
+	}
+	return os.RemoveAll(tlDir)
+}
+
 // ─── L2 Groups ──────────────────────────────────────────────────────────────
 
-// handleListL2Groups returns the available leader groups for L2 session creation.
+// handleListL2Groups returns the teams that can run an L2 conversation: those
+// with a leader. Sessions of a deleted team are kept as read-only history and
+// deliberately do not keep that team selectable — BuildL2 cannot start it.
 func (m *Mux) handleListL2Groups(w http.ResponseWriter, r *http.Request) {
 	var groups []string
 	seen := map[string]bool{}
@@ -582,12 +594,6 @@ func (m *Mux) handleListL2Groups(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[key] = true
 		groups = append(groups, name)
-	}
-	if m.l2Store != nil {
-		// Existing sessions stay selectable even if their team file was removed.
-		for _, s := range m.l2Store.List() {
-			add(s.Group)
-		}
 	}
 	// Teams are read per request: a team installed at runtime must be
 	// selectable without restarting the backend.

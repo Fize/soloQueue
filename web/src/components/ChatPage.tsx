@@ -31,8 +31,9 @@ import { useResizablePanes } from "@/hooks/useResizablePanes";
 import { SessionInspectorPanel } from "./chat/SessionInspectorPanel";
 import type { PreviewCommentSnapshot } from "@/types/annotation";
 import { 
-  listL2Groups, listProjects, getTeams, getSkills, listAgents,
+  listL2Groups, listProjects, getSkills, listAgents,
 } from "@/lib/api";
+import { isRetiredTeam, resolveNewChatContext } from "@/lib/projectTeams";
 import { ChatDesignPanel } from "@/components/ChatDesignPanel";
 import { AgentWorkingIndicator } from "@/components/chat/AgentWorkingIndicator";
 import { useStickToBottom } from "@/hooks/useStickToBottom";
@@ -172,9 +173,6 @@ export function ChatPage() {
   const [groupsError, setGroupsError] = useState<string | null>(null);
   const [groupsReloadKey, setGroupsReloadKey] = useState(0);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [teamProjectsMap, setTeamProjectsMap] = useState<
-    Record<string, Project[]>
-  >({});
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [registeredAgents, setRegisteredAgents] = useState<AgentResponse[]>([]);
 
@@ -193,10 +191,9 @@ export function ChatPage() {
     setGroupsError(null);
     async function loadInitialData() {
       try {
-        const [groupNames, projs, teamsData, skillsResp, agentsResp] = await Promise.all([
+        const [groupNames, projs, skillsResp, agentsResp] = await Promise.all([
           listL2Groups(),
           listProjects(),
-          getTeams().catch(() => ({ teams: [] })),
           getSkills().catch(() => ({ skills: [], total: 0 })),
           listAgents().catch(() => []),
         ]);
@@ -208,30 +205,10 @@ export function ChatPage() {
         setProjects(projs);
         setSkills(skillsResp.skills || []);
         setRegisteredAgents(agentsResp);
-
-        const projectMap = new Map(projs.map((p) => [p.id, p]));
-        const groupProjects: Record<string, Project[]> = {};
-        for (const team of (teamsData as any).teams || []) {
-          if (team.projects && Array.isArray(team.projects)) {
-            for (const pid of team.projects) {
-              const proj = projectMap.get(pid);
-              if (proj) {
-                if (!groupProjects[team.name]) groupProjects[team.name] = [];
-                groupProjects[team.name].push(proj);
-              }
-            }
-          }
-          // Fallback: if team has no linked projects, assign all known projects
-          if (!groupProjects[team.name] || groupProjects[team.name].length === 0) {
-            groupProjects[team.name] = [...projs];
-          }
-        }
-        setTeamProjectsMap(groupProjects);
       } catch (err) {
         console.error("Failed to load welcome screen options:", err);
         if (active) {
           setL2Groups([]);
-          setTeamProjectsMap({});
           setGroupsError(t('chat.teamLoadFailed'));
           setGroupsLoading(false);
         }
@@ -300,6 +277,15 @@ export function ChatPage() {
   const activeGroup = activeSession?.group ?? null;
   const activeProjectPath = activeSession?.project_path ?? null;
   const isL1Session = activeSessionId === "l1";
+  // A session whose team was deleted stays readable as history but cannot run
+  // another turn (the backend has no leader to start). Only decided once the
+  // team list loaded successfully, so a slow or failed load never locks a chat.
+  const retiredTeam =
+    !isL1Session &&
+    !!activeSession &&
+    !groupsLoading &&
+    !groupsError &&
+    isRetiredTeam(activeSession.group, l2Groups);
 
   useEffect(() => {
     if (!activeSessionId || sessionsLoading || !sessionsLoaded || !activeSession) return;
@@ -365,18 +351,24 @@ export function ChatPage() {
     }
   }, [hasActiveSession, activeGroup, activeProjectPath, l2Groups, activeDraft]);
 
-  // Keep local as the default while clearing project selections that no
-  // longer belong to the selected group.
+  // The bare welcome screen (no session, no placeholder) starts where the user
+  // last worked: the most recently used project with its default team. Applied
+  // once per visit so later list refreshes never undo a choice the user made.
+  const welcomeDefaultsAppliedRef = useRef(false);
   useEffect(() => {
-    if (selectedGroup) {
-      const groupProjs = teamProjectsMap[selectedGroup] || [];
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setSelectedProjectPath((prevPath) => {
-        if (!prevPath) return "";
-        return groupProjs.some((p) => pathsMatch(p.path, prevPath)) ? prevPath : "";
-      });
+    if (hasActiveSession || activeDraft || activeSessionId) {
+      welcomeDefaultsAppliedRef.current = false;
+      return;
     }
-  }, [selectedGroup, teamProjectsMap]);
+    if (welcomeDefaultsAppliedRef.current) return;
+    if (groupsLoading || !sessionsLoaded || l2Groups.length === 0) return;
+    welcomeDefaultsAppliedRef.current = true;
+    const ctx = resolveNewChatContext("", sessions, l2Groups, projects);
+    if (!ctx) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelectedGroup(ctx.group);
+    setSelectedProjectPath(ctx.projectPath);
+  }, [hasActiveSession, activeDraft, activeSessionId, groupsLoading, sessionsLoaded, l2Groups, sessions, projects]);
 
   const selectedProject = projects.find((p) => pathsMatch(p.path, selectedProjectPath));
 
@@ -670,7 +662,6 @@ export function ChatPage() {
     groupsError,
     onRetryGroups: () => setGroupsReloadKey((value) => value + 1),
     projects,
-    teamProjectsMap,
     selectedGroup,
     selectedProjectPath,
     onGroupChange: setSelectedGroup,
@@ -996,6 +987,15 @@ export function ChatPage() {
 
                 <div className="chat-composer px-6" data-chat-composer>
                   <div className="mx-auto w-full px-8" style={{ maxWidth: messageMaxWidth }}>
+                    {retiredTeam ? (
+                      <div
+                        role="status"
+                        data-testid="retired-team-notice"
+                        className="mb-4 rounded-xl border border-border/50 bg-muted/30 px-4 py-3 text-xs text-muted-foreground"
+                      >
+                        {t('chat.retiredTeamNotice', { team: activeSession?.group ?? '' })}
+                      </div>
+                    ) : (
                     <ChatInput
                       {...sharedInputProps}
                       activeSessionId={activeSessionId || undefined}
@@ -1009,6 +1009,7 @@ export function ChatPage() {
                       modelName={inputModelName}
                       taskLevel={inputTaskLevel}
                     />
+                    )}
                   </div>
                 </div>
               </>

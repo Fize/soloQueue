@@ -2,11 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import {
-  FolderOpen,
   HardDrive,
   Settings,
-  ChevronDown,
-  ChevronRight,
   User,
   Sparkles,
   Clock,
@@ -15,19 +12,16 @@ import {
   MessageSquare,
   ArrowLeft,
   Bot,
-  Plus,
   Wifi,
   BarChart2,
   Cpu,
   Brain,
   Shield,
-  Loader2,
   PanelLeftClose,
 } from 'lucide-react'
 import { cycleTheme } from '@/lib/theme'
 import { SessionTree } from './SessionTree'
 import { useUIStore } from '@/stores/uiStore'
-import { useChatStore } from '@/stores/chatStore'
 import { useTranslation } from '@/lib/i18n'
 
 const mainNav = [
@@ -39,7 +33,6 @@ const systemSettings = [
   { to: '/settings/storage', icon: HardDrive, key: 'storage.title' as const },
   { to: '/settings/general', icon: Settings, key: 'sidebar.general' as const },
   { to: '/settings/connection', icon: Wifi, key: 'sidebar.connection' as const },
-  { to: '/settings/projects', icon: FolderOpen, key: 'sidebar.projects' as const },
 ]
 
 const engineSettings = [
@@ -68,7 +61,6 @@ export function Sidebar({
   const navigate = useNavigate()
   const lastAppRoute = useRef('/chat')
   const { theme: themeMode, setTheme } = useUIStore()
-  const sessionsLoading = useChatStore((s) => s.sessionsLoading)
   const { t } = useTranslation()
   const [chatOpen, setChatOpen] = useState(
     location.pathname.startsWith('/chat') || location.pathname === '/new-chat'
@@ -142,7 +134,6 @@ export function Sidebar({
           setChatOpen={setChatOpen}
           onNav={handleNav}
           narrow={false}
-          sessionsLoading={sessionsLoading}
         />
       )}
 
@@ -198,14 +189,12 @@ function NavView({
   setChatOpen,
   onNav,
   narrow,
-  sessionsLoading,
 }: {
   location: ReturnType<typeof useLocation>
   chatOpen: boolean
   setChatOpen: (v: boolean) => void
   onNav: (to: string) => void
   narrow: boolean
-  sessionsLoading: boolean
 }) {
   const showText = !narrow
   const { t } = useTranslation()
@@ -213,35 +202,9 @@ function NavView({
     <>
       {/* Navigation list */}
       <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 space-y-1">
-        {/* New Chat — top nav item, navigates to home. Active only on the
-            bare /chat welcome screen; once inside a session (/chat/:id) the
-            session tree header takes the active state so the two
-            buttons don't both highlight at once. */}
-        {(() => {
-          const item = { to: '/chat', icon: Plus, key: 'chat.newChat' as const }
-          const active =
-            location.pathname === '/chat' || location.pathname === '/chat/'
-          return (
-            <div key={item.to}>
-              <button
-                onClick={() => onNav(item.to)}
-                className={cn(
-                  'flex items-center rounded-xl text-xs font-medium transition-all duration-150 cursor-pointer',
-                  narrow ? 'w-full justify-center px-0 py-2' : 'w-full gap-2 px-2.5 py-1.5',
-                  active
-                    ? 'border border-primary/20 bg-primary/10 text-foreground font-semibold'
-                    : 'border border-primary/20 bg-primary/8 text-primary hover:bg-primary/15'
-                )}
-                title={narrow ? t(item.key) : undefined}
-              >
-                <item.icon className="h-3.5 w-3.5 shrink-0" />
-                {showText && <span className="whitespace-nowrap">{t(item.key)}</span>}
-              </button>
-            </div>
-          )
-        })()}
-
-        {/* Assistant — moved below New Chat, above the chat tree */}
+        {/* Assistant — pinned first: the one contact that spans every
+            project and channel. There is no global "new chat" button: work
+            starts inside a project (its + button, or the new-chat shortcut). */}
         {(() => {
           const item = { to: '/assistant', icon: Bot, key: 'sidebar.assistant' as const };
           const active = location.pathname.startsWith(item.to);
@@ -265,46 +228,17 @@ function NavView({
           );
         })()}
 
-        {/* Chats tree — toggle only, no navigation. Active on /chat/:id
-            (i.e. inside a session) and /agents/*; not active on bare /chat
-            because that route belongs to the "New Chat" button above.
-            When sessionsLoading is true we swap the chevron for a small
-            spinner so the user gets immediate visual feedback that the
-            data is on its way. */}
+        {/* Projects section — the tree owns its header (collapse toggle +
+            add project) so project dialogs work while the list is collapsed. */}
         {showText && (
-          <div className="mt-3 space-y-0.5 border-t border-border/25 pt-3">
-            <button
-              onClick={() => setChatOpen(!chatOpen)}
-              className={cn(
-                'flex items-center rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer w-full gap-2 px-2.5 py-1.5',
-                (location.pathname.startsWith('/chat/') ||
-                  location.pathname.startsWith('/agents'))
-                  ? 'bg-primary text-white shadow-sm font-semibold'
-                  : chatOpen
-                    ? 'text-foreground hover:bg-foreground/5'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-foreground/5'
-              )}
-            >
-              <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-              <span className="flex-1 text-left">{t('chat.title')}</span>
-              {sessionsLoading ? (
-                <Loader2
-                  className="h-3 w-3 shrink-0 text-muted-foreground animate-spin"
-                  aria-label={t('sessionTree.loading')}
-                  role="status"
-                />
-              ) : chatOpen ? (
-                <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-              ) : (
-                <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
-              )}
-            </button>
-
-            {chatOpen && (
-              <div className="pr-1 py-1">
-                <SessionTree />
-              </div>
-            )}
+          <div className="mt-3 border-t border-border/25 pt-3">
+            <SessionTree
+              open={chatOpen}
+              onToggle={() => setChatOpen(!chatOpen)}
+              active={
+                location.pathname.startsWith('/chat') || location.pathname.startsWith('/agents')
+              }
+            />
           </div>
         )}
 

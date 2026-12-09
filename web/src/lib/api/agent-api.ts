@@ -266,8 +266,13 @@ export async function updateProject(
   });
 }
 
-export async function deleteProject(id: string): Promise<void> {
-  await request(`/projects/${encodeURIComponent(id)}`, { method: "DELETE" });
+/** Deletes a project and every session in its directory; files are kept. */
+export async function deleteProject(id: string): Promise<{ sessionsDeleted: number }> {
+  const data = await request<{ sessions_deleted?: number }>(
+    `/projects/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+  return { sessionsDeleted: data?.sessions_deleted ?? 0 };
 }
 
 export async function getProjectBranches(projectId: string): Promise<string[]> {

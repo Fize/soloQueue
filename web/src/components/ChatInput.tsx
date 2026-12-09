@@ -36,7 +36,6 @@ export interface ChatInputProps {
   showL2Selectors?: boolean
   groups?: string[]
   projects?: Project[]
-  teamProjectsMap?: Record<string, Project[]>
   groupsLoading?: boolean
   groupsError?: string | null
   onRetryGroups?: () => void
@@ -114,7 +113,6 @@ export function ChatInput({
   showL2Selectors = false,
   groups = [],
   projects = [],
-  teamProjectsMap = {},
   groupsLoading = false,
   groupsError = null,
   onRetryGroups,
@@ -386,10 +384,8 @@ export function ChatInput({
     }
   }, [selectedProjectPath, projects, activeSessionId, readOnlySelectors])
 
-  const filteredProjects = useMemo(() => {
-    if (!selectedGroup || !teamProjectsMap) return []
-    return teamProjectsMap[selectedGroup] || []
-  }, [selectedGroup, teamProjectsMap])
+  // Teams are not bound to projects: every team can work in every project.
+  const filteredProjects = projects
 
   // An empty path represents the agent's local default workspace. Preserve it
   // instead of forcing every new session onto the first configured project.

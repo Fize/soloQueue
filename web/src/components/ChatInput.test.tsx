@@ -52,7 +52,6 @@ function renderInput(overrides: Partial<React.ComponentProps<typeof ChatInput>> 
     showL2Selectors: true,
     groups: ['dev'],
     projects: [project],
-    teamProjectsMap: { dev: [project] },
     selectedGroup: 'dev',
     selectedProjectPath: '',
     onGroupChange: vi.fn(),
@@ -225,7 +224,6 @@ describe('ChatInput workspace selector', () => {
 
     renderInput({
       projects: [tildeProject],
-      teamProjectsMap: { dev: [tildeProject] },
       selectedProjectPath: '/Users/developer/projects/one',
       onProjectChange,
     })

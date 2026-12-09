@@ -486,6 +486,22 @@ describe("ChatPage", () => {
     });
   });
 
+  it("keeps a deleted team's chat readable but not continuable", async () => {
+    chatStoreState.sessions[0].group = "retired";
+    chatStoreState.messages["channel-l2"] = [{
+      id: "user-1",
+      role: "user",
+      timestamp: "2026-10-13T15:42:00+08:00",
+      segments: [{ type: "content", text: "earlier work" }],
+    }];
+
+    render(<ChatPage />);
+
+    expect(await screen.findByTestId("retired-team-notice")).toHaveTextContent("chat.retiredTeamNotice");
+    expect(screen.getByText("earlier work")).toBeInTheDocument();
+    expect(screen.queryByTestId("chat-input")).not.toBeInTheDocument();
+  });
+
   it("does not attach an unscoped L2 channel stream to local history", async () => {
     render(<ChatPage />);
 
