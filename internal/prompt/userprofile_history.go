@@ -43,9 +43,9 @@ func (p *PromptConfig) snapshotUserProfile(content string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create history dir: %w", err)
 	}
-	name := fmt.Sprintf("user-%s.md", time.Now().UTC().Format("20060102T150405.000000000"))
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-		return fmt.Errorf("write snapshot: %w", err)
+	stamp := time.Now().UTC().Format("20060102T150405.000000000")
+	if err := writeNewSnapshot(dir, stamp, content); err != nil {
+		return err
 	}
 	snaps := p.userProfileSnapshots()
 	for len(snaps) > MaxUserProfileHistory {
@@ -53,6 +53,33 @@ func (p *PromptConfig) snapshotUserProfile(content string) error {
 		snaps = snaps[1:]
 	}
 	return nil
+}
+
+// writeNewSnapshot creates a snapshot file whose name sorts after every earlier
+// one. Clocks with coarse resolution (notably Windows) can return the same
+// timestamp for consecutive saves, so a fixed-width sequence breaks ties and
+// O_EXCL guarantees an existing snapshot is never overwritten.
+func writeNewSnapshot(dir, stamp, content string) error {
+	for seq := 0; seq < 10000; seq++ {
+		path := filepath.Join(dir, fmt.Sprintf("user-%s-%04d.md", stamp, seq))
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("write snapshot: %w", err)
+		}
+		_, werr := f.WriteString(content)
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			_ = os.Remove(path)
+			return fmt.Errorf("write snapshot: %w", werr)
+		}
+		return nil
+	}
+	return fmt.Errorf("write snapshot: too many snapshots at %s", stamp)
 }
 
 // userProfileSnapshots lists snapshot paths, oldest first.

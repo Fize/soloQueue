@@ -2,6 +2,8 @@ package prompt
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -243,5 +245,30 @@ func TestPatchPromptsTellTheModelTheBudget(t *testing.T) {
 		if !strings.Contains(sys, "recommended size") || !strings.Contains(sys, "prefer replace over append") {
 			t.Errorf("system prompt must ask for budget-aware changes: %q", sys)
 		}
+	}
+}
+
+func TestUserProfileSnapshotsSurviveIdenticalTimestamps(t *testing.T) {
+	dir := t.TempDir()
+	const stamp = "20260101T000000.000000000"
+	for _, v := range []string{"first", "second", "third"} {
+		if err := writeNewSnapshot(dir, stamp, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries { // os.ReadDir returns entries sorted by name
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, string(b))
+	}
+	if strings.Join(got, ",") != "first,second,third" {
+		t.Fatalf("snapshots in name order = %v, want first,second,third", got)
 	}
 }
