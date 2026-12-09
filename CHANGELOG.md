@@ -4,21 +4,55 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ## [Unreleased]
 
+## [0.5.0-rc.2] - 2026-12-09
+
+### Added
+
+- Long-idle sessions now compact their context in the background while you are away, instead of when you next send a message; the incoming request never waits for compaction.
+- Chat shows reasoning token counts, and call details report the input items an OpenAI Responses provider removed or rewrote before sampling.
+- QQ built-in emoji arrive as readable `[name]` placeholders instead of raw face tags.
+
 ### Changed
 
 - Scheduled tasks choose a model (and optionally a thinking effort) instead of a task type. A task without a model follows the default model at run time, optionally with its own effort in place of the default effort; a task whose chosen model is later disabled or removed fails with `model_unavailable` rather than switching models.
+- Model route and scheduled-task editors use a shared model picker with provider colours.
+- Projects are created and edited from the sidebar instead of a Settings tab.
+
+### Fixed
+
+- An image produced by the image tool is no longer delivered to the user a second time when the agent also sends it with SendFile.
+- The chat view keeps following new output only while you are at the bottom, and stops when you scroll up.
+- User profile undo history no longer loses snapshots when two saves share a timestamp, which happened on Windows.
 
 ### Compatibility notes
 
 - Existing scheduled tasks migrate to "default model", which is what every task type already ran on. The `task_type` field is removed from the cron HTTP API and the `manage_cron` tool (replaced by `provider_id`/`model_id`/`reasoning_effort` and `model`/`reasoning_effort`), and cron runs no longer carry a task type in usage statistics or execution history.
+- Memory no longer has a project scope. Project-scoped L1 memories migrate to the global scope on first start.
+- Deleting a project now deletes its sessions as well, and the delete API reports `sessions_deleted`.
+
+### 新增
+
+- 长时间空闲的会话会在你离开期间于后台压缩上下文，而不是等到你下次发消息时才压缩；新请求不会等待压缩完成。
+- 聊天中显示推理 token 数；调用详情会展示 OpenAI Responses 服务商在采样前删除或改写的输入项。
+- QQ 内置表情显示为可读的 `[名称]` 占位，而不是原始表情标签。
 
 ### 变更
 
 - 定时任务改为选择模型（可选思考强度），不再选择任务类型。未选模型的任务在执行时使用默认模型，也可单独指定思考强度以替代默认强度；所选模型之后被禁用或删除时，执行会以 `model_unavailable` 失败，而不是改用其他模型。
+- 模型路由和定时任务编辑器改用统一的模型选择器，并按服务商着色。
+- 项目改为在侧边栏中创建和编辑，不再放在设置页。
+
+### 修复
+
+- 图片工具生成的图片，在智能体又用 SendFile 发送时，不会再重复发给用户。
+- 聊天视图只在你停留在底部时跟随新输出，向上滚动后停止跟随。
+- 用户画像的撤销历史在两次保存时间戳相同时不再丢失快照（Windows 上会出现）。
 
 ### 兼容性说明
 
 - 现有定时任务迁移为“默认模型”，这与此前所有任务类型实际使用的模型一致。定时任务 HTTP 接口和 `manage_cron` 工具移除 `task_type` 字段（分别改为 `provider_id`/`model_id`/`reasoning_effort` 与 `model`/`reasoning_effort`），定时任务的执行不再在用量统计和执行历史中记录任务类型。
+- 记忆不再有项目作用域。项目级 L1 记忆会在首次启动时迁移到全局作用域。
+- 删除项目时会一并删除其会话，删除接口会返回 `sessions_deleted`。
 
 ## [0.5.0-rc.1] - 2026-12-03
 
