@@ -49,7 +49,8 @@ node_modules/
 package-lock.json
 dist
 dist-ssr
-*.tsbuildinfoskills/
+*.tsbuildinfo
+skills/
 .pnpm-store/
 .codegraph/
 .waveloom/
