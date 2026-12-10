@@ -98,6 +98,34 @@ type ModelOverridable interface {
 	SetModelOverride(params *ModelOverrideParams)
 }
 
+// ModelPinner is optionally implemented by delegation targets that run on a
+// model of their own. PinnedModelOverride returns nil when the target inherits
+// the caller's model.
+type ModelPinner interface {
+	PinnedModelOverride() *ModelOverrideParams
+}
+
+// ContextForDelegateTarget returns the context a delegated task runs under. A
+// target with its own model replaces the caller's model override, so a team
+// leader keeps its configured model under any L1 model choice, and a member
+// with its own model keeps it under its leader's. A target without one inherits
+// the caller's override unchanged. The caller's task type is kept either way.
+func ContextForDelegateTarget(ctx context.Context, target any) context.Context {
+	pinner, ok := target.(ModelPinner)
+	if !ok {
+		return ctx
+	}
+	pinned := pinner.PinnedModelOverride()
+	if pinned == nil {
+		return ctx
+	}
+	next := *pinned
+	if inherited := ModelOverrideFromContext(ctx); inherited != nil {
+		next.TaskType = inherited.TaskType
+	}
+	return ContextWithModelOverride(ctx, &next)
+}
+
 // ─── Transcript Sink ─────────────────────────────────────────────────────────
 
 // TranscriptSink receives agent events at the moment they are produced, before

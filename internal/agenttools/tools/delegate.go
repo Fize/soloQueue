@@ -425,6 +425,8 @@ func (dt *DelegateTool) Execute(ctx context.Context, args string) (result string
 	if err := dt.assignExecutorInstance(delCtx, dispatchID, targetAgent); err != nil {
 		return "", errors.Join(err, finish(dispatch.StatusFailed, err))
 	}
+	// A target with a model of its own runs on it, not on the caller's.
+	delCtx = iface.ContextForDelegateTarget(delCtx, targetAgent)
 
 	// 4. Construct prompt (append context if present)
 	prompt := dArgs.Task
@@ -687,6 +689,8 @@ func (dt *DelegateTool) ExecuteAsync(ctx context.Context, args string) (action *
 	if err := dt.assignExecutorInstance(delCtx, dispatchID, target); err != nil {
 		return nil, errors.Join(err, finish(dispatch.StatusFailed, err))
 	}
+	// A target with a model of its own runs on it, not on the caller's.
+	delCtx = iface.ContextForDelegateTarget(delCtx, target)
 
 	prompt := dArgs.Task
 	if dArgs.Context != "" {

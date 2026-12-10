@@ -20,12 +20,15 @@ const (
 
 // Definition is the static, immutable configuration of an agent.
 type Definition struct {
-	ID           string
-	Name         string
-	Role         Role
-	Kind         Kind
-	ProviderID   string
-	ModelID      string
+	ID         string
+	Name       string
+	Role       Role
+	Kind       Kind
+	ProviderID string
+	ModelID    string
+	// ModelPinned marks the model as the agent's own: a delegation to it runs
+	// on this model instead of inheriting the caller's (see PinnedModelOverride).
+	ModelPinned  bool
 	SystemPrompt string
 	Temperature  float64
 	MaxTokens    int

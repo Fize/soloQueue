@@ -4,6 +4,7 @@ import { fetchNewChatContext } from '@/lib/projectTeams'
 import { cn } from '@/lib/utils'
 import { PanelRightOpen, Loader2 } from 'lucide-react'
 import { Sidebar } from '@/components/Sidebar'
+import { LeaderModelBanner } from '@/components/LeaderModelBanner'
 import { useUIStore } from '@/stores/uiStore'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from 'sonner'
@@ -341,6 +342,8 @@ function App() {
           <main className="flex flex-1 flex-col min-h-0 min-w-0 overflow-hidden h-full bg-background relative">
             {/* Connection status bar — 4pt HIG progress indicator */}
             <ConnectionStatusBar />
+            {/* Team leaders without a configured model run on the default */}
+            <LeaderModelBanner />
 
             {/* Routes */}
             <div className="flex-1 min-h-0 overflow-hidden">

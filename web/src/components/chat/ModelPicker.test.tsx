@@ -413,4 +413,38 @@ describe('ModelPicker', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Model' })).toHaveFocus()
   })
+
+  it("shows a team leader's model and effort as the auto choice", async () => {
+    const user = userEvent.setup()
+    const { trigger } = renderPicker({
+      selection: null,
+      effective: {
+        provider_id: 'deepseek',
+        model_id: 'pro',
+        name: 'Pro',
+        reasoning_effort: 'xhigh',
+        reasoning_efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      },
+      source: 'leader',
+    })
+    expect(trigger).toHaveTextContent('Pro')
+    await waitFor(() => expect(trigger).toHaveTextContent('XHigh'))
+
+    await user.click(trigger)
+    expect(await screen.findByText("Auto: the team leader's model")).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Pro/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('radio', { name: 'XHigh' })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('does not stand in the default model for an unavailable leader model', async () => {
+    const user = userEvent.setup()
+    const { trigger } = renderPicker({ selection: null, effective: null, source: 'leader_unavailable' })
+    await waitFor(() => expect(trigger).toHaveTextContent('Leader model unavailable'))
+    expect(trigger).not.toHaveTextContent('Pro')
+
+    await user.click(trigger)
+    await screen.findByRole('option', { name: /Flash/ })
+    expect(screen.getByText(/The team leader's model is disabled or removed/)).toBeInTheDocument()
+    expect(screen.queryByRole('option', { selected: true })).not.toBeInTheDocument()
+  })
 })

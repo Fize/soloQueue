@@ -2844,3 +2844,84 @@ func TestDefaultFactory_Create_DoesNotRegisterResolveProject(t *testing.T) {
 		})
 	}
 }
+
+// ─── Agent model configuration ────────────────────────────────────────
+
+func newModelPinningFactory(t *testing.T) *DefaultFactory {
+	t.Helper()
+	log, err := logger.System(t.TempDir(), logger.WithConsole(false))
+	if err != nil {
+		t.Fatalf("logger.System: %v", err)
+	}
+	t.Cleanup(func() { log.Close() })
+	resolver := func(modelID string) (ModelInfo, error) {
+		switch modelID {
+		case "p:default":
+			// The default route's effort is already applied by the resolver.
+			return ModelInfo{ProviderID: "p", APIModel: "default-api", ContextWindow: 1000,
+				ThinkingEnabled: true, ThinkingType: "enabled", ReasoningEffort: "low",
+				ReasoningEfforts: []string{"low", "high"}, DeclaredThinkingType: "enabled"}, nil
+		case "p:own":
+			return ModelInfo{ProviderID: "p", APIModel: "own-api", ContextWindow: 2000, Vision: true,
+				ThinkingEnabled: true, ThinkingType: "enabled",
+				ReasoningEfforts: []string{"off", "low", "high"}, DeclaredThinkingType: "enabled"}, nil
+		}
+		return ModelInfo{}, fmt.Errorf("model %q is disabled in settings", modelID)
+	}
+	leader := AgentTemplate{ID: "lead", Name: "lead", Group: "g", IsLeader: true, SystemPrompt: "lead"}
+	return NewDefaultFactory(NewRegistry(nil), &agenttest.FakeLLM{Responses: []string{"ok"}}, tools.Config{}, log,
+		WithModelResolver(resolver), WithDefaultModelID("p:default"), WithTemplates([]AgentTemplate{leader}))
+}
+
+func TestDefaultFactory_AgentModelPinning(t *testing.T) {
+	f := newModelPinningFactory(t)
+	create := func(tmpl AgentTemplate) *Agent {
+		t.Helper()
+		a, _, err := f.Create(context.Background(), tmpl, "")
+		if err != nil {
+			t.Fatalf("Create(%s): %v", tmpl.ID, err)
+		}
+		t.Cleanup(func() { _ = a.Stop(time.Second) })
+		return a
+	}
+
+	own := create(AgentTemplate{ID: "own", Group: "g", ModelID: "p:own", ReasoningEffort: "high"})
+	if d := own.Def; !d.ModelPinned || d.ModelID != "own-api" || d.ContextWindow != 2000 ||
+		!d.ThinkingEnabled || d.ThinkingType != "enabled" || d.ReasoningEffort != "high" {
+		t.Errorf("member with its own model: %+v", d)
+	}
+	if o := own.PinnedModelOverride(); o == nil || o.ModelID != "own-api" || o.ReasoningEffort != "high" || !o.Vision || o.ContextWindow != 2000 {
+		t.Errorf("pinned override = %+v", o)
+	}
+
+	if d := create(AgentTemplate{ID: "muted", Group: "g", ModelID: "p:own", ReasoningEffort: "off"}).Def; d.ThinkingEnabled || d.ReasoningEffort != "" || d.ThinkingType != "" {
+		t.Errorf("off must disable thinking: %+v", d)
+	}
+	// No effort configured: thinking stays on and the provider decides.
+	if d := create(AgentTemplate{ID: "auto", Group: "g", ModelID: "p:own"}).Def; !d.ThinkingEnabled || d.ReasoningEffort != "" {
+		t.Errorf("no effort must send none: %+v", d)
+	}
+
+	// Members without a "provider:id" model inherit their leader's model.
+	for _, ref := range []string{"", "sonnet"} {
+		a := create(AgentTemplate{ID: "inherit-" + ref, Group: "g", ModelID: ref})
+		if a.Def.ModelPinned || a.PinnedModelOverride() != nil || a.Def.ModelID != "default-api" {
+			t.Errorf("member with model %q must inherit: %+v", ref, a.Def)
+		}
+	}
+
+	// A leader without a model runs on the default as its own, also when the L1
+	// resolver creates it with IsLeader cleared.
+	for _, isLeader := range []bool{true, false} {
+		a := create(AgentTemplate{ID: "lead", Name: "lead", Group: "g", IsLeader: isLeader, SystemPrompt: "lead"})
+		if !a.Def.ModelPinned || a.Def.ModelID != "default-api" || a.Def.ReasoningEffort != "low" {
+			t.Errorf("leader (IsLeader=%v) must run on the default as its own: %+v", isLeader, a.Def)
+		}
+	}
+
+	// A configured model that is unavailable fails creation instead of moving
+	// the agent to another model.
+	if _, _, err := f.Create(context.Background(), AgentTemplate{ID: "gone", Group: "g", ModelID: "p:gone"}, ""); err == nil || !strings.Contains(err.Error(), "p:gone") {
+		t.Errorf("unavailable model: err = %v", err)
+	}
+}

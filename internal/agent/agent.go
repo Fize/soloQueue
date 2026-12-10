@@ -410,6 +410,24 @@ func (a *Agent) EffectiveModelID() string {
 	return ""
 }
 
+// PinnedModelOverride implements iface.ModelPinner: an agent whose model is its
+// own (Definition.ModelPinned) runs a delegated task on that model rather than
+// on the caller's. nil means the agent inherits the caller's model.
+func (a *Agent) PinnedModelOverride() *iface.ModelOverrideParams {
+	if a == nil || !a.Def.ModelPinned {
+		return nil
+	}
+	return &iface.ModelOverrideParams{
+		ProviderID:      a.Def.ProviderID,
+		ModelID:         a.Def.ModelID,
+		ThinkingEnabled: a.Def.ThinkingEnabled,
+		ReasoningEffort: a.Def.ReasoningEffort,
+		ThinkingType:    a.Def.ThinkingType,
+		ContextWindow:   a.Def.ContextWindow,
+		Vision:          a.Def.Vision,
+	}
+}
+
 // EffectiveProviderID returns the provider selected for the current request, if any.
 func (a *Agent) EffectiveProviderID() string {
 	if mp := a.ModelOverride(); mp != nil {

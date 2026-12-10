@@ -313,6 +313,10 @@ type Session struct {
 	modelSelection     ModelSelection
 	modelLookup        ModelLookup
 	defaultModelLookup DefaultModelLookup
+	// leaderModelLookup is set on L2 team sessions: auto mode runs on the model
+	// the team leader configures (defaultModelLookup already resolves it).
+	// It is consulted only to fail a turn whose configured model is unavailable.
+	leaderModelLookup  LeaderModelLookup
 	modelSelMu         sync.RWMutex // protects modelSelection and the model resolvers
 	channelRouteMu     sync.Mutex
 	channelRouteKey    string
@@ -2621,7 +2625,18 @@ func (s *Session) AskStream(ctx context.Context, prompt string) (result <-chan i
 	// A user-selected model overrides the configured default for this turn.
 	var modelOverride iface.ModelOverrideParams
 	hasModelOverride := false
-	if override, ok := s.modelOverrideParams(); ok {
+	override, ok, overrideErr := s.modelOverrideParams()
+	if overrideErr != nil {
+		askCancel(overrideErr)
+		s.unregisterActiveCancel(cancelID)
+		if runHandle != nil {
+			runHandle.Complete()
+		}
+		s.releaseFlight(flightID)
+		finishLifecycle("error")
+		return nil, overrideErr
+	}
+	if ok {
 		modelOverride, hasModelOverride = override, true
 		askCtx = iface.ContextWithModelOverride(askCtx, &modelOverride)
 		clientCtx = iface.ContextWithModelOverride(clientCtx, &modelOverride)

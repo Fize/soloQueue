@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/agent"
+	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
 	"github.com/xiaobaitu/soloqueue/internal/memory/timeline"
 )
@@ -44,15 +45,9 @@ func (b *Builder) ReadL2ContextUsage(ctx context.Context, id, group, workDir str
 		}
 	}
 
-	if leaderTmpl != nil {
-		modelID := leaderTmpl.ModelID
-		if modelID != "" && b.Cfg != nil {
-			for _, m := range b.Cfg.Get().Models {
-				if m.ID == modelID && m.ContextWindow > 0 {
-					limit = m.ContextWindow
-					break
-				}
-			}
+	if leaderTmpl != nil && b.Cfg != nil {
+		if route, configured, err := config.ResolveAgentModel(b.Cfg.Get(), leaderTmpl.ModelID, leaderTmpl.ReasoningEffort); err == nil && configured && route.Model.ContextWindow > 0 {
+			limit = route.Model.ContextWindow
 		}
 	}
 

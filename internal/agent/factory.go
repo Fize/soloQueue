@@ -28,10 +28,15 @@ type AgentTemplate struct {
 	Name         string
 	Description  string
 	SystemPrompt string
-	ModelID      string
-	IsLeader     bool
-	Group        string
-	MCPServers   []string
+	// ModelID is the configured model as "provider:id". Empty (or a value in
+	// another form) configures nothing: a team member then inherits the model of
+	// the leader that dispatches it, and a leader runs on the default model.
+	ModelID string
+	// ReasoningEffort applies only together with ModelID; "" lets the provider decide.
+	ReasoningEffort string
+	IsLeader        bool
+	Group           string
+	MCPServers      []string
 	// Channels maps channel_type → instance_id.
 	Channels map[string]string
 	// NotifyChannel is the channel_type for cron notifications. Defaults to first channel.
@@ -62,6 +67,47 @@ type ModelInfo struct {
 
 	// Vision indicates the model supports multimodal image_url content.
 	Vision bool
+
+	// ReasoningEfforts and DeclaredThinkingType are the model's declared
+	// thinking capability, independent of any effort chosen for it.
+	ReasoningEfforts     []string
+	DeclaredThinkingType string
+}
+
+// withEffort returns the model's thinking parameters for an effort chosen by
+// an agent template, mirroring config.ThinkingParams: a model that cannot
+// reason, or "off", disables thinking; otherwise thinking is on and the effort
+// is sent only when the model declares it. declared is false when a non-empty
+// effort is not one the model declares.
+func (m ModelInfo) withEffort(effort string) (out ModelInfo, declared bool) {
+	effort = strings.ToLower(strings.TrimSpace(effort))
+	capable := false
+	declared = effort == ""
+	for _, e := range m.ReasoningEfforts {
+		if e != "off" {
+			capable = true
+		}
+		if e == effort {
+			declared = true
+		}
+	}
+	m.ThinkingEnabled, m.ThinkingType, m.ReasoningEffort = false, "", ""
+	if !capable || effort == "off" {
+		return m, declared
+	}
+	m.ThinkingEnabled = true
+	m.ThinkingType = m.DeclaredThinkingType
+	if declared {
+		m.ReasoningEffort = effort
+	}
+	return m, declared
+}
+
+// isModelRef reports whether a template's model value names a configured model
+// ("provider:id"), matching config.IsAgentModelRef.
+func isModelRef(ref string) bool {
+	provider, id, ok := strings.Cut(strings.TrimSpace(ref), ":")
+	return ok && provider != "" && id != ""
 }
 
 // ModelResolver resolves a model ID to ModelInfo. Implemented by config layer.
@@ -374,16 +420,17 @@ func (f *DefaultFactory) ResolveTemplate(ctx context.Context, id string) (AgentT
 				}
 				t := agents[i].ToAgentTemplate()
 				return AgentTemplate{
-					ID:            t.ID,
-					Name:          t.Name,
-					Description:   t.Description,
-					SystemPrompt:  t.SystemPrompt,
-					ModelID:       t.ModelID,
-					IsLeader:      t.IsLeader,
-					Group:         t.Group,
-					MCPServers:    t.MCPServers,
-					Channels:      t.Channels,
-					NotifyChannel: t.NotifyChannel,
+					ID:              t.ID,
+					Name:            t.Name,
+					Description:     t.Description,
+					SystemPrompt:    t.SystemPrompt,
+					ModelID:         t.ModelID,
+					ReasoningEffort: t.ReasoningEffort,
+					IsLeader:        t.IsLeader,
+					Group:           t.Group,
+					MCPServers:      t.MCPServers,
+					Channels:        t.Channels,
+					NotifyChannel:   t.NotifyChannel,
 				}, true
 			}
 		}
@@ -575,19 +622,36 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 		NotifyChannel:       tmpl.NotifyChannel,
 	}
 
-	if tmpl.ModelID != "" && f.log != nil {
-		f.log.WarnContext(ctx, logger.CatConfig, "agent model is deprecated and ignored", "agent_id", tmpl.ID)
+	// 1b. Resolve the model. A configured model is the agent's own: it runs on
+	// it wherever it is dispatched from (ModelPinned). A team leader without one
+	// runs on the default model, also as its own. A member without one inherits
+	// the model of the leader that dispatches it.
+	modelRef := strings.TrimSpace(tmpl.ModelID)
+	configured := isModelRef(modelRef)
+	if modelRef != "" && !configured && f.log != nil {
+		f.log.DebugContext(ctx, logger.CatConfig, "agent model is not a provider:id reference; inheriting",
+			"agent_id", tmpl.ID, "model", modelRef)
 	}
-
-	// 1b. Validate and resolve model configuration
+	def.ModelPinned = configured || isTeamLeader(tmpl, templates)
 	if f.resolveModel != nil {
 		modelID := defaultModelID
+		if configured {
+			modelID = modelRef
+		}
 		if modelID == "" {
 			return nil, nil, fmt.Errorf("agent %q: model ID is empty and no default model configured", tmpl.ID)
 		}
 		info, err := f.resolveModel(modelID)
 		if err != nil {
 			return nil, nil, fmt.Errorf("agent %q: invalid model %q: %w", tmpl.ID, modelID, err)
+		}
+		if configured {
+			var declared bool
+			info, declared = info.withEffort(tmpl.ReasoningEffort)
+			if !declared && f.log != nil {
+				f.log.WarnContext(ctx, logger.CatConfig, "agent reasoning effort is not declared by its model; letting the provider decide",
+					"agent_id", tmpl.ID, "model", modelID, "effort", tmpl.ReasoningEffort)
+			}
 		}
 		// Use APIModel for the actual API call (may differ from the config ID)
 		if info.APIModel != "" {
@@ -603,6 +667,8 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 		def.ReasoningEffort = info.ReasoningEffort
 		def.ThinkingType = info.ThinkingType
 		def.Vision = info.Vision
+	} else if configured {
+		def.ModelID = modelRef
 	}
 
 	// 2. Build built-in tools
@@ -1009,16 +1075,17 @@ func LoadAgentTemplates(agentsDir string) ([]AgentTemplate, error) {
 			id = fm.Name
 		}
 		tmpl := AgentTemplate{
-			ID:            strings.ToLower(id),
-			Name:          fm.Name,
-			Description:   fm.Description,
-			SystemPrompt:  af.Body,
-			ModelID:       fm.Model,
-			IsLeader:      fm.IsLeader,
-			Group:         fm.Group,
-			MCPServers:    fm.MCPServers,
-			Channels:      fm.Channels,
-			NotifyChannel: fm.NotifyChannel,
+			ID:              strings.ToLower(id),
+			Name:            fm.Name,
+			Description:     fm.Description,
+			SystemPrompt:    af.Body,
+			ModelID:         fm.Model,
+			ReasoningEffort: fm.ReasoningEffort,
+			IsLeader:        fm.IsLeader,
+			Group:           fm.Group,
+			MCPServers:      fm.MCPServers,
+			Channels:        fm.Channels,
+			NotifyChannel:   fm.NotifyChannel,
 		}
 		templates = append(templates, tmpl)
 	}
@@ -1083,6 +1150,20 @@ func findLeaderTemplate(templates map[string]AgentTemplate, id string) (AgentTem
 		}
 	}
 	return AgentTemplate{}, false
+}
+
+// isTeamLeader reports whether tmpl is a team's leader. A caller may create a
+// leader with IsLeader cleared (the L1 delegate resolver does), so the template
+// index is consulted as well.
+func isTeamLeader(tmpl AgentTemplate, templates map[string]AgentTemplate) bool {
+	if tmpl.Group == "" {
+		return false
+	}
+	if tmpl.IsLeader {
+		return true
+	}
+	leader, ok := findLeaderTemplate(templates, tmpl.ID)
+	return ok && strings.EqualFold(leader.Group, tmpl.Group)
 }
 
 // templatesSlice converts the internal template map to a slice for APIs

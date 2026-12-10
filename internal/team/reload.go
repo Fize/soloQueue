@@ -167,26 +167,28 @@ func (w *reloadWrapper) reloadAgent(ctx context.Context, path string) string {
 
 	fm := af.Frontmatter
 	tmpl := agent.AgentTemplate{
-		ID:           fm.Name,
-		Name:         fm.Name,
-		Description:  fm.Description,
-		SystemPrompt: af.Body,
-		ModelID:      fm.Model,
-		IsLeader:     fm.IsLeader,
-		Group:        fm.Group,
-		MCPServers:   fm.MCPServers,
+		ID:              fm.Name,
+		Name:            fm.Name,
+		Description:     fm.Description,
+		SystemPrompt:    af.Body,
+		ModelID:         fm.Model,
+		ReasoningEffort: fm.ReasoningEffort,
+		IsLeader:        fm.IsLeader,
+		Group:           fm.Group,
+		MCPServers:      fm.MCPServers,
 	}
 
 	// Sync to teamstore DB if configured (non-fatal).
 	if w.cfg.TeamStore != nil {
 		storeAgent := &store.Agent{
-			Name:         fm.Name,
-			Description:  fm.Description,
-			TeamName:     fm.Group,
-			IsLeader:     fm.IsLeader,
-			Model:        fm.Model,
-			SystemPrompt: af.Body,
-			MCPServers:   fm.MCPServers,
+			Name:            fm.Name,
+			Description:     fm.Description,
+			TeamName:        fm.Group,
+			IsLeader:        fm.IsLeader,
+			Model:           fm.Model,
+			ReasoningEffort: fm.ReasoningEffort,
+			SystemPrompt:    af.Body,
+			MCPServers:      fm.MCPServers,
 		}
 		existing, err := w.cfg.TeamStore.GetAgentByName(ctx, fm.Name)
 		if err == nil && existing != nil {

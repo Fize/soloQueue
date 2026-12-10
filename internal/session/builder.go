@@ -1112,7 +1112,8 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 		s.Router = BuildRouterFunc(b.RT)
 	}
 	s.modelLookup = ModelLookupForStack(b.RT)
-	s.defaultModelLookup = DefaultModelLookupForStack(b.RT)
+	s.leaderModelLookup = LeaderModelLookupForStack(b.RT, group)
+	s.defaultModelLookup = LeaderOrDefault(s.leaderModelLookup, DefaultModelLookupForStack(b.RT))
 
 	// Wire L2 meta.json coordinates so router-driven level writes (and any
 	// other session code path) can persist without re-deriving paths.
@@ -1200,6 +1201,7 @@ func (b *Builder) BuildL2ForCron(ctx context.Context, id, group, cronLogDir stri
 	// normal interactive team sessions retain the template pin.
 	cronTmpl := *leaderTmpl
 	cronTmpl.ModelID = ""
+	cronTmpl.ReasoningEffort = ""
 	createGeneration := func(createCtx context.Context) (*agent.Agent, *agent.Supervisor, error) {
 		createCtx = iface.ContextWithCronExecution(createCtx)
 		child, _, createErr := b.RT.AgentFactory.CreateWithOptions(createCtx, cronTmpl, b.WorkDir, agent.CreateOptions{

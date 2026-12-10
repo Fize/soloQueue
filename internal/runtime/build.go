@@ -186,6 +186,9 @@ func BuildModelResolver(cfg *config.GlobalService) agent.ModelResolver {
 			ThinkingEnabled: config.ThinkingCapable(m.Thinking.ReasoningEfforts),
 			ThinkingType:    m.Thinking.ThinkingType,
 			Vision:          m.Vision,
+
+			ReasoningEfforts:     append([]string(nil), m.Thinking.ReasoningEfforts...),
+			DeclaredThinkingType: m.Thinking.ThinkingType,
 		}
 		// The effort chosen for the default model applies wherever that model is
 		// the one in use (agents run on it unless told otherwise).

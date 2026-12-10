@@ -151,7 +151,10 @@ export interface AgentTemplate {
   description: string;
   is_leader: boolean;
   group: string;
+  /** Configured model as `provider:id`; empty when none is configured. */
   model_id: string;
+  /** Reasoning effort for `model_id`; empty lets the provider decide. */
+  reasoning_effort?: string;
 }
 
 export interface TeamInfo {
@@ -265,7 +268,9 @@ export interface AgentResponse {
   description: string;
   team_name: string;
   is_leader: boolean;
+  /** Configured model as `provider:id`; empty inherits (member) or runs on the default (legacy leader). */
   model: string;
+  reasoning_effort?: string;
   system_prompt: string;
   mcp_servers: string[];
   skill_ids: string[];
@@ -337,6 +342,7 @@ export interface CreateAgentRequest {
   team_name: string;
   is_leader?: boolean;
   model?: string;
+  reasoning_effort?: string;
   system_prompt?: string;
   mcp_servers?: string[];
   channels?: Record<string, string>;
@@ -348,6 +354,7 @@ export interface UpdateAgentRequest {
   team_name?: string;
   is_leader?: boolean;
   model?: string;
+  reasoning_effort?: string;
   system_prompt?: string;
   mcp_servers?: string[];
   channels?: Record<string, string> | null;

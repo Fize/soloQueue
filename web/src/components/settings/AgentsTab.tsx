@@ -1,11 +1,16 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/lib/i18n'
 import { ProfileTab } from './ProfileTab'
 import TeamsTab from './TeamsTab'
 
 export function AgentsTab() {
   const { t } = useTranslation()
-  const [activeTab, setActiveTab] = useState<'profile' | 'teams'>('profile')
+  const [searchParams] = useSearchParams()
+  // `?tab=teams` opens the team list directly (e.g. from the leader-model banner).
+  const [activeTab, setActiveTab] = useState<'profile' | 'teams'>(() =>
+    searchParams.get('tab') === 'teams' ? 'teams' : 'profile'
+  )
 
   const subTabButtons = [
     { key: 'profile' as const, label: t('profile.title') },

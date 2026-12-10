@@ -157,7 +157,12 @@ export interface CacheAdvice {
 export interface SessionModelState {
   selection: SessionModelView | null;
   effective: SessionModelView | null;
-  source: 'user' | 'default';
+  /**
+   * `user`: a stored selection. Otherwise what auto mode runs on: `leader` (the
+   * team leader's configured model), `leader_unavailable` (configured but missing
+   * or disabled, so turns fail) or `default` (the configured default model).
+   */
+  source: 'user' | 'default' | 'leader' | 'leader_unavailable';
 }
 
 export interface SessionUsage {

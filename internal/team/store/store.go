@@ -34,32 +34,35 @@ type Team struct {
 
 // Agent represents an agent (team member) stored in agents/ directory.
 type Agent struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Description   string            `json:"description"`
-	TeamName      string            `json:"team_name"`
-	IsLeader      bool              `json:"is_leader"`
-	Model         string            `json:"model"`
-	SystemPrompt  string            `json:"system_prompt"`
-	MCPServers    []string          `json:"mcp_servers"`
-	Channels      map[string]string `json:"channels,omitempty"`
-	NotifyChannel string            `json:"notify_channel,omitempty"`
-	CreatedAt     string            `json:"created_at"`
-	UpdatedAt     string            `json:"updated_at"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	TeamName    string `json:"team_name"`
+	IsLeader    bool   `json:"is_leader"`
+	Model       string `json:"model"`
+	// ReasoningEffort applies only with Model; "" lets the provider decide.
+	ReasoningEffort string            `json:"reasoning_effort,omitempty"`
+	SystemPrompt    string            `json:"system_prompt"`
+	MCPServers      []string          `json:"mcp_servers"`
+	Channels        map[string]string `json:"channels,omitempty"`
+	NotifyChannel   string            `json:"notify_channel,omitempty"`
+	CreatedAt       string            `json:"created_at"`
+	UpdatedAt       string            `json:"updated_at"`
 }
 
 // AgentTemplate is a flat representation used by the agent factory.
 type AgentTemplate struct {
-	ID            string
-	Name          string
-	Description   string
-	SystemPrompt  string
-	ModelID       string
-	IsLeader      bool
-	Group         string // maps to TeamName
-	MCPServers    []string
-	Channels      map[string]string
-	NotifyChannel string
+	ID              string
+	Name            string
+	Description     string
+	SystemPrompt    string
+	ModelID         string
+	ReasoningEffort string
+	IsLeader        bool
+	Group           string // maps to TeamName
+	MCPServers      []string
+	Channels        map[string]string
+	NotifyChannel   string
 }
 
 // ─── Store ──────────────────────────────────────────────────────────────────
@@ -429,7 +432,6 @@ func (s *Store) DeleteTeam(ctx context.Context, name string) error {
 func (s *Store) CreateAgent(ctx context.Context, a *Agent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	a.Model = ""
 
 	if a.ID == "" {
 		a.ID = strings.ToLower(a.Name)
@@ -552,6 +554,8 @@ func (s *Store) UpdateAgent(ctx context.Context, name string, a *Agent) error {
 	existing.Description = a.Description
 	existing.TeamName = a.TeamName
 	existing.IsLeader = a.IsLeader
+	existing.Model = a.Model
+	existing.ReasoningEffort = a.ReasoningEffort
 	existing.SystemPrompt = a.SystemPrompt
 	existing.MCPServers = a.MCPServers
 	existing.Channels = a.Channels
@@ -591,16 +595,17 @@ func (s *Store) DeleteAgent(ctx context.Context, name string) error {
 // with the agent factory system.
 func (a *Agent) ToAgentTemplate() AgentTemplate {
 	return AgentTemplate{
-		ID:            a.ID,
-		Name:          a.Name,
-		Description:   a.Description,
-		SystemPrompt:  a.SystemPrompt,
-		ModelID:       a.Model,
-		IsLeader:      a.IsLeader,
-		Group:         a.TeamName,
-		MCPServers:    a.MCPServers,
-		Channels:      a.Channels,
-		NotifyChannel: a.NotifyChannel,
+		ID:              a.ID,
+		Name:            a.Name,
+		Description:     a.Description,
+		SystemPrompt:    a.SystemPrompt,
+		ModelID:         a.Model,
+		ReasoningEffort: a.ReasoningEffort,
+		IsLeader:        a.IsLeader,
+		Group:           a.TeamName,
+		MCPServers:      a.MCPServers,
+		Channels:        a.Channels,
+		NotifyChannel:   a.NotifyChannel,
 	}
 }
 
@@ -661,17 +666,18 @@ func (s *Store) writeTeamFile(path string, t *Team) error {
 
 func (s *Store) writeAgentFile(path string, a *Agent) error {
 	fm := prompt.AgentFrontmatter{
-		ID:            a.ID,
-		Name:          a.Name,
-		Description:   a.Description,
-		Model:         a.Model,
-		Group:         a.TeamName,
-		IsLeader:      a.IsLeader,
-		MCPServers:    a.MCPServers,
-		Channels:      a.Channels,
-		NotifyChannel: a.NotifyChannel,
-		CreatedAt:     a.CreatedAt,
-		UpdatedAt:     a.UpdatedAt,
+		ID:              a.ID,
+		Name:            a.Name,
+		Description:     a.Description,
+		Model:           a.Model,
+		ReasoningEffort: a.ReasoningEffort,
+		Group:           a.TeamName,
+		IsLeader:        a.IsLeader,
+		MCPServers:      a.MCPServers,
+		Channels:        a.Channels,
+		NotifyChannel:   a.NotifyChannel,
+		CreatedAt:       a.CreatedAt,
+		UpdatedAt:       a.UpdatedAt,
 	}
 
 	fmBytes, err := yaml.Marshal(fm)
@@ -740,17 +746,18 @@ func parseAgentFile(path string, info os.FileInfo) (*Agent, error) {
 	}
 
 	return &Agent{
-		ID:            id,
-		Name:          name,
-		Description:   af.Frontmatter.Description,
-		TeamName:      af.Frontmatter.Group,
-		IsLeader:      af.Frontmatter.IsLeader,
-		Model:         af.Frontmatter.Model,
-		SystemPrompt:  af.Body,
-		MCPServers:    af.Frontmatter.MCPServers,
-		Channels:      af.Frontmatter.Channels,
-		NotifyChannel: af.Frontmatter.NotifyChannel,
-		CreatedAt:     createdAt,
-		UpdatedAt:     updatedAt,
+		ID:              id,
+		Name:            name,
+		Description:     af.Frontmatter.Description,
+		TeamName:        af.Frontmatter.Group,
+		IsLeader:        af.Frontmatter.IsLeader,
+		Model:           af.Frontmatter.Model,
+		ReasoningEffort: af.Frontmatter.ReasoningEffort,
+		SystemPrompt:    af.Body,
+		MCPServers:      af.Frontmatter.MCPServers,
+		Channels:        af.Frontmatter.Channels,
+		NotifyChannel:   af.Frontmatter.NotifyChannel,
+		CreatedAt:       createdAt,
+		UpdatedAt:       updatedAt,
 	}, nil
 }

@@ -69,6 +69,8 @@ flowchart TD
 
 会话可以覆盖该默认值。选择保存在会话的 `meta.json`（`model`）中，因此重启后仍有效，并对共享该会话的所有入口生效：Web 控制台、QQ、微信、企微和 Telegram。优先级为 会话选择 → 有效的 `model_routes.default` → 第一个已启用 Provider 的第一个已启用 Model。若所选模型的 Provider 或模型之后被禁用或删除，会回落到解析后的默认模型并记录一条警告，而不是让本轮失败。渠道桥接提供 `/model` 用于查看或修改（`/model <provider:model> [low|high|max]`、`/model auto`）；Web 控制台通过 `PUT /api/session/model`（L1）和 `PUT /api/session/l2/{id}/model`（L2）写入同一份状态。压缩和分类器使用解析后的默认模型。定时任务可保存自己的模型和强度（`provider_id`、`model_id`、`reasoning_effort`），未设置时使用解析后的默认模型，若同时设置了强度且该模型支持，则以其替代 `default_effort`；与会话不同，若所选模型之后被禁用或删除，该次执行会以 `model_unavailable` 失败，而不会改用其他模型。没人等待结果的工作（人格反思、对话摘要、资料助手）改用后台模型（见下文）。
 
+团队 Agent 可以在模板 frontmatter 中配置自己的模型和思考强度（`model: provider:id`，可选 `reasoning_effort`）。通过 Web 控制台或 Agent 接口保存时，团队 Leader 必须配置模型；此前保存、未配置模型的 Leader 继续使用解析后的默认模型，Web 控制台会显示横幅提示，直到完成配置。成员可以留空 `model`（或使用 `inherit` 等非 `provider:id` 值），此时继承调度它的 Leader 的模型与强度。委派时使用目标自己的模型：Leader 不受 L1 会话选择影响，配置了模型的成员也不受 Leader 影响。在 L2 团队会话中，自动模式使用 Leader 的模型，每轮从当前模板读取；会话中显式选择的模型仍然优先。已配置的模型之后被禁用或删除时不会被替换：创建该 Agent 会失败，自动模式下的 L2 对话轮次会报错并说明原因。定时任务仍使用自己的模型选择。
+
 ## 思考强度与后台模型
 
 `model_routes` 含两条相互独立的路由，各自带一个思考强度：

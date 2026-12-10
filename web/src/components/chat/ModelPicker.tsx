@@ -112,22 +112,30 @@ export function ModelPicker({
   const effective = state?.effective
   const selection = state?.selection
   const selectedRef = refOf(selection)
+  // Auto mode of a team session runs on the leader's configured model; when
+  // that model is unavailable nothing runs, so no default stands in for it.
+  const autoSource = selection ? undefined : state?.source
+  const leaderUnavailable = autoSource === 'leader_unavailable'
   // A chat that does not exist yet has no server view; it will run the
   // configured default, resolved the way the backend resolves it.
   const defaultModel = useMemo(
-    () => (effective ? undefined : resolveRouteModel(providers, models, defaultRoute)),
-    [effective, providers, models, defaultRoute],
+    () => (effective || leaderUnavailable ? undefined : resolveRouteModel(providers, models, defaultRoute)),
+    [effective, leaderUnavailable, providers, models, defaultRoute],
   )
   const runningRef = refOf(effective) || (defaultModel ? modelRef(defaultModel) : '')
   // No session choice means the default model is running; that is the checked row.
   const checkedRef = selectedRef || runningRef
-  const effort = selection?.reasoning_effort ?? ''
+  // Without a session choice the effort is the one auto mode runs with (a team
+  // leader's configured effort); none means the provider decides.
+  const effort = selection ? (selection.reasoning_effort ?? '') : (effective?.reasoning_effort ?? '')
   const runningModel = options.find((m) => modelRef(m) === runningRef)
   // A placeholder new chat reports the chosen ids only: the server names the
   // model once the session exists, so the catalog fills the gap in the meantime.
   const triggerLabel = effective
     ? effective.name || runningModel?.name || effective.model_id
-    : runningModel?.name || runningModel?.id || t('chat.modelSelectorTitle')
+    : leaderUnavailable
+      ? t('chat.modelSelectorLeaderUnavailable')
+      : runningModel?.name || runningModel?.id || t('chat.modelSelectorTitle')
   const providerId = effective?.provider_id || runningModel?.providerId || ''
   const providerName = providers.find((p) => p.id === providerId)?.name || providerId
 
@@ -380,6 +388,16 @@ export function ModelPicker({
               </>
             )}
 
+            {!receipt && autoSource === 'leader' && (
+              <p className="flex h-5 shrink-0 items-center px-2 text-[10px] leading-[14px] text-muted-foreground">
+                {t('chat.modelSelectorLeaderDefault')}
+              </p>
+            )}
+            {!receipt && leaderUnavailable && (
+              <p className="flex shrink-0 items-center px-2 py-0.5 text-[10px] leading-[14px] text-destructive">
+                {t('chat.modelSelectorLeaderUnavailableHint')}
+              </p>
+            )}
             <p className="flex h-5 shrink-0 items-center px-2 text-[10px] leading-[14px] text-muted-foreground">
               {receipt || t('chat.modelSelectorNextTurn')}
             </p>

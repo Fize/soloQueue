@@ -4,6 +4,10 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ## [Unreleased]
 
+### Added
+
+- Team leaders and members can be given their own model and thinking effort in the team settings. A leader must have a model; a member without one runs on the model and effort of the leader that dispatches it. A team session in auto mode now runs on its leader's model, and a banner points out leaders that still have none.
+
 ### Changed
 
 - A scheduled run can no longer create, change, or delete scheduled tasks; only the interactive assistant manages them.
@@ -15,7 +19,12 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ### Compatibility notes
 
+- The `model` field of agent templates is honoured again, now as `provider:id`, with an optional `reasoning_effort`. Other values (for example `sonnet` or `inherit` in imported agent files) configure nothing and the agent inherits its model. Leaders saved without a model keep running on the default model.
 - The unused `tools.max_multi_write_bytes`, `tools.max_multi_write_files`, and `tools.max_replace_edits` settings are removed, along with their fields in the Settings page and the tools config API. Existing `settings.yaml` files that still contain them load normally; the keys are ignored.
+
+### 新增
+
+- 可在团队设置中为 Leader 和成员单独配置模型与思考强度。Leader 必须配置模型；未配置模型的成员使用调度它的 Leader 的模型与强度。团队会话的自动模式改为使用 Leader 的模型，仍未配置模型的 Leader 会通过横幅提示。
 
 ### 变更
 
@@ -28,6 +37,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ### 兼容性说明
 
+- Agent 模板的 `model` 字段重新生效，格式为 `provider:id`，并可选配置 `reasoning_effort`。其他值（例如导入的 Agent 文件中的 `sonnet`、`inherit`）不会生效，该 Agent 继承模型。未配置模型的 Leader 继续使用默认模型。
 - 移除未生效的 `tools.max_multi_write_bytes`、`tools.max_multi_write_files`、`tools.max_replace_edits` 设置，以及设置页和工具配置接口中的对应字段。仍包含这些键的 `settings.yaml` 可以正常加载，这些键会被忽略。
 
 ## [0.5.0-rc.2] - 2026-12-10

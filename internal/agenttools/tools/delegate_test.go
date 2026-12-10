@@ -126,6 +126,62 @@ func TestDelegateRoutingIsRequestScopedForSyncAndAsync(t *testing.T) {
 	}
 }
 
+// pinnedDispatchTarget is a target with a model of its own.
+type pinnedDispatchTarget struct {
+	routedDispatchTarget
+	pinned *iface.ModelOverrideParams
+}
+
+func (t *pinnedDispatchTarget) PinnedModelOverride() *iface.ModelOverrideParams { return t.pinned }
+
+// A target with its own model runs on it under any caller route, keeping only
+// the caller's task type; a target without one inherits the caller's route.
+func TestDelegateRunsTargetOnItsOwnModel(t *testing.T) {
+	caller := &iface.ModelOverrideParams{ProviderID: "l1", ModelID: "l1-model", ReasoningEffort: "max", ThinkingEnabled: true, TaskType: "engineering"}
+	ctx := iface.ContextWithModelOverride(iface.ContextWithWorkDir(context.Background(), t.TempDir()), caller)
+
+	pinned := &pinnedDispatchTarget{pinned: &iface.ModelOverrideParams{ProviderID: "team", ModelID: "team-model", ContextWindow: 4096}}
+	inheriting := &pinnedDispatchTarget{} // PinnedModelOverride returns nil
+	for _, tc := range []struct {
+		target *pinnedDispatchTarget
+		want   iface.ModelOverrideParams
+	}{
+		{pinned, iface.ModelOverrideParams{ProviderID: "team", ModelID: "team-model", ContextWindow: 4096, TaskType: "engineering"}},
+		{inheriting, *caller},
+	} {
+		target := tc.target
+		resolver := func(context.Context, string, string, string, string, string, string) (iface.Locatable, bool, error) {
+			return target, false, nil
+		}
+		syncTool := NewDelegateTool("L2", time.Minute, resolver, nil, nil, WorkDirExplicitOrInherited)
+		if _, err := syncTool.Execute(ctx, `{"target":"worker","task":"sync"}`); err != nil {
+			t.Fatal(err)
+		}
+		asyncTool := NewDelegateTool("L1", time.Minute, resolver, nil, nil, WorkDirExplicitOrInherited, WithAlwaysAsyncDelegation())
+		action, err := asyncTool.ExecuteAsync(ctx, `{"target":"worker","task":"async"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream, err := action.Target.AskStream(action.Context, action.Prompt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range stream {
+		}
+		if len(target.routes) != 2 {
+			t.Fatalf("captured %d routes, want 2", len(target.routes))
+		}
+		for i, got := range target.routes {
+			if got == nil || *got != tc.want {
+				t.Errorf("route[%d] = %+v, want %+v", i, got, tc.want)
+			}
+		}
+	}
+	if caller.ModelID != "l1-model" {
+		t.Fatalf("the caller's route was mutated: %+v", caller)
+	}
+}
+
 func TestDelegateToolPanicAfterBeginPersistsFailedTerminal(t *testing.T) {
 	m, err := dispatch.NewManager(t.TempDir(), "session-1")
 	if err != nil {

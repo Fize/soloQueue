@@ -138,16 +138,17 @@ func loadFromTeamStore(store *store.Store) (map[string]prompt.GroupFile, []promp
 	for _, a := range agents {
 		dbTmpl := a.ToAgentTemplate()
 		tmpl := agent.AgentTemplate{
-			ID:            dbTmpl.ID,
-			Name:          dbTmpl.Name,
-			Description:   dbTmpl.Description,
-			SystemPrompt:  dbTmpl.SystemPrompt,
-			ModelID:       dbTmpl.ModelID,
-			IsLeader:      dbTmpl.IsLeader,
-			Group:         dbTmpl.Group,
-			MCPServers:    dbTmpl.MCPServers,
-			Channels:      dbTmpl.Channels,
-			NotifyChannel: dbTmpl.NotifyChannel,
+			ID:              dbTmpl.ID,
+			Name:            dbTmpl.Name,
+			Description:     dbTmpl.Description,
+			SystemPrompt:    dbTmpl.SystemPrompt,
+			ModelID:         dbTmpl.ModelID,
+			ReasoningEffort: dbTmpl.ReasoningEffort,
+			IsLeader:        dbTmpl.IsLeader,
+			Group:           dbTmpl.Group,
+			MCPServers:      dbTmpl.MCPServers,
+			Channels:        dbTmpl.Channels,
+			NotifyChannel:   dbTmpl.NotifyChannel,
 		}
 		templates = append(templates, tmpl)
 

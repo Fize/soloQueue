@@ -507,7 +507,7 @@ func TestBuiltinTeamInstallRejectsAgentConflict(t *testing.T) {
 	}
 }
 
-func TestLegacyAgentModelIsPreservedButCannotBeSet(t *testing.T) {
+func TestAgentModelAndEffortPersist(t *testing.T) {
 	dir := t.TempDir()
 	agents := filepath.Join(dir, "agents")
 	if err := os.MkdirAll(agents, 0755); err != nil {
@@ -515,27 +515,29 @@ func TestLegacyAgentModelIsPreservedButCannotBeSet(t *testing.T) {
 	}
 	s := NewStore(filepath.Join(dir, "groups"), agents, nil)
 	ctx := context.Background()
-	if err := s.CreateAgent(ctx, &Agent{Name: "new", Model: "unwanted"}); err != nil {
+	if err := s.CreateAgent(ctx, &Agent{Name: "new", Model: "deepseek:pro", ReasoningEffort: "high"}); err != nil {
 		t.Fatal(err)
 	}
 	created, err := s.GetAgentByName(ctx, "new")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Model != "" {
-		t.Fatalf("new model = %q", created.Model)
+	if created.Model != "deepseek:pro" || created.ReasoningEffort != "high" {
+		t.Fatalf("created model = %q effort = %q", created.Model, created.ReasoningEffort)
 	}
-	if err := os.WriteFile(filepath.Join(agents, "legacy.md"), []byte("---\nname: legacy\nmodel: old-model\n---\nold\n"), 0644); err != nil {
+	if tmpl := created.ToAgentTemplate(); tmpl.ModelID != "deepseek:pro" || tmpl.ReasoningEffort != "high" {
+		t.Fatalf("template model = %q effort = %q", tmpl.ModelID, tmpl.ReasoningEffort)
+	}
+
+	created.Model, created.ReasoningEffort = "deepseek:flash", ""
+	if err := s.UpdateAgent(ctx, "new", created); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateAgent(ctx, "legacy", &Agent{Model: "replacement", Description: "updated"}); err != nil {
-		t.Fatal(err)
-	}
-	legacy, err := s.GetAgentByName(ctx, "legacy")
+	updated, err := s.GetAgentByName(ctx, "new")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if legacy.Model != "old-model" {
-		t.Fatalf("legacy model = %q", legacy.Model)
+	if updated.Model != "deepseek:flash" || updated.ReasoningEffort != "" {
+		t.Fatalf("updated model = %q effort = %q", updated.Model, updated.ReasoningEffort)
 	}
 }

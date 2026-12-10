@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/session"
 )
 
@@ -24,7 +26,10 @@ type sessionModelView struct {
 }
 
 // sessionModelResponse reports the stored selection and the model that will
-// actually run the next turn.
+// actually run the next turn. Source is "user" for a stored selection, else what
+// auto mode resolves to: "leader" (the team leader's configured model),
+// "leader_unavailable" (it is configured but missing or disabled, so the turn
+// fails) or "default" (the configured default model).
 type sessionModelResponse struct {
 	Selection *sessionModelView `json:"selection"`
 	Effective *sessionModelView `json:"effective"`
@@ -40,6 +45,12 @@ type sessionModelRequest struct {
 }
 
 func (m *Mux) sessionModelResponseFor(sel session.ModelSelection) sessionModelResponse {
+	return m.sessionModelResponseWithLeader(sel, "")
+}
+
+// sessionModelResponseWithLeader reports a session's model; group names the
+// team of an L2 session, whose auto mode runs on the leader's model.
+func (m *Mux) sessionModelResponseWithLeader(sel session.ModelSelection, group string) sessionModelResponse {
 	if m.configSvc == nil {
 		return sessionModelResponse{Source: "default"}
 	}
@@ -47,6 +58,25 @@ func (m *Mux) sessionModelResponseFor(sel session.ModelSelection) sessionModelRe
 	resp := sessionModelResponse{Source: "default"}
 
 	if sel.IsAuto() {
+		if group != "" {
+			ref, effort := m.teamLeaderModel(group)
+			route, configured, err := config.ResolveAgentModel(m.configSvc.Get(), ref, effort)
+			if err != nil {
+				resp.Source = "leader_unavailable"
+				return resp
+			}
+			if configured {
+				resp.Source = "leader"
+				resp.Effective = &sessionModelView{
+					ProviderID:       route.Model.ProviderID,
+					ModelID:          route.Model.ID,
+					ReasoningEffort:  route.Effort,
+					ReasoningEfforts: route.Model.Thinking.ReasoningEfforts,
+					Name:             route.Model.Name,
+				}
+				return resp
+			}
+		}
 		if model := m.configSvc.DefaultModel(); model != nil {
 			resp.Effective = &sessionModelView{
 				ProviderID:       model.ProviderID,
@@ -207,7 +237,7 @@ func (m *Mux) handleGetL2SessionModel(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
 		return
 	}
-	m.writeJSON(w, http.StatusOK, m.sessionModelResponseFor(sel))
+	m.writeJSON(w, http.StatusOK, m.sessionModelResponseWithLeader(sel, m.l2SessionGroup(id)))
 }
 
 // PUT /api/session/l2/{id}/model
@@ -238,7 +268,45 @@ func (m *Mux) handleSetL2SessionModel(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	m.writeJSON(w, http.StatusOK, m.sessionModelResponseFor(sel))
+	m.writeJSON(w, http.StatusOK, m.sessionModelResponseWithLeader(sel, m.l2SessionGroup(id)))
+}
+
+// l2SessionGroup returns the team an L2 session belongs to, or "".
+func (m *Mux) l2SessionGroup(id string) string {
+	if m.l2Store != nil {
+		if entry := m.l2Store.GetEntry(id); entry != nil {
+			return entry.Group
+		}
+	}
+	if meta, err := session.LoadMeta(m.workDir, id); err == nil && meta != nil {
+		return meta.Group
+	}
+	return ""
+}
+
+// teamLeaderModel returns the model and effort the leader of group configures.
+func (m *Mux) teamLeaderModel(group string) (ref, effort string) {
+	if m.teamstore == nil || group == "" {
+		return "", ""
+	}
+	agents, err := m.teamstore.ListAgentsByTeam(context.Background(), group)
+	if err != nil {
+		return "", ""
+	}
+	for i := range agents {
+		if agents[i].IsLeader {
+			return agents[i].Model, agents[i].ReasoningEffort
+		}
+	}
+	return "", ""
+}
+
+// l2AutoModelLookup resolves what auto mode runs on in an L2 session of group.
+func (m *Mux) l2AutoModelLookup(group string) session.DefaultModelLookup {
+	leader := session.LeaderModelLookupFor(m.configSvc, group, func() (string, string) {
+		return m.teamLeaderModel(group)
+	})
+	return session.LeaderOrDefault(leader, session.DefaultModelLookupForConfig(m.configSvc))
 }
 
 func (m *Mux) activatedL2Session(id string) *session.Session {
@@ -256,7 +324,7 @@ func (m *Mux) checkInactiveL2CacheLoss(id string, next session.ModelSelection) e
 		return nil
 	}
 	advice := session.AssessModelSwitch(meta.LastCall, meta.Model, next,
-		session.ModelLookupForConfig(m.configSvc), session.DefaultModelLookupForConfig(m.configSvc), time.Now())
+		session.ModelLookupForConfig(m.configSvc), m.l2AutoModelLookup(m.l2SessionGroup(id)), time.Now())
 	if advice.NeedsConfirmation() {
 		return &session.CacheLossError{Advice: advice}
 	}

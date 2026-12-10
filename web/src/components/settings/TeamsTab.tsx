@@ -14,8 +14,11 @@ import {
   getQQBotsConfig,
   getWeChatBotsConfig,
   getTelegramBotsConfig, getWecomBotsConfig,
+  listModels,
+  listProviders,
 } from '@/lib/api'
-import type { TeamResponse, AgentResponse } from '@/types'
+import type { TeamResponse, AgentResponse, LLMModel, LLMProvider } from '@/types'
+import { AgentModelField, type AgentModelValue } from '@/components/model-select/AgentModelField'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -403,6 +406,13 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
   const [description, setDescription] = useState(() => editAgent?.description || '')
   const [teamName, setTeamName] = useState(() => editAgent?.team_name || teams[0]?.name || '')
   const [isLeader, setIsLeader] = useState(() => editAgent?.is_leader || false)
+  const [modelValue, setModelValue] = useState<AgentModelValue>(() => ({
+    model: editAgent?.model || '',
+    effort: editAgent?.reasoning_effort || '',
+  }))
+  const [modelRequired, setModelRequired] = useState(false)
+  const [providers, setProviders] = useState<LLMProvider[]>([])
+  const [models, setModels] = useState<LLMModel[]>([])
   const [systemPrompt, setSystemPrompt] = useState(() => editAgent?.system_prompt || '')
   const [mcpServers, setMcpServers] = useState<string[]>(() => editAgent?.mcp_servers || [])
   const [qqChannel, setQqChannel] = useState(() => editAgent?.channels?.qq || '')
@@ -443,6 +453,12 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
     getWecomBotsConfig()
       .then((bots) => setWecomBotOptions(bots.map(b => ({ id: b.id, name: b.name, bind_agent: b.bind_agent }))))
       .catch(console.error)
+    Promise.all([listModels(), listProviders()])
+      .then(([nextModels, nextProviders]) => {
+        setModels(nextModels || [])
+        setProviders(nextProviders || [])
+      })
+      .catch(console.error)
   }, [open])
 
   const handleSave = useCallback(async () => {
@@ -452,6 +468,11 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
     }
     if (!teamName) {
       setError(t('teams.teamRequired'))
+      return
+    }
+    if (isLeader && !modelValue.model) {
+      setModelRequired(true)
+      setError(t('teams.modelLeaderRequired'))
       return
     }
 
@@ -470,6 +491,8 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
           description: description || undefined,
           team_name: teamName,
           is_leader: isLeader,
+          model: modelValue.model,
+          reasoning_effort: modelValue.effort,
           system_prompt: systemPrompt || undefined,
           mcp_servers: mcpServers.length > 0 ? mcpServers : undefined,
           channels: channelsPayload,
@@ -481,6 +504,8 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
           description: description || undefined,
           team_name: teamName,
           is_leader: isLeader,
+          model: modelValue.model,
+          reasoning_effort: modelValue.effort,
           system_prompt: systemPrompt || undefined,
           mcp_servers: mcpServers.length > 0 ? mcpServers : undefined,
           channels: channelsPayload,
@@ -494,7 +519,7 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
     } finally {
       setSaving(false)
     }
-  }, [name, description, teamName, isLeader, systemPrompt, mcpServers, qqChannel, wechatChannel, telegramChannel, wecomChannel, notifyChannel, isEdit, editAgent, t, onSave, onOpenChange])
+  }, [name, description, teamName, isLeader, modelValue, systemPrompt, mcpServers, qqChannel, wechatChannel, telegramChannel, wecomChannel, notifyChannel, isEdit, editAgent, t, onSave, onOpenChange])
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -574,6 +599,18 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
             </div>
 
           </div>
+
+          <AgentModelField
+            providers={providers}
+            models={models}
+            isLeader={isLeader}
+            value={modelValue}
+            onChange={(next) => {
+              setModelValue(next)
+              if (next.model) setModelRequired(false)
+            }}
+            showRequired={modelRequired}
+          />
 
           {/* Channel Binding */}
           {(qqBotOptions.length > 0 || wechatBotOptions.length > 0 || telegramBotOptions.length > 0 || wecomBotOptions.length > 0) && (
@@ -1044,6 +1081,19 @@ export default function TeamsTab() {
                     {agent.is_leader && (
                       <Badge variant="primary" className="text-[10px]">
                         {t('teams.leader')}
+                      </Badge>
+                    )}
+                    {agent.model ? (
+                      <Badge variant="outline" className="text-[10px] font-mono font-normal">
+                        {agent.reasoning_effort ? `${agent.model} · ${agent.reasoning_effort}` : agent.model}
+                      </Badge>
+                    ) : agent.is_leader ? (
+                      <Badge variant="warning" className="text-[10px]">
+                        {t('teams.modelNotConfigured')}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground">
+                        {t('teams.modelInheritShort')}
                       </Badge>
                     )}
                   </div>

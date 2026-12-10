@@ -2,21 +2,13 @@ import { useTranslation } from '@/lib/i18n'
 import { Select } from '@/components/ui/select'
 import { ModelSelectField } from '@/components/model-select/ModelSelectField'
 import { resolveRouteModel } from '@/components/model-select/ModelSelectPanel'
+import { declaredEfforts, keepEffort } from '@/components/model-select/efforts'
 
-export { resolveRouteModel }
+export { resolveRouteModel, declaredEfforts }
 import type { LLMModel, LLMProvider, ModelRoutesConfig } from '@/types'
-
-/** Closed vocabulary, in the order the session picker renders it. */
-const EFFORT_ORDER = ['off', 'low', 'medium', 'high', 'xhigh', 'max']
 
 const SAME_AS_DEFAULT = '__same__'
 const EFFORT_AUTO = '__effort_auto__'
-
-/** The efforts a model declares, in render order; empty for a model that never thinks. */
-export function declaredEfforts(model: LLMModel | undefined): string[] {
-  const declared = model?.thinking?.reasoningEfforts ?? []
-  return EFFORT_ORDER.filter((effort) => declared.includes(effort))
-}
 
 function enabledModels(providers: LLMProvider[], models: LLMModel[]): LLMModel[] {
   const enabledProviders = new Set(providers.filter((p) => p.enabled).map((p) => p.id))
@@ -47,10 +39,6 @@ export function ModelRoutesEditor({ providers, models, value, onChange }: ModelR
 
   const defaultEffort = defaultEfforts.includes(value.defaultEffort ?? '') ? (value.defaultEffort ?? '') : ''
   const backgroundEffort = backgroundEfforts.includes(value.backgroundEffort ?? '') ? (value.backgroundEffort ?? '') : ''
-
-  /** An effort is only meaningful for a model that declares it; drop it when the model changes. */
-  const keepEffort = (effort: string | undefined, model: LLMModel | undefined) =>
-    declaredEfforts(model).includes(effort ?? '') ? (effort ?? '') : ''
 
   const setDefault = (ref: string) => {
     const model = resolveRouteModel(providers, models, ref)

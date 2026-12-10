@@ -496,6 +496,8 @@ type AgentTemplateResponse struct {
 	IsLeader    bool   `json:"is_leader"`
 	Group       string `json:"group"`
 	ModelID     string `json:"model_id"`
+	// ReasoningEffort applies only with ModelID; "" lets the provider decide.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 // TeamInfoResponse is a single team with its agents.
@@ -886,6 +888,15 @@ func (m *Mux) handleUpdateAgentConfig(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// agentModelView reports the model an agent runs on: the current request's
+// override when one names a model, else the agent's own definition.
+func agentModelView(a *agent.Agent) (modelID, providerID string, thinking bool, effort string) {
+	if mp := a.ModelOverride(); mp != nil && mp.ModelID != "" {
+		return mp.ModelID, mp.ProviderID, mp.ThinkingEnabled, mp.ReasoningEffort
+	}
+	return a.Def.ModelID, a.Def.ProviderID, a.Def.ThinkingEnabled, a.Def.ReasoningEffort
+}
+
 // ─── Public Builders (shared by REST handlers and WebSocket Hub) ─────────────
 
 // buildRuntimeStatus constructs a RuntimeStatusResponse from current metrics,
@@ -1094,19 +1105,14 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 				lastLevel = sess.CurrentLevel()
 			}
 		}
-		mp := a.ModelOverride()
-		te := mp != nil && mp.ThinkingEnabled
-		var re string
-		if mp != nil {
-			re = mp.ReasoningEffort
-		}
+		modelID, providerID, te, re := agentModelView(a)
 		info := AgentInfoResponse{
 			ID:                 a.Def.ID,
 			InstanceID:         a.InstanceID,
 			Name:               a.Def.Name,
 			State:              a.State().String(),
-			ModelID:            a.EffectiveModelID(),
-			ProviderID:         a.EffectiveProviderID(),
+			ModelID:            modelID,
+			ProviderID:         providerID,
 			Group:              agentGroup[a.InstanceID],
 			IsLeader:           agentLeader[a.InstanceID],
 			TaskType:           a.EffectiveTaskType(),
@@ -1136,12 +1142,7 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 		}
 		if a := sv.Agent(); a != nil && a.State() != agent.StateStopped && !registeredIDs[a.InstanceID] {
 			high, normal := a.MailboxDepth()
-			mp := a.ModelOverride()
-			te := mp != nil && mp.ThinkingEnabled
-			var re string
-			if mp != nil {
-				re = mp.ReasoningEffort
-			}
+			modelID, providerID, te, re := agentModelView(a)
 
 			isQBot := false
 			lastLevel := ""
@@ -1157,8 +1158,8 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 				InstanceID:         a.InstanceID,
 				Name:               a.Def.Name,
 				State:              a.State().String(),
-				ModelID:            a.EffectiveModelID(),
-				ProviderID:         a.EffectiveProviderID(),
+				ModelID:            modelID,
+				ProviderID:         providerID,
 				Group:              agentGroup[a.InstanceID],
 				IsLeader:           agentLeader[a.InstanceID],
 				TaskType:           a.EffectiveTaskType(),
@@ -1180,12 +1181,16 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 				continue
 			}
 			high, normal := child.MailboxDepth()
+			childModelID, childProviderID, childThinking, childEffort := agentModelView(child)
 			info := AgentInfoResponse{
 				ID:                 child.Def.ID,
 				InstanceID:         child.InstanceID,
 				Name:               child.Def.Name,
 				State:              child.State().String(),
-				ModelID:            child.EffectiveModelID(),
+				ModelID:            childModelID,
+				ProviderID:         childProviderID,
+				ThinkingEnabled:    childThinking,
+				ReasoningEffort:    childEffort,
 				Group:              agentGroup[child.InstanceID],
 				IsLeader:           false,
 				TaskType:           child.EffectiveTaskType(),

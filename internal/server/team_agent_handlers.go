@@ -46,19 +46,20 @@ type TeamResponse struct {
 
 // AgentResponse is the response for agent CRUD endpoints.
 type AgentResponse struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Description   string            `json:"description"`
-	TeamName      string            `json:"team_name"`
-	IsLeader      bool              `json:"is_leader"`
-	Model         string            `json:"model"`
-	SystemPrompt  string            `json:"system_prompt"`
-	MCPServers    []string          `json:"mcp_servers"`
-	SkillIDs      []string          `json:"skill_ids"`
-	Channels      map[string]string `json:"channels,omitempty"`
-	NotifyChannel string            `json:"notify_channel,omitempty"`
-	CreatedAt     string            `json:"created_at"`
-	UpdatedAt     string            `json:"updated_at"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Description     string            `json:"description"`
+	TeamName        string            `json:"team_name"`
+	IsLeader        bool              `json:"is_leader"`
+	Model           string            `json:"model"`
+	ReasoningEffort string            `json:"reasoning_effort,omitempty"`
+	SystemPrompt    string            `json:"system_prompt"`
+	MCPServers      []string          `json:"mcp_servers"`
+	SkillIDs        []string          `json:"skill_ids"`
+	Channels        map[string]string `json:"channels,omitempty"`
+	NotifyChannel   string            `json:"notify_channel,omitempty"`
+	CreatedAt       string            `json:"created_at"`
+	UpdatedAt       string            `json:"updated_at"`
 }
 
 // ─── Conversion Helpers ─────────────────────────────────────────────────────
@@ -87,19 +88,20 @@ func agentToResponse(a *store.Agent, skillIDs []string) AgentResponse {
 		skillIDs = []string{}
 	}
 	return AgentResponse{
-		ID:            a.ID,
-		Name:          a.Name,
-		Description:   a.Description,
-		TeamName:      a.TeamName,
-		IsLeader:      a.IsLeader,
-		Model:         a.Model,
-		SystemPrompt:  a.SystemPrompt,
-		MCPServers:    mcp,
-		SkillIDs:      skillIDs,
-		Channels:      a.Channels,
-		NotifyChannel: a.NotifyChannel,
-		CreatedAt:     a.CreatedAt,
-		UpdatedAt:     a.UpdatedAt,
+		ID:              a.ID,
+		Name:            a.Name,
+		Description:     a.Description,
+		TeamName:        a.TeamName,
+		IsLeader:        a.IsLeader,
+		Model:           a.Model,
+		ReasoningEffort: a.ReasoningEffort,
+		SystemPrompt:    a.SystemPrompt,
+		MCPServers:      mcp,
+		SkillIDs:        skillIDs,
+		Channels:        a.Channels,
+		NotifyChannel:   a.NotifyChannel,
+		CreatedAt:       a.CreatedAt,
+		UpdatedAt:       a.UpdatedAt,
 	}
 }
 
@@ -218,12 +220,13 @@ func (m *Mux) handleListTeams(w http.ResponseWriter, r *http.Request) {
 		agtResp := make([]AgentTemplateResponse, 0, len(agents))
 		for _, a := range agents {
 			agtResp = append(agtResp, AgentTemplateResponse{
-				ID:          a.ID,
-				Name:        a.Name,
-				Description: a.Description,
-				IsLeader:    a.IsLeader,
-				Group:       a.TeamName,
-				ModelID:     a.Model,
+				ID:              a.ID,
+				Name:            a.Name,
+				Description:     a.Description,
+				IsLeader:        a.IsLeader,
+				Group:           a.TeamName,
+				ModelID:         a.Model,
+				ReasoningEffort: a.ReasoningEffort,
 			})
 		}
 		result = append(result, TeamInfoResponse{
@@ -412,15 +415,16 @@ func (m *Mux) handleListAgents(w http.ResponseWriter, r *http.Request) {
 
 // createAgentRequest is the JSON body for POST /api/agents.
 type createAgentRequest struct {
-	Name          string            `json:"name"`
-	Description   string            `json:"description"`
-	TeamName      string            `json:"team_name"`
-	IsLeader      bool              `json:"is_leader"`
-	Model         string            `json:"model"`
-	SystemPrompt  string            `json:"system_prompt"`
-	MCPServers    []string          `json:"mcp_servers"`
-	Channels      map[string]string `json:"channels,omitempty"`
-	NotifyChannel string            `json:"notify_channel,omitempty"`
+	Name            string            `json:"name"`
+	Description     string            `json:"description"`
+	TeamName        string            `json:"team_name"`
+	IsLeader        bool              `json:"is_leader"`
+	Model           string            `json:"model"`
+	ReasoningEffort string            `json:"reasoning_effort"`
+	SystemPrompt    string            `json:"system_prompt"`
+	MCPServers      []string          `json:"mcp_servers"`
+	Channels        map[string]string `json:"channels,omitempty"`
+	NotifyChannel   string            `json:"notify_channel,omitempty"`
 }
 
 // handleCreateAgent creates a new agent.
@@ -439,6 +443,11 @@ func (m *Mux) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "team_name is required"})
 		return
 	}
+	req.Model, req.ReasoningEffort = config.NormalizeAgentModel(req.Model, req.ReasoningEffort)
+	if err := m.validateAgentModel(req.IsLeader, req.Model, req.ReasoningEffort, ""); err != nil {
+		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 
 	telegramBots, err := m.prepareTelegramBinding(r.Context(), req.Name, "", req.Channels["telegram"], req.TeamName)
 	if err != nil {
@@ -451,15 +460,16 @@ func (m *Mux) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := &store.Agent{
-		Name:          req.Name,
-		Description:   req.Description,
-		TeamName:      req.TeamName,
-		IsLeader:      req.IsLeader,
-		Model:         req.Model,
-		SystemPrompt:  req.SystemPrompt,
-		MCPServers:    req.MCPServers,
-		Channels:      req.Channels,
-		NotifyChannel: req.NotifyChannel,
+		Name:            req.Name,
+		Description:     req.Description,
+		TeamName:        req.TeamName,
+		IsLeader:        req.IsLeader,
+		Model:           req.Model,
+		ReasoningEffort: req.ReasoningEffort,
+		SystemPrompt:    req.SystemPrompt,
+		MCPServers:      req.MCPServers,
+		Channels:        req.Channels,
+		NotifyChannel:   req.NotifyChannel,
 	}
 	if err := m.teamstore.CreateAgent(r.Context(), a); err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -490,14 +500,15 @@ func (m *Mux) handleGetAgent(w http.ResponseWriter, r *http.Request) {
 
 // updateAgentRequest is the JSON body for PUT /api/agents/{name}.
 type updateAgentRequest struct {
-	Description   *string            `json:"description,omitempty"`
-	TeamName      *string            `json:"team_name,omitempty"`
-	IsLeader      *bool              `json:"is_leader,omitempty"`
-	Model         *string            `json:"model,omitempty"`
-	SystemPrompt  *string            `json:"system_prompt,omitempty"`
-	MCPServers    *[]string          `json:"mcp_servers,omitempty"`
-	Channels      *map[string]string `json:"channels,omitempty"`
-	NotifyChannel *string            `json:"notify_channel,omitempty"`
+	Description     *string            `json:"description,omitempty"`
+	TeamName        *string            `json:"team_name,omitempty"`
+	IsLeader        *bool              `json:"is_leader,omitempty"`
+	Model           *string            `json:"model,omitempty"`
+	ReasoningEffort *string            `json:"reasoning_effort,omitempty"`
+	SystemPrompt    *string            `json:"system_prompt,omitempty"`
+	MCPServers      *[]string          `json:"mcp_servers,omitempty"`
+	Channels        *map[string]string `json:"channels,omitempty"`
+	NotifyChannel   *string            `json:"notify_channel,omitempty"`
 }
 
 // handleUpdateAgent updates an existing agent.
@@ -535,6 +546,19 @@ func (m *Mux) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Model != nil {
 		existing.Model = *req.Model
+	}
+	if req.ReasoningEffort != nil {
+		existing.ReasoningEffort = *req.ReasoningEffort
+	}
+	// The model is checked only when this request touches it or the leader
+	// role, so a partial update (e.g. a channel binding) of a leader saved
+	// before models were configurable is not blocked.
+	if req.Model != nil || req.ReasoningEffort != nil || req.IsLeader != nil {
+		existing.Model, existing.ReasoningEffort = config.NormalizeAgentModel(existing.Model, existing.ReasoningEffort)
+		if err := m.validateAgentModel(existing.IsLeader, existing.Model, existing.ReasoningEffort, previous.Model); err != nil {
+			m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
 	}
 	if req.SystemPrompt != nil {
 		existing.SystemPrompt = *req.SystemPrompt
@@ -605,6 +629,16 @@ func (m *Mux) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	m.maybeRebuildPrompt(w)
 
 	m.writeJSON(w, http.StatusOK, map[string]string{"deleted": name})
+}
+
+// validateAgentModel checks an agent's model and reasoning effort against the
+// live settings: a leader must configure a model, a member may inherit its
+// leader's. storedRef is the model saved before this request.
+func (m *Mux) validateAgentModel(isLeader bool, ref, effort, storedRef string) error {
+	if m.configSvc == nil {
+		return nil
+	}
+	return config.ValidateAgentModel(m.configSvc.Get(), isLeader, ref, effort, storedRef)
 }
 
 // maybeRebuildPrompt triggers a prompt rebuild if the callback is set.

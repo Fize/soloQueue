@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -370,7 +371,7 @@ func TestModelOverrideSendsOnlySelectedEffort(t *testing.T) {
 	if err := s.SetModelSelection(ModelSelection{ProviderID: "p", ModelID: "big"}); err != nil {
 		t.Fatalf("SetModelSelection: %v", err)
 	}
-	params, ok := s.modelOverrideParams()
+	params, ok, _ := s.modelOverrideParams()
 	if !ok || !params.ThinkingEnabled {
 		t.Fatalf("override = %+v ok=%v", params, ok)
 	}
@@ -381,7 +382,7 @@ func TestModelOverrideSendsOnlySelectedEffort(t *testing.T) {
 	if err := s.SetModelSelection(ModelSelection{ProviderID: "p", ModelID: "big", ReasoningEffort: "medium"}); err != nil {
 		t.Fatalf("SetModelSelection(medium): %v", err)
 	}
-	params, _ = s.modelOverrideParams()
+	params, _, _ = s.modelOverrideParams()
 	if params.ReasoningEffort != "medium" {
 		t.Fatalf("effort = %q, want medium", params.ReasoningEffort)
 	}
@@ -396,7 +397,7 @@ func TestOffReasoningEffortDisablesThinking(t *testing.T) {
 	if err := s.SetModelSelection(ModelSelection{ProviderID: "p", ModelID: "big", ReasoningEffort: "off"}); err != nil {
 		t.Fatalf("SetModelSelection(off): %v", err)
 	}
-	params, ok := s.modelOverrideParams()
+	params, ok, _ := s.modelOverrideParams()
 	if !ok {
 		t.Fatal("expected an override for the selected model")
 	}
@@ -470,5 +471,75 @@ func TestDefaultModelLookupCarriesTheConfiguredEffort(t *testing.T) {
 	}
 	if spec, _ := lookup(); spec.DefaultEffort != "low" {
 		t.Fatalf("a hot-reloaded effort must reach the next turn, got %q", spec.DefaultEffort)
+	}
+}
+
+// Auto mode of an L2 session runs on the model the team leader configures,
+// read from the current template every turn; an explicit session choice still
+// wins, a leader without a model runs on the default, and a configured model
+// that became unavailable fails the turn instead of being replaced.
+func TestL2AutoModeRunsOnLeaderModel(t *testing.T) {
+	cfg := newFallbackTestConfig(t)
+	rt := &runtime.Stack{Settings: cfg, AllTemplates: []agent.AgentTemplate{
+		{ID: "member", Group: "team", ModelID: "used:used-model"},
+		{ID: "lead", Group: "team", IsLeader: true, ModelID: "backup:backup-model"},
+	}}
+	setLeaderModel := func(ref string) {
+		rt.CfgMu.Lock()
+		rt.AllTemplates[1].ModelID = ref
+		rt.CfgMu.Unlock()
+	}
+
+	var gotModel string
+	fake := &agenttest.FakeLLM{
+		StreamDeltas: [][]string{{"ok"}},
+		Hook:         func(req agent.LLMRequest) { gotModel = req.Model },
+	}
+	a := agent.NewAgent(agent.Definition{ID: "lead", ModelID: "stale-api", ProviderID: "used"}, fake, nil)
+	if err := a.Start(context.Background()); err != nil {
+		t.Fatalf("agent Start: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Stop(0) })
+
+	s := NewSession("l2:x", "team", a, ctxwin.NewContextWindow(8192, 1000, 0, ctxwin.NewTokenizer()), nil, nil)
+	s.SetTranscriptRegistry(transcript.NewRegistry(transcript.Config{Grace: time.Hour}))
+	s.modelLookup = ModelLookupForStack(rt)
+	s.leaderModelLookup = LeaderModelLookupForStack(rt, "team")
+	s.defaultModelLookup = LeaderOrDefault(s.leaderModelLookup, DefaultModelLookupForStack(rt))
+
+	ask := func() (string, error) {
+		t.Helper()
+		gotModel = ""
+		stream, err := s.AskStream(context.Background(), "hello")
+		if err != nil {
+			return "", err
+		}
+		for range stream {
+		}
+		return gotModel, nil
+	}
+
+	if got, err := ask(); err != nil || got != "backup-api" {
+		t.Fatalf("auto: model=%q err=%v, want the leader's backup-api", got, err)
+	}
+
+	s.modelSelMu.Lock()
+	s.modelSelection = ModelSelection{ProviderID: "used", ModelID: "used-model"}
+	s.modelSelMu.Unlock()
+	if got, err := ask(); err != nil || got != "used-api" {
+		t.Fatalf("explicit choice: model=%q err=%v, want used-api", got, err)
+	}
+	s.modelSelMu.Lock()
+	s.modelSelection = ModelSelection{}
+	s.modelSelMu.Unlock()
+
+	setLeaderModel("")
+	if got, err := ask(); err != nil || got != "used-api" {
+		t.Fatalf("leader without a model: model=%q err=%v, want the default used-api", got, err)
+	}
+
+	setLeaderModel("backup:gone")
+	if _, err := ask(); err == nil || !errors.Is(err, config.ErrAgentModelUnavailable) {
+		t.Fatalf("unavailable leader model: err = %v, want ErrAgentModelUnavailable", err)
 	}
 }

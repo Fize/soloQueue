@@ -77,6 +77,72 @@ func DefaultModelLookupForConfig(cfg *config.GlobalService) DefaultModelLookup {
 	}
 }
 
+// LeaderModelLookup resolves the model a team's leader configures, for every
+// turn of that team's L2 session. configured is false when the leader configures
+// none; err reports a configured model that is missing or disabled.
+type LeaderModelLookup func() (spec ModelSpec, configured bool, err error)
+
+// LeaderModelLookupForStack resolves the current leader template of group, so
+// an edit to the leader's model reaches a session built before the edit.
+func LeaderModelLookupForStack(rt *runtime.Stack, group string) LeaderModelLookup {
+	if rt == nil {
+		return nil
+	}
+	return LeaderModelLookupFor(rt.Settings, group, func() (string, string) {
+		rt.CfgMu.RLock()
+		defer rt.CfgMu.RUnlock()
+		for i := range rt.AllTemplates {
+			if t := rt.AllTemplates[i]; t.IsLeader && strings.EqualFold(t.Group, group) {
+				return t.ModelID, t.ReasoningEffort
+			}
+		}
+		return "", ""
+	})
+}
+
+// LeaderModelLookupFor resolves the model and effort leaderModel reports for
+// the leader of group against the live settings.
+func LeaderModelLookupFor(cfg *config.GlobalService, group string, leaderModel func() (ref, effort string)) LeaderModelLookup {
+	if cfg == nil || leaderModel == nil {
+		return nil
+	}
+	return func() (ModelSpec, bool, error) {
+		ref, effort := leaderModel()
+		route, configured, err := config.ResolveAgentModel(cfg.Get(), ref, effort)
+		if err != nil {
+			return ModelSpec{}, true, fmt.Errorf("team %q leader: %w", group, err)
+		}
+		if !configured {
+			return ModelSpec{}, false, nil
+		}
+		spec, ok := modelSpecFromConfig(cfg, route.Model)
+		spec.DefaultEffort = route.Effort
+		return spec, ok, nil
+	}
+}
+
+// LeaderOrDefault resolves auto mode of an L2 session: the leader's configured
+// model, else the configured default. An unavailable leader model reports
+// ok=false here; the turn itself fails through leaderModelLookup.
+func LeaderOrDefault(leader LeaderModelLookup, def DefaultModelLookup) DefaultModelLookup {
+	if leader == nil {
+		return def
+	}
+	return func() (ModelSpec, bool) {
+		spec, configured, err := leader()
+		if err != nil {
+			return ModelSpec{}, false
+		}
+		if configured {
+			return spec, true
+		}
+		if def == nil {
+			return ModelSpec{}, false
+		}
+		return def()
+	}
+}
+
 // ModelLookupForStack resolves models from the runtime stack configuration.
 func ModelLookupForStack(rt *runtime.Stack) ModelLookup {
 	if rt == nil {
@@ -238,17 +304,18 @@ func (s *Session) persistModelSelection(sel ModelSelection) error {
 // configured default so a running agent does not stay pinned to a deleted
 // provider/model. ok=false preserves the agent definition when no live default
 // is available.
-func (s *Session) modelOverrideParams() (iface.ModelOverrideParams, bool) {
+func (s *Session) modelOverrideParams() (iface.ModelOverrideParams, bool, error) {
 	sel := s.ModelSelection()
 
 	s.modelSelMu.RLock()
 	lookup := s.modelLookup
 	defaultLookup := s.defaultModelLookup
+	leaderLookup := s.leaderModelLookup
 	s.modelSelMu.RUnlock()
 
 	if !sel.IsAuto() && lookup != nil {
 		if spec, ok := lookup(sel.ProviderID, sel.ModelID); ok {
-			return modelOverrideFromSpec(spec, sel.ReasoningEffort), true
+			return modelOverrideFromSpec(spec, sel.ReasoningEffort), true, nil
 		}
 		if s.logger != nil {
 			s.logger.Warn(logger.CatApp, "session model selection unavailable, using default model",
@@ -259,13 +326,21 @@ func (s *Session) modelOverrideParams() (iface.ModelOverrideParams, bool) {
 		}
 	}
 
-	if defaultLookup != nil {
-		if spec, ok := defaultLookup(); ok {
-			return modelOverrideFromSpec(spec, spec.DefaultEffort), true
+	// A team leader's configured model is never silently replaced: when it is
+	// missing or disabled the turn fails and says so.
+	if leaderLookup != nil {
+		if _, _, err := leaderLookup(); err != nil {
+			return iface.ModelOverrideParams{}, false, err
 		}
 	}
 
-	return iface.ModelOverrideParams{}, false
+	if defaultLookup != nil {
+		if spec, ok := defaultLookup(); ok {
+			return modelOverrideFromSpec(spec, spec.DefaultEffort), true, nil
+		}
+	}
+
+	return iface.ModelOverrideParams{}, false, nil
 }
 
 func modelOverrideFromSpec(spec ModelSpec, reasoningEffort string) iface.ModelOverrideParams {
@@ -315,7 +390,7 @@ func (s *Session) ModelCommand(arg string) string {
 			}
 			return "Model was not reset: " + err.Error()
 		}
-		return "Model: auto (configured default)"
+		return s.describeModelSelection()
 	}
 
 	providerID, modelID, ok := strings.Cut(fields[0], ":")
@@ -342,9 +417,31 @@ func (s *Session) ModelCommand(arg string) string {
 func (s *Session) describeModelSelection() string {
 	sel := s.ModelSelection()
 	if sel.IsAuto() {
-		return "Model: auto (configured default)"
+		return "Model: auto (" + s.autoModelSource() + ")"
 	}
 	return "Model: " + sel.ProviderID + ":" + sel.ModelID + effortSuffix(sel.ReasoningEffort)
+}
+
+// autoModelSource names what auto mode runs on: the team leader's configured
+// model in an L2 session that has one, else the configured default.
+func (s *Session) autoModelSource() string {
+	s.modelSelMu.RLock()
+	leader := s.leaderModelLookup
+	s.modelSelMu.RUnlock()
+	if leader != nil {
+		spec, configured, err := leader()
+		if err != nil {
+			return "team leader's model unavailable: " + err.Error()
+		}
+		if configured {
+			name := spec.Name
+			if name == "" {
+				name = spec.APIModel
+			}
+			return "team leader's model " + name + effortSuffixPlain(spec.DefaultEffort)
+		}
+	}
+	return "configured default"
 }
 
 func cacheLossReply(loss *CacheLossError, repeat string) string {
