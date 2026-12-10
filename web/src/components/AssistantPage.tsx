@@ -27,6 +27,7 @@ export function AssistantPage() {
   const delegatingSessions = useChatStore(useShallow((s) => s.delegatingSessions));
   const routeSessions = useChatStore(useShallow((s) => s.routeSessions));
   const activeRequests = useChatStore(useShallow((s) => s.activeRequests));
+  const l1Usage = useChatStore((s) => s.sessions.find((sess) => sess.id === "l1")?.usage);
   const setActiveSession = useChatStore((s) => s.setActiveSession);
   const transcript = useTranscript("l1");
 
@@ -289,6 +290,7 @@ export function AssistantPage() {
               showL2Selectors={false}
               ctxwinUsed={ctxwinUsed}
               ctxwinLimit={ctxwinLimit}
+              sessionUsage={l1Usage}
               processing={requestActive}
               modelName={inputModelName}
               taskLevel={inputTaskLevel}

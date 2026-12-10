@@ -8,6 +8,7 @@ import type { Project } from '@/types'
 import type { SessionUsage, RewindFillDetail } from '@/types/chat'
 import { cn, pathsMatch } from '@/lib/utils'
 import { useRuntimeStore } from '@/stores/runtimeStore'
+import { useChatStore } from '@/stores/chatStore'
 import { useWorkspaceCapabilities } from '@/hooks/useWorkspaceCapabilities'
 import { ChatInputAutocomplete, BUILTIN_SLASH_COMMANDS, type ChatInputAutocompleteHandle } from './ChatInputAutocomplete'
 import { ModelPicker, type ComposerTier } from './chat/ModelPicker'
@@ -714,6 +715,9 @@ export function ChatInput({
     const left = Math.min(Math.max(12, rect.left - 116), Math.max(12, window.innerWidth - 232 - 12))
     setCwPos({ bottom: window.innerHeight - rect.top + 8, left })
     setCwOpen(true)
+    // Usage totals arrive with the session list, which otherwise refreshes
+    // only on window focus; fetch it now so the popover shows this turn.
+    if (sessionUsage) void useChatStore.getState().loadSessions()
   }
 
   const segWidth = SEGMENT_WIDTH[tier]

@@ -6,12 +6,13 @@ const mocks = vi.hoisted(() => ({
   loadHistory: vi.fn(),
   loadMoreHistory: vi.fn().mockResolvedValue(undefined),
   setActiveSession: vi.fn(),
-  chatInputProps: {} as { modelName?: string; taskLevel?: string },
+  chatInputProps: {} as { modelName?: string; taskLevel?: string; sessionUsage?: unknown },
   agentWorkingProps: {} as { modelName?: string; taskLevel?: string },
 }));
 
 const chatStoreState = {
   activeSessionId: "l1",
+  sessions: [] as Array<{ id: string; usage?: unknown }>,
   messages: { l1: [] },
   streamingSessions: {},
   systemCommandSessions: {},
@@ -104,6 +105,7 @@ beforeEach(() => {
   mocks.agentWorkingProps = {};
   chatStoreState.streamingSessions = {};
   chatStoreState.routeSessions = {};
+  chatStoreState.sessions = [];
 });
 
 describe("AssistantPage", () => {
@@ -128,6 +130,19 @@ describe("AssistantPage", () => {
       modelName: "l1-model",
       taskLevel: "general",
     });
+  });
+
+  it("passes the L1 session usage so the context popover shows cache stats", async () => {
+    const usage = {
+      current_segment: 0,
+      lifetime: { cache_hit_tokens: 90, cache_miss_tokens: 10, cache_input_tokens: 100 },
+      segments: [],
+    };
+    chatStoreState.sessions = [{ id: "other" }, { id: "l1", usage }];
+
+    render(<AssistantPage />);
+
+    await waitFor(() => expect(mocks.chatInputProps.sessionUsage).toBe(usage));
   });
 
   it("does not attach an unscoped L1 channel stream to local history", async () => {
