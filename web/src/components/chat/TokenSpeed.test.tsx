@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { summarizeSpeeds } from './TokenSpeed'
+import { roundStats, summarizeSpeeds } from './TokenSpeed'
+
+describe('roundStats', () => {
+  it('summarizes rates as count, median and range', () => {
+    expect(roundStats([200, 150, 590, 180])).toEqual({ count: 4, min: 150, median: 190, max: 590 })
+    expect(roundStats([3, 1, 2])).toMatchObject({ median: 2 })
+  })
+
+  it('returns nothing for no rounds', () => {
+    expect(roundStats([])).toBeUndefined()
+  })
+})
 
 describe('summarizeSpeeds', () => {
   it('aggregates finished iterations over generation time', () => {

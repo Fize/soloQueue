@@ -1142,6 +1142,7 @@ export const translations = {
       speed: {
         ttft: "TTFT",
         perIteration: "Speed of each model round (tok/s)",
+        roundSummary: "{{count}} rounds · median {{median}} · {{min}}–{{max}} tok/s",
       },
       title: 'Chat',
       newChat: 'New Chat',
@@ -2522,6 +2523,7 @@ export const translations = {
       speed: {
         ttft: "首 token",
         perIteration: "每轮模型调用的速度 (tok/s)",
+        roundSummary: "{{count}} 轮 · 中位 {{median}} · {{min}}–{{max}} tok/s",
       },
       title: '聊天',
       newChat: '新建会话',
