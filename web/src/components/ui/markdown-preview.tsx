@@ -40,7 +40,8 @@ function MarkdownPreviewInner({
   // Rewriting explore paths scans the whole document; skip it unless a path is
   // actually present and keep the result for a re-render of the same content.
   const processed = useMemo(
-    () => (contentVal.includes('/.soloqueue/explore/') ? preprocessExplorePaths(contentVal) : contentVal),
+    () =>
+      contentVal.includes('/.soloqueue/explore/') ? preprocessExplorePaths(contentVal) : contentVal,
     [contentVal]
   )
   if (!contentVal) return null
@@ -90,6 +91,17 @@ function MarkdownPreviewInner({
           a({ href, children, ...props }: any) {
             if (href && isExplorePath(href)) {
               return <ExploreFileChip path={href} label={getExploreLabel(children)} />
+            }
+            const split = splitAutolinkTail(href, children)
+            if (split) {
+              return (
+                <>
+                  <a href={split.href} {...props}>
+                    {split.text}
+                  </a>
+                  {split.tail}
+                </>
+              )
             }
             return (
               <a href={href} {...props}>
@@ -142,6 +154,33 @@ export const MarkdownPreview = memo(
 // Both static documents and live chat output use the same Streamdown
 // renderer. The only difference is whether incomplete Markdown is tolerated.
 export const StreamdownPreview = MarkdownPreview
+
+/** Full-width punctuation that a GFM autolink does not stop at. */
+const FULL_WIDTH_PUNCT_RE = /[（）【】「」『』《》，。；：！？、…—]/
+
+/**
+ * A GFM autolink runs to the next whitespace and only trims ASCII punctuation,
+ * so a CJK sentence that starts right after a URL is swallowed by the link.
+ * Cut the link at the first full-width punctuation character and return the
+ * remainder as plain text. Only applies to autolinks (destination equals text).
+ */
+function splitAutolinkTail(href: unknown, children: React.ReactNode) {
+  if (typeof href !== 'string') return null
+  const text = Array.isArray(children)
+    ? children.length === 1 && typeof children[0] === 'string'
+      ? children[0]
+      : null
+    : typeof children === 'string'
+      ? children
+      : null
+  if (text === null || (href !== text && href !== encodeURI(text))) return null
+  const cut = text.search(FULL_WIDTH_PUNCT_RE)
+  if (cut <= 0) return null
+  const tail = text.slice(cut)
+  const keep = href === text ? cut : href.length - encodeURI(tail).length
+  if (keep <= 0) return null
+  return { href: href.slice(0, keep), text: text.slice(0, cut), tail }
+}
 
 /**
  * Resolve a relative path (e.g. `./images/foo.png` or `../other.md`) against an
