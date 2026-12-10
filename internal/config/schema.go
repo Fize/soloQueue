@@ -180,10 +180,7 @@ type ToolsConfig struct {
 	MaxGlobItems int   `json:"maxGlobItems" yaml:"max_glob_items,omitempty"`
 
 	// Write limits
-	MaxWriteSize       int64 `json:"maxWriteSize"       yaml:"max_write_size,omitempty"`
-	MaxMultiWriteBytes int64 `json:"maxMultiWriteBytes" yaml:"max_multi_write_bytes,omitempty"`
-	MaxMultiWriteFiles int   `json:"maxMultiWriteFiles" yaml:"max_multi_write_files,omitempty"`
-	MaxReplaceEdits    int   `json:"maxReplaceEdits"    yaml:"max_replace_edits,omitempty"`
+	MaxWriteSize int64 `json:"maxWriteSize"       yaml:"max_write_size,omitempty"`
 
 	// WebFetch
 	HTTPAllowedHosts []string `json:"httpAllowedHosts,omitempty" yaml:"http_allowed_hosts,omitempty"`

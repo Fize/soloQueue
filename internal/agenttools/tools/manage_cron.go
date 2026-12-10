@@ -30,15 +30,7 @@ func (manageCronTool) Description() string {
 		"and one-time tasks (using absolute local datetime string like 'YYYY-MM-DD HH:MM:SS')."
 }
 
-func (t manageCronTool) Parameters() json.RawMessage {
-	targetAgent := ""
-	if t.cfg.CronScope.IsGlobal() {
-		targetAgent = `,
-    "target_agent": {
-      "type": "string",
-      "description": "Optional (Global scope only). Target execution agent or team."
-    }`
-	}
+func (manageCronTool) Parameters() json.RawMessage {
 	return json.RawMessage(`{
   "type": "object",
   "properties": {
@@ -75,7 +67,11 @@ func (t manageCronTool) Parameters() json.RawMessage {
       "type": "string",
       "description": "Task status filter for 'list', or new status ('active'/'paused') for 'update'.",
       "enum": ["active", "paused", "running", "completed"]
-    }` + targetAgent + `
+    },
+    "target_agent": {
+      "type": "string",
+      "description": "Optional. Target execution agent or team."
+    }
   },
   "required": ["action"]
 }`)
@@ -155,17 +151,12 @@ func (t *manageCronTool) executeCreate(ctx context.Context, a manageCronArgs) (s
 		return "", fmt.Errorf("%w: %v", ErrInvalidArgs, err)
 	}
 
-	targetAgent := a.TargetAgent
-	if t.cfg.CronScope.IsTeam() {
-		targetAgent = t.cfg.CronScope.Owner
-	}
-
 	task, err := t.cfg.CronStore.CreateTask(ctx, cron.CreateTaskInput{
 		Title:       a.Title,
 		Model:       model,
 		Expression:  a.Schedule,
 		Instruction: a.Instruction,
-		TargetAgent: targetAgent,
+		TargetAgent: a.TargetAgent,
 		NextRunAt:   nextRun,
 	})
 	if err != nil {
@@ -221,13 +212,10 @@ func (t *manageCronTool) executeList(ctx context.Context, a manageCronArgs) (str
 	jobs := make([]cronJobSummary, 0, len(tasks))
 	for i := range tasks {
 		task := &tasks[i]
-		if authorizeCronTask(t.cfg.CronScope, task) != nil {
-			continue
-		}
 		if a.Status != "" && task.Status != a.Status {
 			continue
 		}
-		if t.cfg.CronScope.IsGlobal() && a.TargetAgent != "" && !strings.EqualFold(task.TargetAgent, a.TargetAgent) {
+		if a.TargetAgent != "" && !strings.EqualFold(task.TargetAgent, a.TargetAgent) {
 			continue
 		}
 		jobs = append(jobs, cronJobSummary{
@@ -262,9 +250,6 @@ func (t *manageCronTool) executeUpdate(ctx context.Context, a manageCronArgs) (s
 	task, err := t.cfg.CronStore.GetTask(ctx, a.TaskID)
 	if err != nil {
 		return "", fmt.Errorf("failed to find task: %w", err)
-	}
-	if err := authorizeCronTask(t.cfg.CronScope, task); err != nil {
-		return "", err
 	}
 
 	changed := false
@@ -306,14 +291,12 @@ func (t *manageCronTool) executeUpdate(ctx context.Context, a manageCronArgs) (s
 		task.Instruction = a.Instruction
 		changed = true
 	}
-	if t.cfg.CronScope.IsGlobal() && a.TargetAgent != "" && a.TargetAgent != task.TargetAgent {
+	if a.TargetAgent != "" && a.TargetAgent != task.TargetAgent {
 		task.TargetAgent = a.TargetAgent
 		changed = true
 	}
-	if t.cfg.CronScope.IsTeam() {
-		task.TargetAgent = t.cfg.CronScope.Owner
-	}
-	if a.Status != "" && a.Status != task.Status {
+	// Activating a running task is a no-op: the run returns it to active.
+	if a.Status != "" && a.Status != task.Status && !(task.Status == "running" && a.Status == "active") {
 		task.Status = a.Status
 		statusChanged = true
 	}
@@ -326,21 +309,11 @@ func (t *manageCronTool) executeUpdate(ctx context.Context, a manageCronArgs) (s
 		task.NextRunAt = nextRun
 	}
 
-	var updateErr error
-	if t.cfg.CronScope.IsTeam() {
-		updateErr = t.cfg.CronStore.UpdateTaskForTarget(ctx, task, t.cfg.CronScope.Owner)
-	} else {
-		updateErr = t.cfg.CronStore.UpdateTask(ctx, task)
-	}
-	if updateErr != nil {
-		return "", fmt.Errorf("failed to update task: %w", updateErr)
+	if err := t.cfg.CronStore.UpdateTask(ctx, task); err != nil {
+		return "", fmt.Errorf("failed to update task: %w", err)
 	}
 
-	if task.Status == "active" {
-		t.cfg.CronScheduler.Schedule(*task)
-	} else {
-		t.cfg.CronScheduler.Unschedule(task.ID)
-	}
+	t.cfg.CronScheduler.Sync(*task)
 
 	if t.logger != nil {
 		t.logger.InfoContext(ctx, logger.CatTool, "cron: task modified via tool", "task_id", task.ID, "status", task.Status)
@@ -370,22 +343,12 @@ func (t *manageCronTool) executeDelete(ctx context.Context, a manageCronArgs) (s
 		return "", err
 	}
 
-	task, err := t.cfg.CronStore.GetTask(ctx, a.TaskID)
-	if err != nil {
+	if _, err := t.cfg.CronStore.GetTask(ctx, a.TaskID); err != nil {
 		return "", fmt.Errorf("failed to find task: %w", err)
 	}
-	if err := authorizeCronTask(t.cfg.CronScope, task); err != nil {
-		return "", err
-	}
 
-	var deleteErr error
-	if t.cfg.CronScope.IsTeam() {
-		deleteErr = t.cfg.CronStore.DeleteTaskForTarget(ctx, a.TaskID, t.cfg.CronScope.Owner)
-	} else {
-		deleteErr = t.cfg.CronStore.DeleteTask(ctx, a.TaskID)
-	}
-	if deleteErr != nil {
-		return "", fmt.Errorf("failed to delete task: %w", deleteErr)
+	if err := t.cfg.CronStore.DeleteTask(ctx, a.TaskID); err != nil {
+		return "", fmt.Errorf("failed to delete task: %w", err)
 	}
 
 	t.cfg.CronScheduler.Unschedule(a.TaskID)
@@ -436,8 +399,3 @@ func cronModelLabel(task *cron.Task) string {
 }
 
 var _ Tool = (*manageCronTool)(nil)
-
-// IsCronTool reports whether the given tool name belongs to the cron-job tool family.
-func IsCronTool(name string) bool {
-	return name == "manage_cron" || name == "create_cron_job" || name == "list_cron_jobs" || name == "update_cron_job" || name == "delete_cron_job"
-}

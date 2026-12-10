@@ -13,7 +13,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/infra/db"
 )
 
-func newCronToolTestConfig(t *testing.T, scope CronAccessScope) Config {
+func newCronToolTestConfig(t *testing.T) Config {
 	t.Helper()
 	db, err := db.Open(filepath.Join(t.TempDir(), "cron.db"))
 	if err != nil {
@@ -22,7 +22,7 @@ func newCronToolTestConfig(t *testing.T, scope CronAccessScope) Config {
 	t.Cleanup(func() { _ = db.Close() })
 	store := cron.NewDBStore(db)
 	return Config{
-		CronStore: store, CronScheduler: cron.NewScheduler(store, nil, nil), CronScope: scope,
+		CronStore: store, CronScheduler: cron.NewScheduler(store, nil, nil), ManageCron: true,
 	}
 }
 
@@ -37,27 +37,18 @@ func findCronTool(t *testing.T, cfg Config, name string) Tool {
 	return nil
 }
 
-func TestManageCron_SchemasHideTargetFromTeamScope(t *testing.T) {
-	for _, scope := range []CronAccessScope{
-		{Mode: CronAccessGlobal},
-		{Mode: CronAccessTeam, Owner: "engineering"},
-	} {
-		cfg := newCronToolTestConfig(t, scope)
-		tool := findCronTool(t, cfg, "manage_cron")
-		var schema map[string]any
-		if err := json.Unmarshal(tool.Parameters(), &schema); err != nil {
-			t.Fatalf("manage_cron schema is invalid: %v", err)
-		}
-		props, _ := schema["properties"].(map[string]any)
-		_, exposesTarget := props["target_agent"]
-		if scope.IsTeam() && exposesTarget {
-			t.Fatalf("team-scoped manage_cron exposes target_agent")
+func TestManageCron_RequiresExplicitOptIn(t *testing.T) {
+	cfg := newCronToolTestConfig(t)
+	cfg.ManageCron = false
+	for _, tool := range Build(cfg) {
+		if tool.Name() == "manage_cron" {
+			t.Fatal("manage_cron registered without ManageCron")
 		}
 	}
 }
 
 func TestManageCron_RejectInvalidArguments(t *testing.T) {
-	cfg := newCronToolTestConfig(t, CronAccessScope{Mode: CronAccessGlobal})
+	cfg := newCronToolTestConfig(t)
 	tool := findCronTool(t, cfg, "manage_cron")
 	tests := []struct {
 		name string
@@ -78,66 +69,8 @@ func TestManageCron_RejectInvalidArguments(t *testing.T) {
 	}
 }
 
-func TestManageCron_TeamToolsAreOwnerScoped(t *testing.T) {
-	ctx := context.Background()
-	cfg := newCronToolTestConfig(t, CronAccessScope{Mode: CronAccessTeam, Owner: "engineering"})
-	manage := findCronTool(t, cfg, "manage_cron")
-
-	createdRaw, err := manage.Execute(ctx, `{"action":"create","title":"Team report","schedule":"0 9 * * 1","instruction":"Prepare report","target_agent":"finance"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal([]byte(createdRaw), &created); err != nil {
-		t.Fatal(err)
-	}
-	task, err := cfg.CronStore.GetTask(ctx, created.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if task.TargetAgent != "engineering" {
-		t.Fatalf("team create target = %q, want engineering", task.TargetAgent)
-	}
-
-	foreign, err := cfg.CronStore.CreateTask(ctx, cron.CreateTaskInput{
-		Title: "Finance report", Expression: "0 10 * * 1",
-		Instruction: "Prepare finance report", TargetAgent: "finance", NextRunAt: time.Now().Add(time.Hour),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	listRaw, err := manage.Execute(ctx, `{"action":"list"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(listRaw, created.ID) || strings.Contains(listRaw, foreign.ID) {
-		t.Fatalf("team list leaked or omitted jobs: %s", listRaw)
-	}
-
-	if _, err := manage.Execute(ctx, `{"action":"update","task_id":"`+foreign.ID+`","title":"stolen"}`); err == nil {
-		t.Fatal("team update unexpectedly modified a foreign job")
-	}
-	if _, err := manage.Execute(ctx, `{"action":"update","task_id":"`+created.ID+`","title":"Updated","target_agent":"finance"}`); err != nil {
-		t.Fatal(err)
-	}
-	task, _ = cfg.CronStore.GetTask(ctx, created.ID)
-	if task.Title != "Updated" || task.TargetAgent != "engineering" {
-		t.Fatalf("team update escaped scope: %+v", task)
-	}
-
-	if _, err := manage.Execute(ctx, `{"action":"delete","task_id":"`+foreign.ID+`"}`); err == nil {
-		t.Fatal("team delete unexpectedly removed a foreign job")
-	}
-	if _, err := cfg.CronStore.GetTask(ctx, foreign.ID); err != nil {
-		t.Fatalf("foreign job was deleted: %v", err)
-	}
-}
-
-func TestManageCron_GlobalCanTargetAnyAgent(t *testing.T) {
-	cfg := newCronToolTestConfig(t, CronAccessScope{Mode: CronAccessGlobal})
+func TestManageCron_CanTargetAnyAgent(t *testing.T) {
+	cfg := newCronToolTestConfig(t)
 	manage := findCronTool(t, cfg, "manage_cron")
 	raw, err := manage.Execute(context.Background(), `{"action":"create","title":"Finance report","schedule":"0 9 * * 1","instruction":"Prepare report","target_agent":"finance"}`)
 	if err != nil {
@@ -149,13 +82,13 @@ func TestManageCron_GlobalCanTargetAnyAgent(t *testing.T) {
 	_ = json.Unmarshal([]byte(raw), &created)
 	task, err := cfg.CronStore.GetTask(context.Background(), created.ID)
 	if err != nil || task.TargetAgent != "finance" {
-		t.Fatalf("global create target: task=%+v err=%v", task, err)
+		t.Fatalf("create target: task=%+v err=%v", task, err)
 	}
 }
 
 func TestManageCron_ListFiltersByStatusAndTarget(t *testing.T) {
 	ctx := context.Background()
-	cfg := newCronToolTestConfig(t, CronAccessScope{Mode: CronAccessGlobal})
+	cfg := newCronToolTestConfig(t)
 	manage := findCronTool(t, cfg, "manage_cron")
 	createTask := func(title, target string) *cron.Task {
 		t.Helper()
@@ -189,7 +122,7 @@ func TestManageCron_ListFiltersByStatusAndTarget(t *testing.T) {
 
 func TestManageCron_UpdateUpdatesAllEditableFields(t *testing.T) {
 	ctx := context.Background()
-	cfg := newCronToolTestConfig(t, CronAccessScope{Mode: CronAccessGlobal})
+	cfg := newCronToolTestConfig(t)
 	manage := findCronTool(t, cfg, "manage_cron")
 	task, err := cfg.CronStore.CreateTask(ctx, cron.CreateTaskInput{
 		Title: "Old title", Expression: "0 9 * * 1",
@@ -215,7 +148,7 @@ func TestManageCron_UpdateUpdatesAllEditableFields(t *testing.T) {
 
 func TestManageCron_DeleteRemovesJob(t *testing.T) {
 	ctx := context.Background()
-	cfg := newCronToolTestConfig(t, CronAccessScope{Mode: CronAccessGlobal})
+	cfg := newCronToolTestConfig(t)
 	manage := findCronTool(t, cfg, "manage_cron")
 	task, err := cfg.CronStore.CreateTask(ctx, cron.CreateTaskInput{
 		Title: "Delete me", Expression: "0 9 * * 1",
@@ -234,7 +167,7 @@ func TestManageCron_DeleteRemovesJob(t *testing.T) {
 
 func TestManageCron_ModelArguments(t *testing.T) {
 	ctx := context.Background()
-	cfg := newCronToolTestConfig(t, CronAccessScope{Mode: CronAccessGlobal})
+	cfg := newCronToolTestConfig(t)
 	cfg.CronScheduler.SetModelValidator(func(sel cron.ModelSelection) (cron.ModelSelection, error) {
 		// The default model here is deepseek:v4 too.
 		if !sel.IsDefault() && (sel.ProviderID != "deepseek" || sel.ModelID != "v4") {
@@ -316,5 +249,32 @@ func TestManageCron_ModelArguments(t *testing.T) {
 	}
 	if task, err = cfg.CronStore.GetTask(ctx, withEffort.ID); err != nil || task.ModelSelection() != (cron.ModelSelection{}) {
 		t.Fatalf("effort not cleared: %+v, %v", task, err)
+	}
+}
+
+func TestManageCron_UpdateWhileRunningKeepsRunStatus(t *testing.T) {
+	ctx := context.Background()
+	cfg := newCronToolTestConfig(t)
+	manage := findCronTool(t, cfg, "manage_cron")
+	task, err := cfg.CronStore.CreateTask(ctx, cron.CreateTaskInput{
+		Title: "Running", Expression: "0 9 * * 1",
+		Instruction: "Old", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := cfg.CronStore.ClaimTask(ctx, task.ID); err != nil || !claimed {
+		t.Fatalf("ClaimTask = %v, %v", claimed, err)
+	}
+
+	if _, err := manage.Execute(ctx, `{"action":"update","task_id":"`+task.ID+`","instruction":"New","status":"active"}`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cfg.CronStore.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "running" || got.Instruction != "New" {
+		t.Fatalf("task after mid-run update = %+v", got)
 	}
 }

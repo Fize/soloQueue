@@ -46,8 +46,7 @@ export function SafetyTab() {
       await patchToolsConfig({
         maxFileSize: toolsConfig.maxFileSize, maxMatches: toolsConfig.maxMatches,
         maxLineLen: toolsConfig.maxLineLen, maxGlobItems: toolsConfig.maxGlobItems,
-        maxWriteSize: toolsConfig.maxWriteSize, maxMultiWriteBytes: toolsConfig.maxMultiWriteBytes,
-        maxMultiWriteFiles: toolsConfig.maxMultiWriteFiles, maxReplaceEdits: toolsConfig.maxReplaceEdits,
+        maxWriteSize: toolsConfig.maxWriteSize,
         httpAllowedHosts: toolsConfig.httpAllowedHosts || [], httpMaxBody: toolsConfig.httpMaxBody,
         httpTimeoutMs: toolsConfig.httpTimeoutMs, httpBlockPrivate: toolsConfig.httpBlockPrivate,
         shellBlockRegexes: toolsConfig.shellBlockRegexes || [], shellMaxOutput: toolsConfig.shellMaxOutput,

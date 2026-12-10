@@ -17,14 +17,11 @@ func DefaultSettings() Settings {
 			File:    true,
 		},
 		Tools: ToolsConfig{
-			MaxFileSize:        1 << 20, // 1 MiB
-			MaxMatches:         100,
-			MaxLineLen:         500,
-			MaxGlobItems:       1000,
-			MaxWriteSize:       1 << 20,  // 1 MiB
-			MaxMultiWriteBytes: 10 << 20, // 10 MiB
-			MaxMultiWriteFiles: 50,
-			MaxReplaceEdits:    50,
+			MaxFileSize:  1 << 20, // 1 MiB
+			MaxMatches:   100,
+			MaxLineLen:   500,
+			MaxGlobItems: 1000,
+			MaxWriteSize: 1 << 20, // 1 MiB
 
 			HTTPMaxBody:      5 << 20, // 5 MiB
 			HTTPTimeoutMs:    600000,

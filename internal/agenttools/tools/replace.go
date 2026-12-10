@@ -85,7 +85,7 @@ func (t *replaceTool) Execute(ctx context.Context, raw string) (string, error) {
 	if err := validateNotZeroLen("path", a.Path); err != nil {
 		return "", err
 	}
-	if err := validateOldString(a.OldString, a.NewString, -1); err != nil {
+	if err := validateOldString(a.OldString, a.NewString); err != nil {
 		return "", err
 	}
 

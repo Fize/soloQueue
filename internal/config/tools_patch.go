@@ -13,9 +13,6 @@ type ToolsPatch struct {
 	MaxLineLen         *int                `json:"maxLineLen"`
 	MaxGlobItems       *int                `json:"maxGlobItems"`
 	MaxWriteSize       *int64              `json:"maxWriteSize"`
-	MaxMultiWriteBytes *int64              `json:"maxMultiWriteBytes"`
-	MaxMultiWriteFiles *int                `json:"maxMultiWriteFiles"`
-	MaxReplaceEdits    *int                `json:"maxReplaceEdits"`
 	HTTPAllowedHosts   *[]string           `json:"httpAllowedHosts,omitempty"`
 	HTTPMaxBody        *int64              `json:"httpMaxBody"`
 	HTTPTimeoutMs      *int                `json:"httpTimeoutMs"`
@@ -50,15 +47,6 @@ func (s *GlobalService) PatchTools(p ToolsPatch) (ToolsConfig, error) {
 		}
 		if p.MaxWriteSize != nil {
 			st.Tools.MaxWriteSize = *p.MaxWriteSize
-		}
-		if p.MaxMultiWriteBytes != nil {
-			st.Tools.MaxMultiWriteBytes = *p.MaxMultiWriteBytes
-		}
-		if p.MaxMultiWriteFiles != nil {
-			st.Tools.MaxMultiWriteFiles = *p.MaxMultiWriteFiles
-		}
-		if p.MaxReplaceEdits != nil {
-			st.Tools.MaxReplaceEdits = *p.MaxReplaceEdits
 		}
 		if p.HTTPAllowedHosts != nil {
 			st.Tools.HTTPAllowedHosts = *p.HTTPAllowedHosts

@@ -88,12 +88,7 @@ func TestScheduler_CronRunRecoversToolAndModelWatchdogs(t *testing.T) {
 			watchdog := runwatch.NewManager(runwatch.Policy{ScanInterval: time.Millisecond, RootIdle: time.Second, TransportIdle: 250 * time.Millisecond})
 			t.Cleanup(watchdog.Close)
 			model := &toolStallLLM{failModel: failModel, requests: make(chan agent.LLMRequest, 1)}
-			selected := []tools.Tool{stallingTool{}}
-			for _, tool := range tools.BuildBase(tools.Config{}) {
-				if tool.Name() == "SubmitCronResult" {
-					selected = append(selected, tool)
-				}
-			}
+			selected := []tools.Tool{stallingTool{}, tools.NewSubmitCronResultTool()}
 			a := agent.NewAgent(agent.Definition{ID: "cron-agent"}, model, nil, agent.WithTools(selected...))
 			if err := a.Start(context.Background()); err != nil {
 				t.Fatal(err)
@@ -200,12 +195,7 @@ func TestScheduler_CronFourthActualAttempt(t *testing.T) {
 				t.Fatal(err)
 			}
 			model := &fourthAttemptLLM{alwaysFail: alwaysFail}
-			var selected []tools.Tool
-			for _, tool := range tools.BuildBase(tools.Config{}) {
-				if tool.Name() == "SubmitCronResult" {
-					selected = append(selected, tool)
-				}
-			}
+			selected := []tools.Tool{tools.NewSubmitCronResultTool()}
 			a := agent.NewAgent(agent.Definition{ID: "fourth", NotifyChannel: "qq"}, model, nil, agent.WithTools(selected...))
 			if err := a.Start(context.Background()); err != nil {
 				t.Fatal(err)

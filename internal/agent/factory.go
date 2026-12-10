@@ -459,10 +459,12 @@ func createSkillForkAgent(
 		ModelID:      modelID,
 		SystemPrompt: finalSystemPrompt,
 	}
+	// Skill forks never manage scheduled tasks.
+	toolsCfg.ManageCron = false
 	forkTools := tools.BuildBase(toolsCfg)
 	var filtered []tools.Tool
 	for _, t := range forkTools {
-		if t.Name() != "SendFile" && !tools.IsCronTool(t.Name()) {
+		if t.Name() != "SendFile" {
 			filtered = append(filtered, t)
 		}
 	}
@@ -608,9 +610,9 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 	agentToolsCfg := toolsCfg
 	agentToolsCfg.WorkDir = effectiveWorkDir
 	agentToolsCfg.PlanDir = planDir
-	// Cron management belongs to the L1 session. Factory-created L2/L3 agents
-	// must not receive a scheduling scope or the manage_cron tool.
-	agentToolsCfg.CronScope = tools.CronAccessScope{}
+	// Cron management belongs to the interactive L1 session. Factory-created
+	// L2/L3 agents must not receive the manage_cron tool.
+	agentToolsCfg.ManageCron = false
 	allTools = tools.BuildBase(agentToolsCfg)
 	allTools = append(allTools, tools.BuildMemory(agentToolsCfg, memoryAccess)...)
 
@@ -845,8 +847,6 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 		WithToolTimeout("Read", 30*time.Second),
 		WithToolTimeout("Write", 30*time.Second),
 		WithToolTimeout("Edit", 30*time.Second),
-		WithToolTimeout("MultiWrite", 30*time.Second),
-		WithToolTimeout("MultiEdit", 30*time.Second),
 		// Network tools: 10min
 		WithToolTimeout("WebFetch", 10*time.Minute),
 		WithToolTimeout("WebSearch", 10*time.Minute),

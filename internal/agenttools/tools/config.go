@@ -74,17 +74,8 @@ type Config struct {
 
 	// ── Write limits ───────────────────────────────────────────────────
 
-	// MaxWriteSize is the maximum size of a single write for Write / Edit / MultiEdit.
+	// MaxWriteSize is the maximum size of a single write for Write / Edit.
 	MaxWriteSize int64
-
-	// MaxMultiWriteBytes is the maximum total size of all Content values for MultiWrite.
-	MaxMultiWriteBytes int64
-
-	// MaxMultiWriteFiles is the maximum number of files in a single MultiWrite call.
-	MaxMultiWriteFiles int
-
-	// MaxReplaceEdits is the maximum number of edits in a single MultiEdit call.
-	MaxReplaceEdits int
 
 	// ── WebFetch ─────────────────────────────────────────────────────
 
@@ -154,7 +145,10 @@ type Config struct {
 	// ── Cron tasks ───────────────────────────────────────────────────
 	CronStore     *cron.DBStore
 	CronScheduler *cron.Scheduler
-	CronScope     CronAccessScope
+	// ManageCron registers manage_cron. It is trusted runtime configuration:
+	// only the interactive L1 session sets it. Cron executions, factory-created
+	// L2/L3 agents, and skill forks must leave it false.
+	ManageCron bool
 
 	// ── Image generation ─────────────────────────────────────
 	// ImageModels lists image generation/editing models. If any model has Enabled set, ImageTool is registered.
@@ -215,13 +209,12 @@ func BuildBase(cfg Config) []Tool {
 		newShellExecTool(cfg),
 		newWebSearchTool(cfg),
 		newSendFileTool(cfg),
-		newSubmitCronResultTool(),
 	}
 	if cfg.TeamStore != nil {
 		tools = append(tools, newResolveProjectTool(cfg))
 	}
 
-	if cfg.CronStore != nil && cfg.CronScheduler != nil && cfg.CronScope.Enabled() {
+	if cfg.ManageCron && cfg.CronStore != nil && cfg.CronScheduler != nil {
 		tools = append(tools, newManageCronTool(cfg))
 	}
 	hasImgModel := false
@@ -257,10 +250,7 @@ func DefaultConfig() Config {
 		MaxLineLen:   500,
 		MaxGlobItems: 1000,
 
-		MaxWriteSize:       1 << 20,
-		MaxMultiWriteBytes: 10 << 20,
-		MaxMultiWriteFiles: 50,
-		MaxReplaceEdits:    50,
+		MaxWriteSize: 1 << 20,
 
 		HTTPMaxBody:      5 << 20,
 		HTTPTimeout:      10 * time.Minute,

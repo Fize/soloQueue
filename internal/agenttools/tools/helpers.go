@@ -47,18 +47,11 @@ func validateNotZeroLen(field, s string) error {
 }
 
 // validateOldString validates that old_string is non-empty and differs from new_string.
-// idx is optional — pass -1 for single-edit tools (Edit), or the edit index for MultiEdit.
-func validateOldString(oldStr, newStr string, idx int) error {
+func validateOldString(oldStr, newStr string) error {
 	if oldStr == "" {
-		if idx >= 0 {
-			return fmt.Errorf("%w: edits[%d].old_string is empty", ErrInvalidArgs, idx)
-		}
 		return fmt.Errorf("%w: old_string is empty", ErrInvalidArgs)
 	}
 	if oldStr == newStr {
-		if idx >= 0 {
-			return fmt.Errorf("%w: edits[%d]", ErrNoopReplace, idx)
-		}
 		return ErrNoopReplace
 	}
 	return nil

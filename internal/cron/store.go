@@ -303,20 +303,11 @@ func (s *DBStore) CreateTask(ctx context.Context, input CreateTaskInput) (*Task,
 }
 
 // UpdateTask updates all editable task fields.
+//
+// The 'running' status belongs to the scheduler's claim. An edit that carries
+// it preserves whatever status is stored, so an edit racing with the end of a
+// run can never leave a finished task stuck in 'running'.
 func (s *DBStore) UpdateTask(ctx context.Context, t *Task) error {
-	return s.updateTask(ctx, t, "")
-}
-
-// UpdateTaskForTarget updates a task only if it still belongs to targetAgent.
-// This keeps team-scoped agent authorization race-safe at the database boundary.
-func (s *DBStore) UpdateTaskForTarget(ctx context.Context, t *Task, targetAgent string) error {
-	if strings.TrimSpace(targetAgent) == "" {
-		return fmt.Errorf("cron store: target agent is required")
-	}
-	return s.updateTask(ctx, t, targetAgent)
-}
-
-func (s *DBStore) updateTask(ctx context.Context, t *Task, requiredTarget string) error {
 	t.Title = strings.TrimSpace(t.Title)
 	t.Expression = strings.TrimSpace(t.Expression)
 	t.Instruction = strings.TrimSpace(t.Instruction)
@@ -334,19 +325,15 @@ func (s *DBStore) updateTask(ctx context.Context, t *Task, requiredTarget string
 	now := time.Now().Format(time.RFC3339)
 	nRun := t.NextRunAt.Format(time.RFC3339)
 
-	query := `UPDATE scheduled_tasks SET title = ?, provider_id = ?, model_id = ?, reasoning_effort = ?, expression = ?, instruction = ?, target_agent = ?, status = ?, next_run_at = ?, updated_at = ? WHERE id = ?`
-	args := []any{t.Title, t.ProviderID, t.ModelID, t.ReasoningEffort, t.Expression, t.Instruction, t.TargetAgent, t.Status, nRun, now, t.ID}
-	if requiredTarget != "" {
-		query += ` AND lower(target_agent) = lower(?)`
-		args = append(args, requiredTarget)
-	}
-	res, err := s.db.ExecContext(ctx, query, args...)
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE scheduled_tasks SET title = ?, provider_id = ?, model_id = ?, reasoning_effort = ?, expression = ?, instruction = ?, target_agent = ?, status = CASE WHEN ? = 'running' THEN status ELSE ? END, next_run_at = ?, updated_at = ? WHERE id = ?`,
+		t.Title, t.ProviderID, t.ModelID, t.ReasoningEffort, t.Expression, t.Instruction, t.TargetAgent, t.Status, t.Status, nRun, now, t.ID)
 	if err != nil {
 		return fmt.Errorf("cron store: update task: %w", err)
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return fmt.Errorf("cron store: task %q not found in target scope", t.ID)
+		return fmt.Errorf("cron store: task %q not found", t.ID)
 	}
 	t.UpdatedAt = time.Now()
 	return nil
@@ -371,7 +358,8 @@ func (s *DBStore) UpdateTaskStatus(ctx context.Context, id, status string) error
 	return nil
 }
 
-// UpdateNextRun updates timestamps after execution.
+// UpdateNextRun updates timestamps after execution. Only a task still in
+// 'running' returns to 'active'; a pause applied during the run is kept.
 func (s *DBStore) UpdateNextRun(ctx context.Context, id string, lastRun time.Time, nextRun time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -381,7 +369,7 @@ func (s *DBStore) UpdateNextRun(ctx context.Context, id string, lastRun time.Tim
 	nRun := nextRun.Format(time.RFC3339)
 
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE scheduled_tasks SET status = 'active', last_run_at = ?, next_run_at = ?, updated_at = ? WHERE id = ?`,
+		`UPDATE scheduled_tasks SET status = CASE WHEN status = 'running' THEN 'active' ELSE status END, last_run_at = ?, next_run_at = ?, updated_at = ? WHERE id = ?`,
 		lRun, nRun, now, id)
 	if err != nil {
 		return fmt.Errorf("cron store: update next run: %w", err)
@@ -446,28 +434,10 @@ func (s *DBStore) MarkCompleted(ctx context.Context, id string) error {
 
 // DeleteTask removes task from DB.
 func (s *DBStore) DeleteTask(ctx context.Context, id string) error {
-	return s.deleteTask(ctx, id, "")
-}
-
-// DeleteTaskForTarget deletes a task only if it belongs to targetAgent.
-func (s *DBStore) DeleteTaskForTarget(ctx context.Context, id, targetAgent string) error {
-	if strings.TrimSpace(targetAgent) == "" {
-		return fmt.Errorf("cron store: target agent is required")
-	}
-	return s.deleteTask(ctx, id, targetAgent)
-}
-
-func (s *DBStore) deleteTask(ctx context.Context, id, requiredTarget string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	query := `DELETE FROM scheduled_tasks WHERE id = ?`
-	args := []any{id}
-	if requiredTarget != "" {
-		query += ` AND lower(target_agent) = lower(?)`
-		args = append(args, requiredTarget)
-	}
-	res, err := s.db.ExecContext(ctx, query, args...)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM scheduled_tasks WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("cron store: delete task: %w", err)
 	}

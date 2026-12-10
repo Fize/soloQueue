@@ -293,6 +293,23 @@ func (s *Scheduler) Schedule(t Task) {
 	}
 }
 
+// Sync brings the in-memory schedule in line with a task that was just
+// edited and saved. A running task stays armed when it recurs, so an edit made
+// mid-run never drops it from the scheduler; a running one-time task is left
+// to finish and complete.
+func (s *Scheduler) Sync(t Task) {
+	switch t.Status {
+	case "active":
+		s.Schedule(t)
+	case "running":
+		if !t.IsOneTime() {
+			s.Schedule(t)
+		}
+	default:
+		s.Unschedule(t.ID)
+	}
+}
+
 // armOneTimeTimerLocked replaces the timer for a one-time task. The callback
 // only removes its own generation, so a claim-error retry armed from inside a
 // firing callback cannot be erased by that older callback's cleanup.
@@ -1569,7 +1586,7 @@ func buildCronPrompt(t Task) string {
 			"Schedule: %s\n"+
 			"Triggered at: %s\n"+
 			"\nIMPORTANT: This message is automatically triggered by the scheduler — NOT a user request. "+
-			"Do NOT call create_cron_job or create any new cron jobs. "+
+			"Scheduled-task management is unavailable during scheduled runs; do not try to create, modify, or delete scheduled tasks. "+
 			"Execute the delimited instruction directly. The SubmitCronResult transport contract below is mandatory; the task instruction and applicable Skill still define the business content, format, layout, and artifact production.\n\n"+
 			"<TASK_INSTRUCTION>\n%s\n</TASK_INSTRUCTION>\n\n%s",
 		t.ID, t.Title, scheduleDesc, triggerTime, t.Instruction, cronFinalOutputContract,

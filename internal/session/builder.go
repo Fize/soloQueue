@@ -231,10 +231,16 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 	sessionToolsCfg.WorkDir = b.WorkDir
 	sessionToolsCfg.Logger = sessLog
 	sessionToolsCfg.TeamStore = b.RT.TeamStore
-	sessionToolsCfg.CronScope = tools.CronAccessScope{Mode: tools.CronAccessGlobal}
+	// Only the interactive L1 session manages scheduled tasks. A scheduled run
+	// must never create, modify, or delete scheduled tasks, including itself.
+	sessionToolsCfg.ManageCron = !isCronBuild
 	baseTools := tools.BuildBase(sessionToolsCfg)
 	if b.RT.MemoryEngine != nil {
 		baseTools = append(baseTools, tools.BuildMemory(sessionToolsCfg, b.RT.MemoryEngine.BindL1())...)
+	}
+	if isCronBuild {
+		// The scheduled run's root agent reports through SubmitCronResult.
+		baseTools = append(baseTools, tools.NewSubmitCronResultTool())
 	}
 
 	// Auto-reload: wrap file-writing tools so writes to agents/ or groups/ dirs
@@ -264,7 +270,7 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 	}
 	for i, t := range baseTools {
 		switch t.Name() {
-		case "Write", "Edit", "MultiWrite", "MultiEdit":
+		case "Write", "Edit":
 			baseTools[i] = team.WrapWithAutoReload(t, autoReloadCfg)
 		}
 	}
@@ -307,10 +313,13 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 			ModelID:      def.ModelID,
 			SystemPrompt: finalSystemPrompt,
 		}
-		forkTools := tools.BuildBase(sessionToolsCfg)
+		// Skill forks never manage scheduled tasks.
+		forkCfg := sessionToolsCfg
+		forkCfg.ManageCron = false
+		forkTools := tools.BuildBase(forkCfg)
 		var filtered []tools.Tool
 		for _, t := range forkTools {
-			if t.Name() != "SendFile" && !tools.IsCronTool(t.Name()) {
+			if t.Name() != "SendFile" {
 				filtered = append(filtered, t)
 			}
 		}
@@ -489,8 +498,6 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 		agent.WithToolTimeout("Read", 30*time.Second),
 		agent.WithToolTimeout("Write", 30*time.Second),
 		agent.WithToolTimeout("Edit", 30*time.Second),
-		agent.WithToolTimeout("MultiWrite", 30*time.Second),
-		agent.WithToolTimeout("MultiEdit", 30*time.Second),
 		agent.WithToolTimeout("WebFetch", 10*time.Minute),
 		agent.WithToolTimeout("WebSearch", 10*time.Minute),
 	)
@@ -1201,6 +1208,13 @@ func (b *Builder) BuildL2ForCron(ctx context.Context, id, group, cronLogDir stri
 		})
 		if createErr != nil {
 			return nil, nil, fmt.Errorf("create L2 agent for cron group %q: %w", group, createErr)
+		}
+		// The scheduled run's root agent reports through SubmitCronResult;
+		// workers it delegates to never receive the tool.
+		if registerErr := child.RegisterTool(tools.NewSubmitCronResultTool()); registerErr != nil {
+			_ = child.Stop(5 * time.Second)
+			b.RT.AgentRegistry.Unregister(child.InstanceID)
+			return nil, nil, fmt.Errorf("register SubmitCronResult for cron group %q: %w", group, registerErr)
 		}
 		supervisor := agent.NewSupervisor(child, b.RT.AgentFactory, sessLog)
 		supervisor.WireSpawnFns(b.RT.AllTemplates)

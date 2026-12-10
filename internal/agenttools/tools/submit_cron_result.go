@@ -48,6 +48,11 @@ type submittedCronResult struct {
 	Artifacts []submittedCronArtifact `json:"artifacts"`
 }
 
+// NewSubmitCronResultTool returns the terminal result tool for a scheduled
+// run. Register it only on the root agent of a Cron session; delegated agents
+// and interactive sessions must not see it.
+func NewSubmitCronResultTool() Tool { return newSubmitCronResultTool() }
+
 func newSubmitCronResultTool() *submitCronResultTool {
 	return &submitCronResultTool{}
 }

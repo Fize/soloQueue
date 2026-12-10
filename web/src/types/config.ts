@@ -87,9 +87,6 @@ export interface ToolsConfig {
   maxLineLen: number;
   maxGlobItems: number;
   maxWriteSize: number;
-  maxMultiWriteBytes: number;
-  maxMultiWriteFiles: number;
-  maxReplaceEdits: number;
   httpAllowedHosts?: string[];
   httpMaxBody: number;
   httpTimeoutMs: number;

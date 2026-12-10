@@ -122,7 +122,6 @@ model_routes:
 | `log.console`、`log.file` | 是否输出到控制台和文件（默认分别为 `false`、`true`）。 |
 | `tools.max_file_size`、`tools.max_write_size` | 单次读取或写入文件的字节数上限（默认均为 `1048576`）。 |
 | `tools.max_matches`、`tools.max_line_len`、`tools.max_glob_items` | 搜索匹配数、返回行长度及 Glob 结果数量上限（默认 `100`、`500`、`1000`）。 |
-| `tools.max_multi_write_bytes`、`tools.max_multi_write_files`、`tools.max_replace_edits` | 多文件写入总字节数、文件数及替换编辑数上限（默认 `10485760`、`50`、`50`）。 |
 | `tools.http_allowed_hosts` | WebFetch 可访问主机的可选白名单；为空时不限制主机，但仍受其他安全检查约束。 |
 | `tools.http_max_body`、`tools.http_timeout_ms` | WebFetch 响应体大小与超时时间上限（默认 `5242880` 字节、`600000` 毫秒）。 |
 | `tools.http_block_private` | 是否阻止访问私有、回环和链路本地地址（默认 `true`）。 |

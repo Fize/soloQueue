@@ -1,6 +1,6 @@
 // Package team provides passive auto-reload for agent/group files written by the LLM.
 //
-// When L1's file-writing tools (Write, Edit, MultiWrite, MultiEdit) write to the
+// When L1's file-writing tools (Write, Edit) write to the
 // agents/ or groups/ directories, the wrapper automatically parses the file and
 // instantiates the agent via the factory, registering delegate tools for new leaders.
 //

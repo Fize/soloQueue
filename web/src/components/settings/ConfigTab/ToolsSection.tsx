@@ -104,36 +104,6 @@ export function ToolsSection({ config, onChange, onSave }: ToolsSectionProps) {
               onChange={(e) => onChange({ ...config, maxWriteSize: Number(e.target.value) })}
             />
           </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-muted-foreground">
-              {t('config.toolsMaxMultiWriteBytes')}
-            </label>
-            <Input
-              type="number"
-              value={config.maxMultiWriteBytes}
-              onChange={(e) => onChange({ ...config, maxMultiWriteBytes: Number(e.target.value) })}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-muted-foreground">
-              {t('config.toolsMaxMultiWriteFiles')}
-            </label>
-            <Input
-              type="number"
-              value={config.maxMultiWriteFiles}
-              onChange={(e) => onChange({ ...config, maxMultiWriteFiles: Number(e.target.value) })}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-muted-foreground">
-              {t('config.toolsMaxReplaceEdits')}
-            </label>
-            <Input
-              type="number"
-              value={config.maxReplaceEdits}
-              onChange={(e) => onChange({ ...config, maxReplaceEdits: Number(e.target.value) })}
-            />
-          </div>
         </div>
       </div>
 

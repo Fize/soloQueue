@@ -222,7 +222,8 @@ func TestDefaultFactory_MemoryCapabilityOnlyForL2Leader(t *testing.T) {
 	factory := NewDefaultFactory(
 		NewRegistry(log),
 		&agenttest.FakeLLM{Responses: []string{"ok", "ok"}},
-		tools.Config{MemoryEngine: memoryEngine, CronStore: cronStore, CronScheduler: cronScheduler},
+		// ManageCron is on so the test proves the factory strips it.
+		tools.Config{MemoryEngine: memoryEngine, CronStore: cronStore, CronScheduler: cronScheduler, ManageCron: true},
 		log,
 		WithTeamStore(teamStore),
 		WithMemoryEngine(memoryEngine),
@@ -239,7 +240,7 @@ func TestDefaultFactory_MemoryCapabilityOnlyForL2Leader(t *testing.T) {
 	if !leader.HasTool("Remember") || !leader.HasTool("RecallMemory") {
 		t.Fatal("L2 leader did not receive its bound memory tools")
 	}
-	if leader.HasTool("manage_cron") {
+	if leader.HasTool("manage_cron") || leader.HasTool("SubmitCronResult") {
 		t.Fatal("L2 leader must not receive scheduling tools")
 	}
 
@@ -252,6 +253,9 @@ func TestDefaultFactory_MemoryCapabilityOnlyForL2Leader(t *testing.T) {
 	defer worker.Stop(time.Second)
 	if worker.HasTool("Remember") || worker.HasTool("RecallMemory") {
 		t.Fatal("L3 worker received durable-memory tools")
+	}
+	if worker.HasTool("manage_cron") || worker.HasTool("SubmitCronResult") {
+		t.Fatal("L3 worker must not receive scheduling tools")
 	}
 	systemMessage, ok := cw.MessageAt(0)
 	if !ok || strings.Contains(systemMessage.Content, "Long-Term Memory") {
@@ -2100,6 +2104,53 @@ func TestCreateSkillForkAgent_UsesEffectiveWorkDir(t *testing.T) {
 				t.Fatalf("fork Agent.WorkDir = %q, want %q", child.Agent.WorkDir, tc.workDir)
 			}
 		})
+	}
+}
+
+func TestCreateSkillForkAgent_ExcludesSchedulingTools(t *testing.T) {
+	workDir := t.TempDir()
+	log, err := logger.System(workDir, logger.WithConsole(false), logger.WithFile(false))
+	if err != nil {
+		t.Fatalf("logger.System: %v", err)
+	}
+	defer log.Close()
+	shared, err := sqlitedb.Open(filepath.Join(workDir, "soloqueue.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shared.Close()
+	cronStore := cron.NewDBStore(shared)
+	cronScheduler := cron.NewScheduler(cronStore, nil, log)
+	defer cronScheduler.Stop()
+
+	loc, cleanup, err := createSkillForkAgent(
+		context.Background(),
+		&skill.Skill{ID: "fork-skill"},
+		"execute skill",
+		"test-model",
+		workDir,
+		// Even a caller config that allows cron management must not leak it.
+		tools.Config{CronStore: cronStore, CronScheduler: cronScheduler, ManageCron: true},
+		&agenttest.FakeLLM{},
+		log,
+		"",
+	)
+	if err != nil {
+		t.Fatalf("createSkillForkAgent: %v", err)
+	}
+	defer cleanup()
+
+	child, ok := loc.(*LocatableAdapter)
+	if !ok {
+		t.Fatalf("fork locatable type = %T, want *LocatableAdapter", loc)
+	}
+	for _, name := range []string{"manage_cron", "SubmitCronResult", "SendFile"} {
+		if child.Agent.HasTool(name) {
+			t.Fatalf("skill fork received %s", name)
+		}
+	}
+	if !child.Agent.HasTool("Read") {
+		t.Fatal("skill fork lost its base tools")
 	}
 }
 

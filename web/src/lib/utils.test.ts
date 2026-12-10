@@ -30,6 +30,13 @@ describe('getToolCallSummary', () => {
   it('does not add special handling to other image-like tools', () => {
     expect(getToolCallSummary('LegacyImageTool', '{"images":["source.png"]}')).toBe('')
   })
+
+  it('summarizes manage_cron by action and task', () => {
+    expect(
+      getToolCallSummary('manage_cron', '{"action":"create","title":"Daily report","schedule":"0 9 * * *"}')
+    ).toBe('create Daily report')
+    expect(getToolCallSummary('manage_cron', '{"action":"delete","task_id":"t-1"}')).toBe('delete t-1')
+  })
 })
 
 describe('getToolSource', () => {

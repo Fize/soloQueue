@@ -128,25 +128,12 @@ func (h *Hub) publishSessionMeta(sessionID string, frame transcript.Frame) {
 func planToolPaths(name, result string) []string {
 	var paths []string
 	switch name {
-	case "Write", "Edit", "MultiEdit":
+	case "Write", "Edit":
 		var res struct {
 			Path string `json:"path"`
 		}
 		if json.Unmarshal([]byte(result), &res) == nil && res.Path != "" {
 			paths = append(paths, res.Path)
-		}
-	case "MultiWrite":
-		var res struct {
-			Files []struct {
-				Path string `json:"path"`
-			} `json:"files"`
-		}
-		if json.Unmarshal([]byte(result), &res) == nil {
-			for _, f := range res.Files {
-				if f.Path != "" {
-					paths = append(paths, f.Path)
-				}
-			}
 		}
 	}
 	return paths

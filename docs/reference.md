@@ -122,7 +122,6 @@ Conversation replay continues to use timeline JSONL. System instructions are sto
 | `log.console`, `log.file` | Enable console and file logging (defaults: `false`, `true`). |
 | `tools.max_file_size`, `tools.max_write_size` | Maximum bytes read from or written to one file (default: `1048576` each). |
 | `tools.max_matches`, `tools.max_line_len`, `tools.max_glob_items` | Limits for search matches, returned line length, and glob results (defaults: `100`, `500`, `1000`). |
-| `tools.max_multi_write_bytes`, `tools.max_multi_write_files`, `tools.max_replace_edits` | Limits for multi-file writes and replacement edits (defaults: `10485760`, `50`, `50`). |
 | `tools.http_allowed_hosts` | Optional WebFetch host allowlist; an empty list allows any host subject to other protections. |
 | `tools.http_max_body`, `tools.http_timeout_ms` | WebFetch response-body limit and timeout (defaults: `5242880` bytes and `600000` ms). |
 | `tools.http_block_private` | Block private, loopback, and link-local addresses (default: `true`). |

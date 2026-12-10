@@ -191,9 +191,6 @@ func (b *SessionBridge) OnQQMessage(ctx context.Context, msg QQMessage) {
 		"content_len", len(msg.Content),
 		"open_id", msg.OpenID)
 
-	// Embed QQ message into context so downstream code (e.g. cron task creation
-	// via the create_cron_job tool) can extract QQ metadata.
-	ctx = context.WithValue(ctx, "qq_message", msg)
 	ctx = channel.ContextWithChatMeta(ctx, channel.ChatMeta{
 		Channel:        "qq",
 		AccountID:      msg.AccountID,

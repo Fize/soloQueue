@@ -344,3 +344,77 @@ func TestHTTP_CronHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTP_CronUpdateWhileRunning(t *testing.T) {
+	tempDir := t.TempDir()
+	sdb, err := db.Open(filepath.Join(tempDir, "soloqueue.db"))
+	if err != nil {
+		t.Fatalf("failed to open sqlite DB: %v", err)
+	}
+	defer sdb.Close()
+	store := cron.NewDBStore(sdb)
+	sched := cron.NewScheduler(store, mockSessionManager{}, nil)
+	defer sched.Stop()
+	toolsCfg := tools.Config{CronStore: store, CronScheduler: sched}
+	mux := NewMux(tempDir, nil, WithToolsConfig(&toolsCfg))
+	defer mux.Close()
+	ctx := context.Background()
+
+	newRunningTask := func(t *testing.T) *cron.Task {
+		t.Helper()
+		task, err := store.CreateTask(ctx, cron.CreateTaskInput{
+			Title: "Report", Expression: "0 9 * * *", Instruction: "old", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if claimed, err := store.ClaimTask(ctx, task.ID); err != nil || !claimed {
+			t.Fatalf("ClaimTask = %v, %v", claimed, err)
+		}
+		return task
+	}
+	put := func(t *testing.T, id string, body map[string]string) {
+		t.Helper()
+		data, _ := json.Marshal(body)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, newLocalhostRequest("PUT", "/api/cron/"+id, bytes.NewReader(data)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body.String())
+		}
+	}
+	// finishRun mirrors the scheduler's terminal update for a recurring task.
+	finishRun := func(t *testing.T, id string) *cron.Task {
+		t.Helper()
+		if err := store.UpdateNextRun(ctx, id, time.Now(), time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		task, err := store.GetTask(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+
+	t.Run("edit keeps the run status and returns to active", func(t *testing.T) {
+		task := newRunningTask(t)
+		put(t, task.ID, map[string]string{"instruction": "new", "status": "active"})
+		got, err := store.GetTask(ctx, task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != "running" || got.Instruction != "new" {
+			t.Fatalf("task during run = %+v", got)
+		}
+		if got := finishRun(t, task.ID); got.Status != "active" {
+			t.Fatalf("status after run = %q, want active", got.Status)
+		}
+	})
+
+	t.Run("pause survives run completion", func(t *testing.T) {
+		task := newRunningTask(t)
+		put(t, task.ID, map[string]string{"status": "paused"})
+		if got := finishRun(t, task.ID); got.Status != "paused" {
+			t.Fatalf("status after run = %q, want paused", got.Status)
+		}
+	})
+}

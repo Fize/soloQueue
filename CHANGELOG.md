@@ -4,6 +4,32 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ## [Unreleased]
 
+### Changed
+
+- A scheduled run can no longer create, change, or delete scheduled tasks; only the interactive assistant manages them.
+- The scheduled-task result tool is offered only to the agent running a scheduled task, so ordinary conversations no longer carry it.
+
+### Fixed
+
+- Editing a recurring scheduled task while it is running no longer stops it from ever running again, and pausing a task during a run is no longer undone when the run finishes.
+
+### Compatibility notes
+
+- The unused `tools.max_multi_write_bytes`, `tools.max_multi_write_files`, and `tools.max_replace_edits` settings are removed, along with their fields in the Settings page and the tools config API. Existing `settings.yaml` files that still contain them load normally; the keys are ignored.
+
+### 变更
+
+- 定时任务执行期间不能再创建、修改或删除定时任务，定时任务只由交互式助手管理。
+- 定时任务的结果提交工具只提供给正在执行定时任务的智能体，普通对话不再携带它。
+
+### 修复
+
+- 在周期定时任务运行期间编辑它，不会再导致它之后永远不再执行；运行期间暂停任务，也不会在运行结束时被恢复为启用。
+
+### 兼容性说明
+
+- 移除未生效的 `tools.max_multi_write_bytes`、`tools.max_multi_write_files`、`tools.max_replace_edits` 设置，以及设置页和工具配置接口中的对应字段。仍包含这些键的 `settings.yaml` 可以正常加载，这些键会被忽略。
+
 ## [0.5.0-rc.2] - 2026-12-10
 
 ### Added

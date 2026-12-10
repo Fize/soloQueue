@@ -14,14 +14,11 @@ func (tc ToolsConfig) ToToolsConfig() tools.Config {
 		tavilyKey = os.Getenv(tc.TavilyAPIKeyEnv)
 	}
 	return tools.Config{
-		MaxFileSize:        defaultInt64(tc.MaxFileSize, 1<<20),
-		MaxMatches:         DefaultInt(tc.MaxMatches, 100),
-		MaxLineLen:         DefaultInt(tc.MaxLineLen, 500),
-		MaxGlobItems:       DefaultInt(tc.MaxGlobItems, 1000),
-		MaxWriteSize:       defaultInt64(tc.MaxWriteSize, 1<<20),
-		MaxMultiWriteBytes: defaultInt64(tc.MaxMultiWriteBytes, 10<<20),
-		MaxMultiWriteFiles: DefaultInt(tc.MaxMultiWriteFiles, 50),
-		MaxReplaceEdits:    DefaultInt(tc.MaxReplaceEdits, 50),
+		MaxFileSize:  defaultInt64(tc.MaxFileSize, 1<<20),
+		MaxMatches:   DefaultInt(tc.MaxMatches, 100),
+		MaxLineLen:   DefaultInt(tc.MaxLineLen, 500),
+		MaxGlobItems: DefaultInt(tc.MaxGlobItems, 1000),
+		MaxWriteSize: defaultInt64(tc.MaxWriteSize, 1<<20),
 
 		HTTPAllowedHosts: tc.HTTPAllowedHosts,
 		HTTPMaxBody:      defaultInt64(tc.HTTPMaxBody, 5<<20),

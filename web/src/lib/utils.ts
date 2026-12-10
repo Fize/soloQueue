@@ -49,17 +49,8 @@ export function getToolCallSummary(name: string, argsStr: string): string {
       case 'Read':
       case 'Write':
       case 'Edit':
-      case 'MultiEdit':
       case 'SendFile':
         return args.path || args.TargetFile || ''
-      case 'MultiWrite':
-        if (args.files && Array.isArray(args.files)) {
-          return args.files
-            .map((f: { path?: string; TargetFile?: string }) => f.path || f.TargetFile || '')
-            .filter(Boolean)
-            .join(', ')
-        }
-        return args.path || ''
       case 'Grep':
         return `${args.query || ''} in ${args.path || args.SearchPath || ''}`
       case 'Glob':
@@ -80,8 +71,8 @@ export function getToolCallSummary(name: string, argsStr: string): string {
         return args.query || ''
       case 'Remember':
         return args.content || ''
-      case 'create_cron_job':
-        return args.instruction || args.Prompt || ''
+      case 'manage_cron':
+        return [args.action, args.title || args.task_id].filter(Boolean).join(' ')
       case 'WebSearch':
         return args.query || ''
       case 'ConnectEntities':
@@ -131,7 +122,7 @@ export function getToolCallSummary(name: string, argsStr: string): string {
         ? ['command']
         : name === 'Skill'
           ? ['skill', 'args']
-          : ['Read', 'Write', 'Edit', 'MultiEdit', 'SendFile'].includes(name) || name.startsWith('lsp__')
+          : ['Read', 'Write', 'Edit', 'SendFile'].includes(name) || name.startsWith('lsp__')
             ? ['path', 'TargetFile', 'file', 'uri']
             : name === 'Grep'
               ? ['query', 'path', 'SearchPath']

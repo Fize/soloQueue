@@ -160,7 +160,8 @@ func (m *Mux) handleUpdateCronTask(w http.ResponseWriter, r *http.Request) {
 		task.TargetAgent = req.TargetAgent
 		changed = true
 	}
-	if req.Status != "" && req.Status != task.Status {
+	// Activating a running task is a no-op: the run returns it to active.
+	if req.Status != "" && req.Status != task.Status && !(task.Status == "running" && req.Status == "active") {
 		task.Status = req.Status
 		statusChanged = true
 	}
@@ -182,11 +183,7 @@ func (m *Mux) handleUpdateCronTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Dynamically update scheduler
-	if task.Status == "active" {
-		m.toolsCfg.CronScheduler.Schedule(*task)
-	} else {
-		m.toolsCfg.CronScheduler.Unschedule(task.ID)
-	}
+	m.toolsCfg.CronScheduler.Sync(*task)
 
 	m.writeJSON(w, http.StatusOK, task)
 }

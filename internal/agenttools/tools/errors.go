@@ -29,18 +29,6 @@ var (
 	// ErrNoopReplace indicates the Edit old_string equals the new_string (a no-op replacement).
 	ErrNoopReplace = errors.New("tools: old_string equals new_string (noop)")
 
-	// ErrTooManyEdits indicates MultiEdit received more edits than allowed.
-	ErrTooManyEdits = errors.New("tools: too many edits")
-
-	// ErrTooManyFiles indicates MultiWrite received more files than allowed.
-	ErrTooManyFiles = errors.New("tools: too many files")
-
-	// ErrTotalBytesTooLarge indicates the total size of MultiWrite content exceeded the limit.
-	ErrTotalBytesTooLarge = errors.New("tools: total bytes too large")
-
-	// ErrEmptyInput indicates the edits/files input is empty.
-	ErrEmptyInput = errors.New("tools: empty input")
-
 	// ErrBinaryContent indicates the input contains binary content (NUL byte in the header).
 	ErrBinaryContent = errors.New("tools: binary content")
 
