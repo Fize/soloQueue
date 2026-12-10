@@ -70,9 +70,7 @@ func TestRegisterSkillHotReload_NestedGroupLifecycle(t *testing.T) {
 	writeSkillMD(t, path, "nested", "second")
 	waitForSkill(t, reg, "nested", "second")
 
-	if err := os.RemoveAll(filepath.Join(root, "@alice")); err != nil {
-		t.Fatalf("remove nested group: %v", err)
-	}
+	removeAllEventually(t, filepath.Join(root, "@alice"))
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, ok := reg.GetSkill("nested"); !ok {
@@ -301,6 +299,26 @@ func writeSkillMD(t *testing.T, path, name, instruction string) {
 	content := "---\nname: " + name + "\ndescription: " + instruction + "\n---\n\n" + instruction + " instructions.\n"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// removeAllEventually retries RemoveAll while the watcher may still be
+// reading the tree. Windows refuses to delete a file or directory another
+// handle has open without FILE_SHARE_DELETE, which Go's os.Open does not set,
+// so a debounced rebuild triggered by a trailing write event can briefly block
+// the removal.
+func removeAllEventually(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		err := os.RemoveAll(path)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("remove %s: %v", path, err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

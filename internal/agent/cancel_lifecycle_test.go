@@ -56,9 +56,9 @@ func TestCancel_AgentStateReturnsToIdle(t *testing.T) {
 	for range ch {
 	}
 
-	if state := a.State(); state != StateIdle {
-		t.Errorf("expected Idle after completion, got %v", state)
-	}
+	// The job closes the stream before runJob returns, and the actor loop sets
+	// Idle only after that, so the transition can lag the closed channel.
+	waitForState(t, a, time.Second, StateIdle)
 }
 
 // ─── Section 2.2: OnDelegationDone coverage ────────────────────────────────
