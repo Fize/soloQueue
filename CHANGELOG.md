@@ -4,7 +4,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ## [Unreleased]
 
-## [0.5.0-rc.2] - 2026-12-09
+## [0.5.0-rc.2] - 2026-12-10
 
 ### Added
 
