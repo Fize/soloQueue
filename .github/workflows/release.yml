@@ -28,6 +28,11 @@ jobs:
       - name: Validate release tag
         id: meta
         run: python3 .github/scripts/release.py metadata
+      # Fail before any build or image push when the tag has no release notes.
+      - name: Validate changelog entry
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: python3 .github/scripts/release.py notes "$VERSION"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
@@ -220,19 +225,7 @@ jobs:
       - name: Prepare release notes from changelog
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          set -euo pipefail
-          heading="## [$VERSION]"
-          notes_file="$RUNNER_TEMP/release-notes.md"
-          awk -v heading="$heading" '
-            $0 == heading || index($0, heading " - ") == 1 { found = 1 }
-            found && /^## \[/ && $0 != heading && index($0, heading " - ") != 1 { exit }
-            found { print }
-          ' CHANGELOG.md > "$notes_file"
-          if [ ! -s "$notes_file" ]; then
-            echo "No changelog entry found for $VERSION" >&2
-            exit 1
-          fi
+        run: python3 .github/scripts/release.py notes "$VERSION" "$RUNNER_TEMP/release-notes.md"
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

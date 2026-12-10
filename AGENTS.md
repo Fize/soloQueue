@@ -31,6 +31,7 @@ The Go binary embeds only the independent Web Console and Status UI bundles. Ski
 - `scripts/build-windows.ps1` — Windows build (pnpm install/test/build for both UIs, then Go).
 - `make docker-build` — container image from `deploy/docker/Dockerfile` (`IMAGE ?= soloqueue:local`).
 - CI (`.github/workflows/{onnx,windows,release}.yml`) gates on `go test ./...`, `pnpm --dir web lint`, and `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v` for the release/ONNX helper scripts. CI pins pnpm via `npm install --global pnpm@12.16.1`.
+- Releases: pushing a `vX.Y.Z[-pre]` tag runs `release.yml`; a tag with `-` publishes a pre-release. Before tagging, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` (English and Chinese sections) and let `windows.yml` finish green on that commit. Check locally with `python3 .github/scripts/release.py notes X.Y.Z`; the `prepare` job runs the same check and stops the release before anything is built or pushed.
 
 ## Testing
 

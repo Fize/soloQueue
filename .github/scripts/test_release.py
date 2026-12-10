@@ -29,6 +29,24 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.metadata(tag, "Org/Repo")
 
+    def test_release_notes_extracts_only_the_tagged_section(self):
+        changelog = ("# Changelog\n\n## [Unreleased]\n\n- next\n\n"
+                     "## [1.2.0-rc.2] - 2026-12-10\n\n### Fixed\n\n- a\n\n"
+                     "## [1.2.0-rc.1] - 2026-12-03\n\n- old\n")
+        self.assertEqual(release.release_notes(changelog, "1.2.0-rc.2"),
+                         "## [1.2.0-rc.2] - 2026-12-10\n\n### Fixed\n\n- a\n")
+        # A heading without a date is accepted; a version prefix is not a match.
+        self.assertIn("- old", release.release_notes(
+            "## [1.2.0-rc.1]\n\n- old\n", "1.2.0-rc.1"))
+        with self.assertRaises(ValueError):
+            release.release_notes("## [1.2.0-rc.10] - 2026-12-10\n\n- x\n", "1.2.0-rc.1")
+
+    def test_release_notes_rejects_missing_or_empty_sections(self):
+        with self.assertRaisesRegex(ValueError, "Unreleased"):
+            release.release_notes("## [Unreleased]\n\n- pending\n", "1.2.0")
+        with self.assertRaisesRegex(ValueError, "empty"):
+            release.release_notes("## [1.2.0] - 2026-12-10\n\n## [1.1.0]\n\n- x\n", "1.2.0")
+
     def lookup(self, result):
         with patch("urllib.request.urlopen") as opener:
             opener.side_effect = [Response(b'{"token":"test"}'), result]

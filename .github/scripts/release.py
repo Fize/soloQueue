@@ -30,6 +30,30 @@ def metadata(tag, repository):
             "image": "ghcr.io/" + repository.lower()}
 
 
+def release_notes(changelog, version):
+    """Return the CHANGELOG section for version, heading included.
+
+    The section starts at "## [version]" or "## [version] - <date>" and ends at
+    the next "## [" heading. A missing or empty section is an error so a tag
+    without notes fails before anything is published.
+    """
+    heading = f"## [{version}]"
+    lines, found = [], False
+    for line in changelog.splitlines():
+        is_heading = line == heading or line.startswith(heading + " - ")
+        if found and line.startswith("## [") and not is_heading:
+            break
+        found = found or is_heading
+        if found:
+            lines.append(line)
+    if not lines:
+        raise ValueError(f"CHANGELOG.md has no '{heading}' section; rename "
+                         f"'## [Unreleased]' to '{heading} - YYYY-MM-DD' before tagging")
+    if not any(line.strip() for line in lines[1:]):
+        raise ValueError(f"CHANGELOG.md section '{heading}' is empty")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def fingerprint():
     # Exact tracked trees copied by Dockerfile, plus the recipe and CI tooling.
     # Root docs, deploy docs, and skills are not Docker build inputs.
@@ -140,6 +164,11 @@ if __name__ == "__main__":
                                  os.environ["GITHUB_ACTOR"], os.environ["GH_TOKEN"])
         output({"cache_tag": cache_tag, "digest": digest,
                 "build": str(not digest).lower()})
+    elif sys.argv[1] == "notes":
+        # notes VERSION [OUTPUT]: validate the changelog section, optionally writing it.
+        notes = release_notes(Path("CHANGELOG.md").read_text(encoding="utf-8"), sys.argv[2])
+        if len(sys.argv) > 3:
+            Path(sys.argv[3]).write_text(notes, encoding="utf-8")
     elif sys.argv[1] == "checksums":
         checksums(sys.argv[2])
     elif sys.argv[1] == "archive":
