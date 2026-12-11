@@ -2,44 +2,92 @@
 
 Notable changes are recorded here for each release in English and Simplified Chinese.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-11
 
 ### Added
 
 - Team leaders and members can be given their own model and thinking effort in the team settings. A leader must have a model; a member without one runs on the model and effort of the leader that dispatches it. A team session in auto mode now runs on its leader's model, and a banner points out leaders that still have none.
+- A background model route with its own thinking efforts, so persona reflection, conversation summaries, and the profile helper can run on a cheaper model.
+- A user-owned style and user profile with AI-assisted editing; persona reflection derives from the chosen style.
+- Long-idle sessions compact their context in the background while you are away, instead of when you next send a message; the incoming request never waits for compaction.
+- Chat bubbles and the execution trace show time-to-first-token, token speed, and reasoning token counts; call details report the input items an OpenAI Responses provider removed or rewrote before sampling.
+- The chat list shows which sessions are running, and the session tree remembers its expansion state.
+- User messages record their source.
+- QQ built-in emoji arrive as readable `[name]` placeholders instead of raw face tags.
 
 ### Changed
 
+- Scheduled tasks choose a model (and optionally a thinking effort) instead of a task type. A task without a model follows the default model at run time, optionally with its own effort in place of the default effort; a task whose chosen model is later disabled or removed fails with `model_unavailable` rather than switching models.
+- A scheduled run can no longer create, change, or delete scheduled tasks; only the interactive assistant manages them. The scheduled-task result tool is offered only to the agent running a scheduled task.
 - Skills linked into the skills directory with symlinks now load: the skills directory itself, a skill or group directory, and a `SKILL.md` entrypoint may each be a symlink, including one pointing outside the directory. Linking, editing through, and removing a link are picked up by hot reload; a link that points back at one of its own parent directories is skipped.
-- A scheduled run can no longer create, change, or delete scheduled tasks; only the interactive assistant manages them.
-- The scheduled-task result tool is offered only to the agent running a scheduled task, so ordinary conversations no longer carry it.
+- Model route and scheduled-task editors use a shared model picker with provider colours.
+- Projects are created and edited from the sidebar instead of a Settings tab; speech-to-text settings moved from Channels to Capabilities.
+- The L1/L2/L3 system prompts are slimmer, `state.md` stays small and is refreshed on demand, and the prompt cache is guarded when the model is switched.
+- The chat list is ordered by the last user input instead of creation time.
+- WeChat notifications report undelivered results instead of keeping a connection alive.
 
 ### Fixed
 
 - Editing a recurring scheduled task while it is running no longer stops it from ever running again, and pausing a task during a run is no longer undone when the run finishes.
+- An image produced by the image tool is no longer delivered to the user a second time when the agent also sends it with SendFile.
+- The chat view keeps following new output only while you are at the bottom, and stops when you scroll up.
+- A new chat is kept when the route lags behind the store.
+- Attachment directories are portable: item ids no longer keep `:`, which Windows rejects in a file name.
+- Emptied storage unit directories are pruned on Windows, where the previous walk split slash-separated unit paths on the platform separator.
+- User profile undo history no longer loses snapshots when two saves share a timestamp, which happened on Windows.
+- The local ONNX Runtime is provisioned from pinned NuGet packages; Microsoft's GitHub release assets have returned 404 since 2026-11-17.
 
 ### Compatibility notes
 
+- Existing scheduled tasks migrate to "default model", which is what every task type already ran on. The `task_type` field is removed from the cron HTTP API and the `manage_cron` tool (replaced by `provider_id`/`model_id`/`reasoning_effort` and `model`/`reasoning_effort`), and cron runs no longer carry a task type in usage statistics or execution history.
 - The `model` field of agent templates is honoured again, now as `provider:id`, with an optional `reasoning_effort`. Other values (for example `sonnet` or `inherit` in imported agent files) configure nothing and the agent inherits its model. Leaders saved without a model keep running on the default model.
+- Memory no longer has a project scope. Project-scoped L1 memories migrate to the global scope on first start.
+- Deleting a project now deletes its sessions as well, and the delete API reports `sessions_deleted`.
+- Attachment directories are named `in_req-…`; directories named `in:req-…` from 0.4.0 are renamed in place on the next housekeeping pass, so existing uploads stay readable.
+- Local inference prepares its ONNX Runtime from NuGet. A package carries every platform, so the first download is larger (about 120–200 MB) even though only this platform's libraries are extracted.
 - The unused `tools.max_multi_write_bytes`, `tools.max_multi_write_files`, and `tools.max_replace_edits` settings are removed, along with their fields in the Settings page and the tools config API. Existing `settings.yaml` files that still contain them load normally; the keys are ignored.
 
 ### 新增
 
 - 可在团队设置中为 Leader 和成员单独配置模型与思考强度。Leader 必须配置模型；未配置模型的成员使用调度它的 Leader 的模型与强度。团队会话的自动模式改为使用 Leader 的模型，仍未配置模型的 Leader 会通过横幅提示。
+- 新增后台模型路由及其思考强度，角色反思、会话摘要和用户画像助手可运行在更便宜的模型上。
+- 新增用户自有的表达风格与用户画像，支持 AI 辅助编辑；角色反思基于所选风格生成。
+- 长时间空闲的会话会在你离开期间于后台压缩上下文，而不是等到你下次发消息时才压缩；新请求不会等待压缩完成。
+- 聊天气泡与执行追踪显示首字耗时（TTFT）、token 速度和推理 token 数；调用详情会展示 OpenAI Responses 服务商在采样前删除或改写的输入项。
+- 聊天列表显示运行中的会话，会话树展开状态持久化。
+- 新增用户消息的来源标记。
+- QQ 内置表情显示为可读的 `[名称]` 占位，而不是原始表情标签。
 
 ### 变更
 
+- 定时任务改为选择模型（可选思考强度），不再选择任务类型。未选模型的任务在执行时使用默认模型，也可单独指定思考强度以替代默认强度；所选模型之后被禁用或删除时，执行会以 `model_unavailable` 失败，而不是改用其他模型。
+- 定时任务执行期间不能再创建、修改或删除定时任务，定时任务只由交互式助手管理。定时任务的结果提交工具只提供给正在执行定时任务的智能体。
 - 以软链接形式放入 skills 目录的 Skill 现在可以加载：skills 目录本身、Skill 或分组目录、`SKILL.md` 入口都可以是软链接，包括指向目录外部的链接。新建链接、通过链接修改内容、删除链接都会触发热重载；指回自身上级目录的链接会被跳过。
-- 定时任务执行期间不能再创建、修改或删除定时任务，定时任务只由交互式助手管理。
-- 定时任务的结果提交工具只提供给正在执行定时任务的智能体，普通对话不再携带它。
+- 模型路由和定时任务编辑器改用统一的模型选择器，并按服务商着色。
+- 项目改为在侧边栏中创建和编辑，不再放在设置页；语音转文字设置从「渠道」移动到「能力」。
+- 精简 L1/L2/L3 系统提示词，`state.md` 保持精简并按需刷新，切换模型时保护提示词缓存。
+- 聊天列表改为按最近一次用户输入排序，而非创建时间。
+- 微信通知不再维持连接，改为上报未送达结果。
 
 ### 修复
 
 - 在周期定时任务运行期间编辑它，不会再导致它之后永远不再执行；运行期间暂停任务，也不会在运行结束时被恢复为启用。
+- 图片工具生成的图片，在智能体又用 SendFile 发送时，不会再重复发给用户。
+- 聊天视图只在你停留在底部时跟随新输出，向上滚动后停止跟随。
+- 路由落后于状态时不再丢失新对话。
+- 附件目录名改为跨平台可用：条目 ID 不再保留 Windows 文件名禁止的 `:`。
+- 修复 Windows 上清理空存储单元目录失效的问题：原先用平台分隔符切分以斜杠分隔的单元路径。
+- 用户画像的撤销历史在两次保存时间戳相同时不再丢失快照（Windows 上会出现）。
+- 本地 ONNX Runtime 改为从固定版本的 NuGet 包获取：微软的 GitHub Release 资产自 2026-11-17 起返回 404。
 
 ### 兼容性说明
 
+- 现有定时任务迁移为“默认模型”，这与此前所有任务类型实际使用的模型一致。定时任务 HTTP 接口和 `manage_cron` 工具移除 `task_type` 字段（分别改为 `provider_id`/`model_id`/`reasoning_effort` 与 `model`/`reasoning_effort`），定时任务的执行不再在用量统计和执行历史中记录任务类型。
 - Agent 模板的 `model` 字段重新生效，格式为 `provider:id`，并可选配置 `reasoning_effort`。其他值（例如导入的 Agent 文件中的 `sonnet`、`inherit`）不会生效，该 Agent 继承模型。未配置模型的 Leader 继续使用默认模型。
+- 记忆不再有项目作用域。项目级 L1 记忆会在首次启动时迁移到全局作用域。
+- 删除项目时会一并删除其会话，删除接口会返回 `sessions_deleted`。
+- 附件目录名改为 `in_req-…`；0.4.0 写入的 `in:req-…` 目录会在下一次清理时原位重命名，已有上传文件继续可读。
+- 本地推理的 ONNX Runtime 改由 NuGet 获取。包内包含全部平台，因此首次下载体积变大（约 120–200 MB），但只解出本平台的库。
 - 移除未生效的 `tools.max_multi_write_bytes`、`tools.max_multi_write_files`、`tools.max_replace_edits` 设置，以及设置页和工具配置接口中的对应字段。仍包含这些键的 `settings.yaml` 可以正常加载，这些键会被忽略。
 
 ## [0.5.0-rc.2] - 2026-12-10
