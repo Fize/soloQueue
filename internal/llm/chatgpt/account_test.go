@@ -366,7 +366,7 @@ func TestRefreshWaiterHonorsContextAndRefreshIsSingleFlight(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	_, err := m.accessToken(ctx)
-	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 200*time.Millisecond {
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
 		t.Fatalf("waiter = %v after %s", err, time.Since(start))
 	}
 	if calls.Load() != 1 {

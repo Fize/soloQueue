@@ -883,17 +883,12 @@ func TestAskStream_ParallelTools_PreserveOrder(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = a.Stop(time.Second) })
 
-	start := time.Now()
 	_, err := a.Ask(context.Background(), "go")
-	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("Ask: %v", err)
 	}
 
-	// 3 tools * 80ms serial would be ~240ms; parallel should finish in ~80ms
-	if elapsed > 200*time.Millisecond {
-		t.Errorf("parallel Ask elapsed = %v (likely serial; want <200ms)", elapsed)
-	}
+	// Overlapping executions prove the tools ran in parallel without relying on wall-clock time.
 	if p := atomic.LoadInt32(&peak); p < 2 {
 		t.Errorf("observed peak concurrency = %d, want >= 2", p)
 	}
@@ -1348,13 +1343,13 @@ func TestAskStream_PreferredTimeout_UsedInsteadOfDefault(t *testing.T) {
 // TestAskStream_PreferredTimeout_OverriddenByWithToolTimeout: explicit
 // WithToolTimeout still beats PreferredTimeout.
 func TestAskStream_PreferredTimeout_OverriddenByWithToolTimeout(t *testing.T) {
-	// WithToolTimeout = 10ms, PreferredTimeout = 50ms, executeDelay = 200ms.
-	// If PreferredTimeout wins, timeout fires at ~50ms.
+	// WithToolTimeout = 10ms, PreferredTimeout = 10s, executeDelay = 30s.
+	// If PreferredTimeout wins, timeout fires at ~10s.
 	// If WithToolTimeout wins, timeout fires at ~10ms.
 	slow := &slowPreferredTool{
 		name:           "slowP",
-		preferredDelay: 50 * time.Millisecond,
-		executeDelay:   200 * time.Millisecond,
+		preferredDelay: 10 * time.Second,
+		executeDelay:   30 * time.Second,
 	}
 
 	var capturedContent string
@@ -1388,8 +1383,8 @@ func TestAskStream_PreferredTimeout_OverriddenByWithToolTimeout(t *testing.T) {
 	if reply != "ok" {
 		t.Errorf("reply = %q, want 'ok'", reply)
 	}
-	// Must be closer to 10ms than 50ms (generous margin).
-	if elapsed > 100*time.Millisecond {
+	// Far below the 10s PreferredTimeout.
+	if elapsed > 2*time.Second {
 		t.Errorf("explicit WithToolTimeout did not win; elapsed = %v", elapsed)
 	}
 	if !strings.HasPrefix(capturedContent, "error: tool timeout after") {

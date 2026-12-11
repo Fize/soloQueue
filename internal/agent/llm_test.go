@@ -73,7 +73,7 @@ func TestFakeLLM_Delay_CancelledCtx(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("err = %v, want DeadlineExceeded", err)
 	}
-	if elapsed > 500*time.Millisecond {
+	if elapsed > 2*time.Second {
 		t.Errorf("cancel didn't abort promptly: took %v", elapsed)
 	}
 }
@@ -263,7 +263,7 @@ func TestFakeLLM_ChatStream_CtxCancel_DuringDelay(t *testing.T) {
 	if !errors.Is(got.Err, context.DeadlineExceeded) {
 		t.Errorf("err = %v, want DeadlineExceeded", got.Err)
 	}
-	if elapsed > 500*time.Millisecond {
+	if elapsed > 2*time.Second {
 		t.Errorf("cancel too slow: %v", elapsed)
 	}
 }

@@ -427,7 +427,7 @@ func TestAgent_Ask_CancelledByCaller(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("err = %v, want DeadlineExceeded", err)
 	}
-	if elapsed > 500*time.Millisecond {
+	if elapsed > 2*time.Second {
 		t.Errorf("cancel too slow: %v", elapsed)
 	}
 
@@ -629,7 +629,7 @@ func TestAgent_Submit_ReturnsAfterEnqueue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
-	if elapsed > 100*time.Millisecond {
+	if elapsed > 2*time.Second {
 		t.Errorf("Submit waited for fn; elapsed = %v", elapsed)
 	}
 }

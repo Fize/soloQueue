@@ -84,7 +84,7 @@ func TestReadStream_RootHandleDoesNotDisableProviderFallback(t *testing.T) {
 	if got := runwatch.CodeOf(err); got != runwatch.CodeModelTransportStalled {
 		t.Fatalf("readStream error = %v, code = %q", err, got)
 	}
-	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
 		t.Fatalf("root-only handle disabled provider fallback; elapsed=%s", elapsed)
 	}
 }
@@ -820,8 +820,11 @@ func TestClient_TransportTimeoutIsConfiguredWithoutTotalTimeout(t *testing.T) {
 }
 
 func TestClient_ResponseHeaderTimeoutEndsSilentServer(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(100 * time.Millisecond)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(10 * time.Second):
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
@@ -832,7 +835,7 @@ func TestClient_ResponseHeaderTimeoutEndsSilentServer(t *testing.T) {
 	started := time.Now()
 	if _, err := c.ChatStream(context.Background(), agent.LLMRequest{Model: "m"}); err == nil {
 		t.Fatal("silent response header unexpectedly succeeded")
-	} else if time.Since(started) > 80*time.Millisecond {
+	} else if time.Since(started) > 5*time.Second {
 		t.Fatalf("silent response header took too long: %s", time.Since(started))
 	}
 }

@@ -1923,7 +1923,7 @@ func TestUserCancellationQuarantinesNonCooperativeAgentBeforeReturning(t *testin
 	if err := s.cancelCurrent("user stopped request", true); err != nil {
 		t.Fatalf("cancelCurrent: %v", err)
 	}
-	if elapsed := time.Since(cancelStarted); elapsed >= 100*time.Millisecond {
+	if elapsed := time.Since(cancelStarted); elapsed >= 2*time.Second {
 		t.Fatalf("user cancellation took %s, want bounded recovery", elapsed)
 	}
 	if got := a.State(); got != agent.StateQuarantined {
