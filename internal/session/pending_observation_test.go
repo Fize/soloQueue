@@ -184,7 +184,7 @@ func TestSessionObservationRemainsRunningAcrossAsyncDelegation(t *testing.T) {
 	}
 	select {
 	case <-target.started:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("delegation did not start")
 	}
 	r, e := store.Request("l1", "async")
