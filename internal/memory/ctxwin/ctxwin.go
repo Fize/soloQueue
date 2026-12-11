@@ -739,6 +739,7 @@ func filterCompletePairs(msgs []Message) []PayloadMessage {
 				IsProjectInstructions: m.IsProjectInstructions,
 				Role:                  string(m.Role),
 				Content:               content,
+				Images:                m.Images,
 				ReasoningContent:      m.ReasoningContent,
 				Name:                  m.Name,
 				ToolCallID:            m.ToolCallID,

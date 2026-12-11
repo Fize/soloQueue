@@ -568,6 +568,16 @@ func TestBuildPayloadPreservesTimestampExposure(t *testing.T) {
 	}
 }
 
+func TestBuildPayloadPreservesImages(t *testing.T) {
+	cw := newTestCW(10000, 1000)
+	cw.Push(RoleUser, "what is this?", WithImages([]llm.ImageContent{{Data: "aGk=", MimeType: "image/png"}}))
+
+	payload := cw.BuildPayload()
+	if len(payload) != 1 || len(payload[0].Images) != 1 || payload[0].Images[0].MimeType != "image/png" {
+		t.Fatalf("payload = %+v, want user image preserved", payload)
+	}
+}
+
 func TestBuildPayloadPreservesProjectInstructions(t *testing.T) {
 	cw := newTestCW(10000, 2000)
 	cw.Push(RoleUser, "project rules", WithProjectInstructions())
