@@ -131,6 +131,9 @@ export interface SaveUserProfileRequest {
 export interface GlobalRuleFile {
   filename: string;
   size: number;
+  /** learned.md: maintained by the assistant through ManageRule. */
+  managed?: boolean;
+  can_undo?: boolean;
 }
 
 export interface GlobalRuleContent {

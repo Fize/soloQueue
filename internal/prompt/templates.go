@@ -29,10 +29,20 @@ const ExecutionOwnershipPolicy = L1ExecutionOwnershipPolicy
 const MemoryUsePolicy = `### Memory Use
 Use recalled memory only when prior context materially helps; verify current or time-sensitive claims.
 Save durable user preferences, decisions, stable configuration, or important conclusions when requested or clearly useful; skip routine or duplicate details.
+A standing instruction about how you should behave is a user rule, not a memory; do not save it with Remember.
 When replacing mutable memory, recall the current subject first.`
 
+// LearnedRulesPolicy tells the primary assistant what belongs in learned rules
+// instead of long-term memory. Only the interactive L1 session has ManageRule.
+const LearnedRulesPolicy = `### Learned Rules
+A standing instruction about how you should behave from now on (format, language, tools or channels to always use, things never to do) is a rule, not a memory. Test: you must follow it even on a turn where nothing recalls it. A request that only concerns the current task is not a rule.
+- When the user states one, save it with ManageRule in the same turn and mention the change in one short line.
+- When you infer one from a correction or a repeated pattern, propose it in one sentence and save it only after the user agrees.
+- Learned rules appear with their ids under learned.md in <user_rules>. Update or remove an existing rule instead of adding a near-duplicate or a conflicting one.
+- Remember keeps what happened or is true: events, project facts, decisions with their context, reusable solutions.`
+
 // DefaultRules is the general-purpose rules template for the primary assistant.
-const DefaultRules = L1ExecutionOwnershipPolicy + "\n\n" + MemoryUsePolicy + `
+const DefaultRules = L1ExecutionOwnershipPolicy + "\n\n" + MemoryUsePolicy + "\n\n" + LearnedRulesPolicy + `
 
 ### Plans
 For complex implementation the executor keeps one plan (storage per the shared rules). Straightforward authorized plans run autonomously; escalate only unresolved product decisions, significant trade-offs, or new authorization. When a Team replies with PLAN_REVIEW_REQUIRED, present its open decision to the user, then re-delegate with "Plan <path> approved. Proceed with execution." and the decision.

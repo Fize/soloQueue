@@ -90,6 +90,11 @@ export async function deleteGlobalRule(filename: string): Promise<void> {
   });
 }
 
+/** Restores the previous version of learned.md (the assistant-maintained rules). */
+export async function undoLearnedRules(): Promise<GlobalRuleContent> {
+  return request<GlobalRuleContent>('/agents/l1/learned-rules/undo', { method: 'POST' });
+}
+
 // ─── L1 user profile (user.md) & Soul ──────────────────────────────────────
 
 export async function getUserProfile(): Promise<UserProfile> {

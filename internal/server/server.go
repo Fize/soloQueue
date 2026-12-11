@@ -407,6 +407,7 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 	r.Post("/api/agents/l1/user-profile/draft", m.handleDraftUserProfile)
 	r.Post("/api/agents/l1/user-profile/patch", m.handlePatchUserProfile)
 	r.Post("/api/agents/l1/user-profile/undo", m.handleUndoUserProfile)
+	r.Post("/api/agents/l1/learned-rules/undo", m.handleUndoLearnedRules)
 	r.Post("/api/agents/l1/soul/reset", m.handleResetSoul)
 	r.Post("/api/agents/l1/style/reset", m.handleResetStyle)
 	r.Get("/api/agents/l1/persona-state", m.handleGetPersonaState)

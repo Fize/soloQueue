@@ -252,7 +252,7 @@ func TestUserProfileSnapshotsSurviveIdenticalTimestamps(t *testing.T) {
 	dir := t.TempDir()
 	const stamp = "20260101T000000.000000000"
 	for _, v := range []string{"first", "second", "third"} {
-		if err := writeNewSnapshot(dir, stamp, v); err != nil {
+		if err := writeNewSnapshot(dir, userProfileSnapshotPrefix, stamp, v); err != nil {
 			t.Fatal(err)
 		}
 	}

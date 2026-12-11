@@ -1292,6 +1292,20 @@ func isValidGlobalRuleFilename(name string) bool {
 type GlobalRuleFileResponse struct {
 	Filename string `json:"filename"`
 	Size     int64  `json:"size"`
+	// Managed marks learned.md, which the assistant maintains through ManageRule.
+	Managed bool `json:"managed,omitempty"`
+	// CanUndo reports whether an earlier version of a managed file exists.
+	CanUndo bool `json:"can_undo,omitempty"`
+}
+
+// globalRuleFile describes one rule file for the Web Console.
+func (m *Mux) globalRuleFile(filename string, size int64) GlobalRuleFileResponse {
+	f := GlobalRuleFileResponse{Filename: filename, Size: size}
+	if filename == prompt.LearnedRulesFile {
+		f.Managed = true
+		f.CanUndo = m.promptConfig().CanUndoLearnedRules()
+	}
+	return f
 }
 
 // GlobalRuleContentResponse represents the content of a global rule file.
@@ -1323,10 +1337,7 @@ func (m *Mux) handleListGlobalRules(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		files = append(files, GlobalRuleFileResponse{
-			Filename: entry.Name(),
-			Size:     info.Size(),
-		})
+		files = append(files, m.globalRuleFile(entry.Name(), info.Size()))
 	}
 
 	m.writeJSON(w, http.StatusOK, files)
@@ -1382,7 +1393,14 @@ func (m *Mux) handleSaveGlobalRule(w http.ResponseWriter, r *http.Request) {
 	}
 
 	path := filepath.Join(globalDir, filename)
-	if err := os.WriteFile(path, []byte(req.Content), 0o644); err != nil {
+	var writeErr error
+	if filename == prompt.LearnedRulesFile {
+		// Direct edits of learned rules keep the previous version for undo.
+		writeErr = m.promptConfig().SaveLearnedRules(req.Content)
+	} else {
+		writeErr = os.WriteFile(path, []byte(req.Content), 0o644)
+	}
+	if writeErr != nil {
 		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to write file"})
 		return
 	}
@@ -1399,10 +1417,7 @@ func (m *Mux) handleSaveGlobalRule(w http.ResponseWriter, r *http.Request) {
 		size = info.Size()
 	}
 
-	m.writeJSON(w, http.StatusOK, GlobalRuleFileResponse{
-		Filename: filename,
-		Size:     size,
-	})
+	m.writeJSON(w, http.StatusOK, m.globalRuleFile(filename, size))
 }
 
 // handleDeleteGlobalRule deletes a global rule file.
@@ -1415,7 +1430,13 @@ func (m *Mux) handleDeleteGlobalRule(w http.ResponseWriter, r *http.Request) {
 	}
 
 	path := filepath.Join(m.workDir, "persona", "global", filename)
-	if err := os.Remove(path); err != nil {
+	var removeErr error
+	if filename == prompt.LearnedRulesFile {
+		removeErr = m.promptConfig().DeleteLearnedRules()
+	} else {
+		removeErr = os.Remove(path)
+	}
+	if err := removeErr; err != nil {
 		if !os.IsNotExist(err) {
 			m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete file"})
 			return

@@ -29,6 +29,7 @@ func (rememberTool) Description() string {
 		"Use this when the user explicitly asks you to remember something, " +
 		"or when you encounter information likely to be useful in future conversations. " +
 		"Save only durable preferences, decisions, stable facts, or reusable solutions. " +
+		"Do not save standing instructions about how the assistant should behave from now on; those are user rules. " +
 		"Do not save routine task completion reports, transient output, or duplicates."
 }
 

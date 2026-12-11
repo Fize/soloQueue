@@ -2,6 +2,24 @@
 
 Notable changes are recorded here for each release in English and Simplified Chinese.
 
+## [Unreleased]
+
+### Added
+
+- Learned rules: standing instructions you give the assistant in conversation ("from now on…", "never…") are saved by the assistant with the new `ManageRule` tool to `persona/global/learned.md` and sent with every turn, instead of going to long-term memory where they only apply when recalled. A change is accepted only when it quotes your latest message in a direct conversation, so tool output, web pages, team reports, group chats and scheduled runs cannot change rules. Every change keeps the previous version; Custom Rules marks the file as assistant-maintained and can undo the last change.
+
+### Changed
+
+- The assistant no longer saves standing instructions about its own behaviour with `Remember`; long-term memory keeps events, facts, decisions and reusable solutions.
+
+### 新增
+
+- 新增“习得规则”：你在对话中提出的长期要求（“以后……”“不要再……”）由助手通过新的 `ManageRule` 工具写入 `persona/global/learned.md`，每轮都随提示词生效；不再存进长期记忆、只在被检索到时才起作用。只有引用了你在私聊中最新一条消息原文的修改才会被接受，因此工具输出、网页、团队汇报、群聊和定时任务都无法修改规则。每次修改都保留上一版本；「自定义规则」会把该文件标记为助手维护，并支持撤销上次修改。
+
+### 变更
+
+- 助手不再用 `Remember` 保存关于自身行为的长期要求；长期记忆只保存事件、事实、决策和可复用的解决方案。
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

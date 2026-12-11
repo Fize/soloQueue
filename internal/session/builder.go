@@ -283,6 +283,14 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 	inspectTool := tools.NewInspectAgentTool(agent.RegistryInspectQuery(b.RT.AgentRegistry))
 	allTools = append(allTools, inspectTool)
 
+	// Only the interactive L1 session maintains learned rules; the quote check
+	// reads this session's context window, which is created further below.
+	var l1Window *ctxwin.ContextWindow
+	if !isCronBuild && b.RT.PromptCfg != nil && b.RT.PromptCfg.GlobalDir != "" {
+		allTools = append(allTools, tools.NewManageRuleTool(b.RT.PromptCfg.GlobalDir,
+			newUserQuoteCheck(func() *ctxwin.ContextWindow { return l1Window }), sessLog))
+	}
+
 	// Skills: use the global registry of installed skills.
 	skillList := b.RT.SkillRegistry.Skills()
 
@@ -720,6 +728,7 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 		ctxwin.WithCompactionStatusHook(compactionStatusHook(tl, sessLog)),
 		ctxwin.WithCompactor(b.RT.Compactor),
 	)
+	l1Window = cw
 	// Push system prompt without writing to timeline. The timeline is a
 	// conversation event stream; the system prompt is CW metadata, not
 	// conversation — persisting it floods the timeline with duplicate

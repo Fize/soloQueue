@@ -57,6 +57,13 @@ func (p *PromptConfig) BuildPrompt(leaders []LeaderInfo, groups map[string]Group
 
 	// 6. Load global rules
 	userRules, _ := LoadGlobalRules(p.GlobalDir)
+	if learned, ok := userRules[LearnedRulesFile]; ok {
+		if rendered := PromptLearnedRules(learned); rendered != "" {
+			userRules[LearnedRulesFile] = rendered
+		} else {
+			delete(userRules, LearnedRulesFile)
+		}
+	}
 
 	// 7. Assemble XML
 	return assemble(promptInput{

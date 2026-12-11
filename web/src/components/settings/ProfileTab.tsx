@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { getAgentProfile, updateAgentProfile, resetSoul, resetStyle, getQQBotsConfig, getWeChatBotsConfig, getTelegramBotsConfig, getWecomBotsConfig, listGlobalRules, getGlobalRule, saveGlobalRule, deleteGlobalRule } from '@/lib/api'
+import { getAgentProfile, updateAgentProfile, resetSoul, resetStyle, getQQBotsConfig, getWeChatBotsConfig, getTelegramBotsConfig, getWecomBotsConfig, listGlobalRules, getGlobalRule, saveGlobalRule, deleteGlobalRule, undoLearnedRules } from '@/lib/api'
 import type { AgentProfile, GlobalRuleFile } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -7,7 +7,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Textarea } from '@/components/ui/textarea'
 import { MarkdownPreview } from '@/components/ui/markdown-preview'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { Save, Heart, Scale, Eye, Pencil, Loader2, FileText, MessageSquare, ShieldAlert } from 'lucide-react'
+import { Save, Heart, Scale, Eye, Pencil, Loader2, FileText, MessageSquare, ShieldAlert, Undo2 } from 'lucide-react'
 import { describeProfileError } from '@/lib/profile-errors'
 import { UserProfileSection } from './UserProfileSection'
 import { PersonaStateSection } from './PersonaStateSection'
@@ -222,6 +222,23 @@ function CustomRulesSection() {
     }
   }
 
+  const handleUndoLearned = async () => {
+    try {
+      setSaving(true)
+      const data = await undoLearnedRules()
+      if (editingFile === data.filename) {
+        setEditContent(data.content)
+      }
+      await loadRules()
+    } catch (e) {
+      console.error(e)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const editingManaged = rules.some(r => r.filename === editingFile && r.managed)
+
   const startEdit = async (filename: string) => {
     try {
       const data = await getGlobalRule(filename)
@@ -287,8 +304,15 @@ function CustomRulesSection() {
                 <FileText className="h-4 w-4 text-muted-foreground" />
                 <span className="text-sm font-medium">{file.filename}</span>
                 <Badge variant="outline" className="text-[10px]">{formatFileSize(file.size)}</Badge>
+                {file.managed && <Badge variant="secondary" className="text-[10px]">{t('profile.learnedRulesBadge')}</Badge>}
               </div>
               <div className="flex gap-2">
+                {file.managed && file.can_undo && (
+                  <Button size="sm" variant="outline" className="gap-1" onClick={handleUndoLearned} disabled={saving}>
+                    <Undo2 className="h-3 w-3" />
+                    {t('profile.learnedRulesUndo')}
+                  </Button>
+                )}
                 <Button size="sm" variant="outline" onClick={() => startEdit(file.filename)}>{t('common.edit')}</Button>
                 <Button size="sm" variant="destructive" onClick={() => setDeleteTarget(file.filename)}>{t('profile.deleteRule')}</Button>
               </div>
@@ -309,7 +333,7 @@ function CustomRulesSection() {
               <Button size="sm" variant="outline" onClick={() => setEditingFile(null)} disabled={saving}>{t('common.cancel')}</Button>
             </div>
           </div>
-          <p className="text-xs text-muted-foreground mb-3">{t('profile.customRulesEditHint')}</p>
+          <p className="text-xs text-muted-foreground mb-3">{t(editingManaged ? 'profile.learnedRulesEditHint' : 'profile.customRulesEditHint')}</p>
           <Textarea 
             value={editContent} 
             onChange={e => setEditContent(e.target.value)} 

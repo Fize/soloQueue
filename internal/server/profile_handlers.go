@@ -324,6 +324,26 @@ func (m *Mux) handleUndoUserProfile(w http.ResponseWriter, r *http.Request) {
 	m.writeJSON(w, http.StatusOK, m.userProfileResponse(cfg))
 }
 
+// POST /api/agents/l1/learned-rules/undo restores the previous learned.md.
+func (m *Mux) handleUndoLearnedRules(w http.ResponseWriter, r *http.Request) {
+	cfg := m.promptConfig()
+	content, err := cfg.UndoLearnedRules()
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, prompt.ErrNoLearnedRuleHistory) {
+			status = http.StatusConflict
+		}
+		m.writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	m.rebuildAfterProfileChange()
+	m.writeJSON(w, http.StatusOK, map[string]any{
+		"filename": prompt.LearnedRulesFile,
+		"content":  content,
+		"can_undo": cfg.CanUndoLearnedRules(),
+	})
+}
+
 // POST /api/agents/l1/style/reset restores the default style guidance and keeps
 // the assistant's current name.
 func (m *Mux) handleResetStyle(w http.ResponseWriter, r *http.Request) {

@@ -821,6 +821,10 @@ export const translations = {
       newRuleFilename: 'Filename (without .md)',
       createRule: 'Create',
       noCustomRules: 'No custom rule files yet.',
+      learnedRulesBadge: 'Maintained by assistant',
+      learnedRulesUndo: 'Undo last change',
+      learnedRulesEditHint:
+        'One rule per line. Standing instructions you give in conversation are saved here by the assistant; the trailing comment keeps each rule\'s id and source.',
     },
     skills: {
       title: 'Agent Skill Control',
@@ -2276,6 +2280,10 @@ export const translations = {
       newRuleFilename: '文件名（不含 .md）',
       createRule: '创建',
       noCustomRules: '暂无自定义规则文件。',
+      learnedRulesBadge: '助手维护',
+      learnedRulesUndo: '撤销上次修改',
+      learnedRulesEditHint:
+        '每行一条规则。你在对话中提出的长期要求会由助手记录在这里；行尾注释保存规则的 id 与来源。',
     },
     skills: {
       title: '智能体技能控制',

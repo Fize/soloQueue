@@ -89,6 +89,7 @@ Other subcommands: `version`.
 - Agent templates: `~/.soloqueue/agents/*.md` (YAML frontmatter + markdown; hot-reload via fsnotify)
 - Config: `~/.soloqueue/settings.yaml` (YAML; hot-reload via fsnotify)
 - MCP servers: `~/.soloqueue/mcp.json` (hot-reload)
+- Learned rules: `~/.soloqueue/persona/global/learned.md` — standing user instructions the L1 maintains with `ManageRule` (one rule per line, `<!-- id:rN src:user|assistant YYYY-MM-DD -->` metadata, snapshots in `persona/global/.history/`). A change must quote the user's latest direct message (`internal/session/user_quote.go`); `rules.md` stays user-written
 - Skills: `${SOLOQUEUE_WORK_DIR:-$HOME/.soloqueue}/skills/<skill>/SKILL.md` (global definitions installed and hot-reloaded on skill-directory/entrypoint changes; lifecycle managed by `clawhub`); project-compatible Skills may also come from `<project>/.claude/skills/` when an Agent is created
 - Timeline JSONL: `~/.soloqueue/logs/timelines/`
 - Task level persistence: `logs/timelines/l2-<id>/level` — stores last routing level so restarted sessions preserve task context (prevents "这个功能做完了吗" being misclassified as L0)

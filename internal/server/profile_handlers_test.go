@@ -654,3 +654,48 @@ func TestResetStyleRestoresDefaultKeepsNameAndRebuilds(t *testing.T) {
 		t.Fatalf("a style reset must not touch the soul or rules: %+v", got)
 	}
 }
+
+func TestLearnedRulesEditListAndUndo(t *testing.T) {
+	h := newProfileHarness(t, nil)
+	path := "/api/agents/l1/global-rules/" + prompt.LearnedRulesFile
+
+	for _, content := range []string{"- first rule\n", "- second rule\n"} {
+		if rec := h.do(http.MethodPut, path, map[string]string{"content": content}); rec.Code != http.StatusOK {
+			t.Fatalf("PUT status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	if rec := h.do(http.MethodPut, "/api/agents/l1/global-rules/other.md", map[string]string{"content": "x"}); rec.Code != http.StatusOK {
+		t.Fatalf("PUT other status=%d", rec.Code)
+	}
+
+	files := decode[[]GlobalRuleFileResponse](t, h.do(http.MethodGet, "/api/agents/l1/global-rules", nil))
+	byName := map[string]GlobalRuleFileResponse{}
+	for _, f := range files {
+		byName[f.Filename] = f
+	}
+	if f := byName[prompt.LearnedRulesFile]; !f.Managed || !f.CanUndo {
+		t.Fatalf("learned.md listing = %+v", f)
+	}
+	if f := byName["other.md"]; f.Managed || f.CanUndo {
+		t.Fatalf("ordinary rule files are not managed: %+v", f)
+	}
+
+	before := h.rebuilds
+	rec := h.do(http.MethodPost, "/api/agents/l1/learned-rules/undo", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("undo status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	got := decode[map[string]any](t, rec)
+	if got["content"] != "- first rule\n" || h.rebuilds != before+1 {
+		t.Fatalf("undo = %+v rebuilds=%d", got, h.rebuilds)
+	}
+	data, _ := os.ReadFile(filepath.Join(h.workDir, "persona", "global", prompt.LearnedRulesFile))
+	if string(data) != "- first rule\n" {
+		t.Fatalf("learned.md after undo = %q", data)
+	}
+
+	h.do(http.MethodPost, "/api/agents/l1/learned-rules/undo", nil) // back to the empty first state
+	if rec := h.do(http.MethodPost, "/api/agents/l1/learned-rules/undo", nil); rec.Code != http.StatusConflict {
+		t.Fatalf("undo without history status=%d", rec.Code)
+	}
+}

@@ -168,6 +168,12 @@ var sensitivePatterns = []*regexp.Regexp{
 // CheckUserProfile rejects content that looks like a secret. Size is only a
 // reminder (UserProfileBudgetBytes) and never a reason to refuse.
 func CheckUserProfile(content string) error {
+	return CheckSensitive(content)
+}
+
+// CheckSensitive rejects content that looks like a secret or credential. It is
+// shared by every user-owned file the assistant writes into its own prompt.
+func CheckSensitive(content string) error {
 	for _, re := range sensitivePatterns {
 		if re.MatchString(content) {
 			return ErrSensitiveContent

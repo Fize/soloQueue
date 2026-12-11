@@ -44,24 +44,30 @@ func (p *PromptConfig) snapshotUserProfile(content string) error {
 		return fmt.Errorf("create history dir: %w", err)
 	}
 	stamp := time.Now().UTC().Format("20060102T150405.000000000")
-	if err := writeNewSnapshot(dir, stamp, content); err != nil {
+	if err := writeNewSnapshot(dir, userProfileSnapshotPrefix, stamp, content); err != nil {
 		return err
 	}
-	snaps := p.userProfileSnapshots()
-	for len(snaps) > MaxUserProfileHistory {
+	pruneSnapshots(p.userProfileSnapshots(), MaxUserProfileHistory)
+	return nil
+}
+
+const userProfileSnapshotPrefix = "user-"
+
+// pruneSnapshots removes the oldest snapshots beyond keep.
+func pruneSnapshots(snaps []string, keep int) {
+	for len(snaps) > keep {
 		_ = os.Remove(snaps[0])
 		snaps = snaps[1:]
 	}
-	return nil
 }
 
 // writeNewSnapshot creates a snapshot file whose name sorts after every earlier
 // one. Clocks with coarse resolution (notably Windows) can return the same
 // timestamp for consecutive saves, so a fixed-width sequence breaks ties and
 // O_EXCL guarantees an existing snapshot is never overwritten.
-func writeNewSnapshot(dir, stamp, content string) error {
+func writeNewSnapshot(dir, prefix, stamp, content string) error {
 	for seq := 0; seq < 10000; seq++ {
-		path := filepath.Join(dir, fmt.Sprintf("user-%s-%04d.md", stamp, seq))
+		path := filepath.Join(dir, fmt.Sprintf("%s%s-%04d.md", prefix, stamp, seq))
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if errors.Is(err, os.ErrExist) {
 			continue
@@ -84,14 +90,19 @@ func writeNewSnapshot(dir, stamp, content string) error {
 
 // userProfileSnapshots lists snapshot paths, oldest first.
 func (p *PromptConfig) userProfileSnapshots() []string {
-	entries, err := os.ReadDir(p.profileHistoryDir())
+	return listSnapshots(p.profileHistoryDir(), userProfileSnapshotPrefix)
+}
+
+// listSnapshots lists the snapshot paths in dir with the given prefix, oldest first.
+func listSnapshots(dir, prefix string) []string {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasPrefix(e.Name(), "user-") && strings.HasSuffix(e.Name(), ".md") {
-			out = append(out, filepath.Join(p.profileHistoryDir(), e.Name()))
+		if !e.IsDir() && strings.HasPrefix(e.Name(), prefix) && strings.HasSuffix(e.Name(), ".md") {
+			out = append(out, filepath.Join(dir, e.Name()))
 		}
 	}
 	sort.Strings(out)
