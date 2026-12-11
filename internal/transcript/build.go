@@ -94,11 +94,23 @@ func (b *builder) add(item *Item) {
 // Build converts post-clear timeline events into ordered items. Rows stamped
 // with an item ID keep that identity; legacy rows receive stable positional
 // IDs and keep their former grouping.
+// atOrAfter reports whether timestamp ts is not earlier than threshold.
+// RFC3339Nano drops trailing zeros, so plain string order misorders values
+// such as ".1Z" and ".12Z"; parse when possible and fall back to strings.
+func atOrAfter(ts, threshold string) bool {
+	a, errA := time.Parse(time.RFC3339Nano, ts)
+	b, errB := time.Parse(time.RFC3339Nano, threshold)
+	if errA != nil || errB != nil {
+		return ts >= threshold
+	}
+	return !a.Before(b)
+}
+
 func Build(events []timeline.Event, opts BuildOptions) []Item {
 	b := &builder{opts: opts, items: make(map[string]*Item)}
 
-	// A rewind only hides messages that precede the control event; deletes
-	// hide exact message timestamps.
+	// A rewind only hides messages and request errors that precede the control
+	// event; deletes hide exact message timestamps.
 	validThreshold := ""
 	hiddenByRewind := make(map[int]bool)
 	deleted := make(map[string]bool)
@@ -117,6 +129,12 @@ func Build(events []timeline.Event, opts BuildOptions) []Item {
 				for _, ts := range evt.Control.TargetTs {
 					deleted[ts] = true
 				}
+			case "request_error":
+				// The error row belongs to the turn it failed; rewinding past
+				// that turn removes it like the turn's messages.
+				if validThreshold != "" && atOrAfter(evt.Timestamp, validThreshold) {
+					hiddenByRewind[i] = true
+				}
 			}
 			continue
 		}
@@ -125,7 +143,7 @@ func Build(events []timeline.Event, opts BuildOptions) []Item {
 			if ts == "" {
 				ts = evt.Timestamp
 			}
-			if ts >= validThreshold {
+			if atOrAfter(ts, validThreshold) {
 				hiddenByRewind[i] = true
 			}
 		}
@@ -158,7 +176,7 @@ func Build(events []timeline.Event, opts BuildOptions) []Item {
 				b.add(item)
 				lastLegacy = nil
 			case "request_error":
-				if ctrl.RequestID == "" || ctrl.Content == "" {
+				if ctrl.RequestID == "" || ctrl.Content == "" || hiddenByRewind[idx] {
 					continue
 				}
 				id := ErrorItemID(ctrl.RequestID)

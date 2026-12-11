@@ -268,14 +268,14 @@ func TestSkillWatcher_SerializesRebuildAndWaitsOnClose(t *testing.T) {
 	}
 }
 
-func TestRegisterSkillHotReload_IgnoresSymlinkDirectory(t *testing.T) {
+func TestRegisterSkillHotReload_LoadsSymlinkDirectory(t *testing.T) {
 	root := t.TempDir()
 	external := t.TempDir()
 	externalSkillDir := filepath.Join(external, "outside")
 	if err := os.MkdirAll(externalSkillDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeSkillMD(t, filepath.Join(externalSkillDir, "SKILL.md"), "outside", "must not load")
+	writeSkillMD(t, filepath.Join(externalSkillDir, "SKILL.md"), "outside", "linked skill")
 	log, err := logger.System(root, logger.WithConsole(false), logger.WithFile(false))
 	if err != nil {
 		t.Fatalf("logger.System: %v", err)
@@ -286,11 +286,45 @@ func TestRegisterSkillHotReload_IgnoresSymlinkDirectory(t *testing.T) {
 	defer closeWatcher()
 
 	if err := os.Symlink(externalSkillDir, filepath.Join(root, "outside")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, ok := reg.GetSkill("outside"); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("watcher did not load a Skill linked in as a directory")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	// Edits made through the link must also trigger a reload.
+	writeSkillMD(t, filepath.Join(root, "outside", "SKILL.md"), "outside", "updated linked skill")
+	deadline = time.Now().Add(3 * time.Second)
+	for {
+		if s, ok := reg.GetSkill("outside"); ok && s.Description == "updated linked skill" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("watcher did not reload an edit inside a linked skill")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	// Removing the link unloads the Skill.
+	if err := os.Remove(filepath.Join(root, "outside")); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(500 * time.Millisecond)
-	if _, ok := reg.GetSkill("outside"); ok {
-		t.Fatal("watcher loaded a Skill through a symlink directory")
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		if _, ok := reg.GetSkill("outside"); !ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("watcher kept a Skill after its link was removed")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

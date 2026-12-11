@@ -329,36 +329,91 @@ func TestLoadSkillsFromDir_NotExist(t *testing.T) {
 	}
 }
 
-func TestParseSkillMD_RejectsSymlinkEntrypoint(t *testing.T) {
+func TestParseSkillMD_FollowsSymlinkEntrypoint(t *testing.T) {
 	root := t.TempDir()
 	external := filepath.Join(t.TempDir(), "outside.md")
-	if err := os.WriteFile(external, []byte("outside secret"), 0o644); err != nil {
+	writeSkillFile(t, external, "linked-entry", "linked entrypoint")
+	dir := filepath.Join(root, "linked-entry")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, "SKILL.md")
-	if err := os.Symlink(external, path); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := ParseSkillMD(path); err == nil {
-		t.Fatal("ParseSkillMD accepted a symlink entrypoint")
-	}
-}
-
-func TestLoadSkillsFromDir_IgnoresSymlinkDirectory(t *testing.T) {
-	root := t.TempDir()
-	external := t.TempDir()
-	writeSkillFile(t, filepath.Join(external, "SKILL.md"), "outside", "must not load")
-	if err := os.Symlink(external, filepath.Join(root, "outside")); err != nil {
-		t.Fatal(err)
+	if err := os.Symlink(external, filepath.Join(dir, "SKILL.md")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
 	}
 
 	skills, err := LoadSkillsFromDir(root)
 	if err != nil {
 		t.Fatalf("LoadSkillsFromDir: %v", err)
 	}
-	if len(skills) != 0 {
-		t.Fatalf("loaded symlink directory skills: %+v", skills)
+	if len(skills) != 1 || skills[0].ID != "linked-entry" {
+		t.Fatalf("skills = %+v, want linked-entry", skills)
+	}
+}
+
+func TestLoadSkillsFromDir_FollowsSymlinkDirectory(t *testing.T) {
+	root := t.TempDir()
+	external := t.TempDir()
+	writeSkillFile(t, filepath.Join(external, "SKILL.md"), "outside", "linked skill")
+	if err := os.Symlink(external, filepath.Join(root, "outside")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+
+	skills, err := LoadSkillsFromDir(root)
+	if err != nil {
+		t.Fatalf("LoadSkillsFromDir: %v", err)
+	}
+	if len(skills) != 1 || skills[0].ID != "outside" {
+		t.Fatalf("skills = %+v, want outside", skills)
+	}
+}
+
+func TestLoadSkillsFromDir_FollowsSymlinkRoot(t *testing.T) {
+	real := t.TempDir()
+	writeSkillFile(t, filepath.Join(real, "alpha", "SKILL.md"), "alpha", "alpha skill")
+	link := filepath.Join(t.TempDir(), "skills")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+
+	skills, err := LoadSkillsFromDir(link)
+	if err != nil {
+		t.Fatalf("LoadSkillsFromDir: %v", err)
+	}
+	if len(skills) != 1 || skills[0].ID != "alpha" {
+		t.Fatalf("skills = %+v, want alpha", skills)
+	}
+	dirs, err := DiscoverSkillDirectories(link)
+	if err != nil {
+		t.Fatalf("DiscoverSkillDirectories: %v", err)
+	}
+	if len(dirs) != 2 {
+		t.Fatalf("dirs = %v, want root and alpha", dirs)
+	}
+}
+
+func TestLoadSkillsFromDir_SkipsSymlinkCycle(t *testing.T) {
+	root := t.TempDir()
+	group := filepath.Join(root, "group")
+	writeSkillFile(t, filepath.Join(group, "inner", "SKILL.md"), "inner", "inner skill")
+	if err := os.Symlink(root, filepath.Join(group, "loop")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+
+	skills, err := LoadSkillsFromDir(root)
+	if err != nil {
+		t.Fatalf("LoadSkillsFromDir: %v", err)
+	}
+	if len(skills) != 1 || skills[0].ID != "inner" {
+		t.Fatalf("skills = %+v, want only inner", skills)
+	}
+	dirs, err := DiscoverSkillDirectories(root)
+	if err != nil {
+		t.Fatalf("DiscoverSkillDirectories: %v", err)
+	}
+	for _, d := range dirs {
+		if filepath.Base(d) == "loop" {
+			t.Fatalf("cycle link was traversed: %v", dirs)
+		}
 	}
 }
 

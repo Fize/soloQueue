@@ -126,6 +126,29 @@ func TestBuildHonorsRewindDeleteAndErrors(t *testing.T) {
 	}
 }
 
+func TestBuildRewindHidesRequestErrors(t *testing.T) {
+	events := []timeline.Event{
+		msgEvent(ts(0), timeline.MessagePayload{Role: "user", Content: "kept", RequestID: "r1", ItemID: "in:r1", Seq: 1}),
+		msgEvent(ts(1), timeline.MessagePayload{Role: "user", Content: "failed", RequestID: "r2", ItemID: "in:r2", Seq: 2}),
+		ctrlEvent(ts(2), timeline.ControlPayload{Action: "request_error", RequestID: "r2", ItemID: "err:r2", Content: "http 400", Seq: 3}),
+		ctrlEvent(ts(3), timeline.ControlPayload{Action: "rewind", TargetTs: []string{ts(1)}}),
+		msgEvent(ts(4), timeline.MessagePayload{Role: "user", Content: "retry", RequestID: "r3", ItemID: "in:r3", Seq: 4}),
+	}
+	if got := itemIDs(Build(events, BuildOptions{})); got != "in:r1,in:r3" {
+		t.Fatalf("ids = %s, want rewound error hidden", got)
+	}
+}
+
+func TestAtOrAfterComparesTimes(t *testing.T) {
+	// String order would put ".12Z" before ".1Z".
+	if !atOrAfter("2026-01-01T00:00:00.12Z", "2026-01-01T00:00:00.1Z") {
+		t.Fatal(".12Z should be at or after .1Z")
+	}
+	if atOrAfter("2026-01-01T00:00:00.1Z", "2026-01-01T00:00:00.12Z") {
+		t.Fatal(".1Z should be before .12Z")
+	}
+}
+
 func TestBuildAppliesDispatchOutcomes(t *testing.T) {
 	events := []timeline.Event{
 		msgEvent(ts(0), timeline.MessagePayload{Role: "assistant", RequestID: "r", ItemID: "out:r:0", Seq: 1,

@@ -2,7 +2,6 @@ package skill
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -134,7 +133,7 @@ func ParseSkillMD(path string) (*Skill, error) {
 // directory as soon as it finds a supported entrypoint.
 // Returns nil, nil if the directory does not exist.
 func LoadSkillsFromDir(dir string) ([]*Skill, error) {
-	rootInfo, err := os.Lstat(dir)
+	rootInfo, err := os.Stat(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			if pkgLogger != nil {
@@ -145,8 +144,8 @@ func LoadSkillsFromDir(dir string) ([]*Skill, error) {
 		}
 		return nil, fmt.Errorf("stat skills dir %s: %w", dir, err)
 	}
-	if rootInfo.Mode()&os.ModeSymlink != 0 || !rootInfo.IsDir() {
-		return nil, fmt.Errorf("skills path %s is not a regular directory", dir)
+	if !rootInfo.IsDir() {
+		return nil, fmt.Errorf("skills path %s is not a directory", dir)
 	}
 
 	files, err := discoverSkillFiles(dir)
@@ -196,7 +195,7 @@ type discoveredSkillFile struct {
 // shallower paths win, then lexical relative path order.
 func discoverSkillFiles(root string) ([]discoveredSkillFile, error) {
 	var found []discoveredSkillFile
-	if err := walkSkillTree(root, 0, func(path string, depth int) error {
+	if err := walkSkillTree(root, 0, newAncestorSet(root), func(path string, depth int) error {
 		found = append(found, discoveredSkillFile{path: path, depth: depth})
 		return nil
 	}, nil); err != nil {
@@ -216,15 +215,15 @@ func discoverSkillFiles(root string) ([]discoveredSkillFile, error) {
 // loader. It is exported for the runtime watcher so loading and hot reload do
 // not drift apart.
 func DiscoverSkillDirectories(root string) ([]string, error) {
-	info, err := os.Lstat(root)
+	info, err := os.Stat(root)
 	if err != nil {
 		return nil, err
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return nil, fmt.Errorf("skills path %s is not a regular directory", root)
+	if !info.IsDir() {
+		return nil, fmt.Errorf("skills path %s is not a directory", root)
 	}
 	result := []string{filepath.Clean(root)}
-	err = walkSkillTree(filepath.Clean(root), 0, nil, func(path string, depth int) error {
+	err = walkSkillTree(filepath.Clean(root), 0, newAncestorSet(root), nil, func(path string, depth int) error {
 		result = append(result, path)
 		return nil
 	})
@@ -234,7 +233,20 @@ func DiscoverSkillDirectories(root string) ([]string, error) {
 	return result, nil
 }
 
-func walkSkillTree(parent string, parentDepth int, onSkill func(string, int) error, onDir func(string, int) error) error {
+// ancestorSet holds the resolved real paths of the directories on the current
+// traversal stack. Symlinked directories are followed, so a link pointing back
+// at one of its own ancestors would otherwise loop until the depth limit.
+type ancestorSet map[string]struct{}
+
+func newAncestorSet(root string) ancestorSet {
+	set := ancestorSet{}
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		set[real] = struct{}{}
+	}
+	return set
+}
+
+func walkSkillTree(parent string, parentDepth int, ancestors ancestorSet, onSkill func(string, int) error, onDir func(string, int) error) error {
 	if parentDepth >= MaxSkillDiscoveryDepth {
 		return nil
 	}
@@ -250,8 +262,21 @@ func walkSkillTree(parent string, parentDepth int, onSkill func(string, int) err
 			continue
 		}
 		path := filepath.Join(parent, entry.Name())
-		info, err := os.Lstat(path)
-		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		// Stat follows symlinks: a linked skill directory is treated like a
+		// real one. Dangling links fail here and are skipped.
+		info, err := os.Stat(path)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			continue
+		}
+		if _, cycle := ancestors[real]; cycle {
+			if pkgLogger != nil {
+				pkgLogger.Warn(logger.CatApp, "skill: symlink cycle skipped",
+					"path", path, "target", real)
+			}
 			continue
 		}
 		depth := parentDepth + 1
@@ -268,7 +293,10 @@ func walkSkillTree(parent string, parentDepth int, onSkill func(string, int) err
 			}
 			continue
 		}
-		if err := walkSkillTree(path, depth, onSkill, onDir); err != nil {
+		ancestors[real] = struct{}{}
+		err = walkSkillTree(path, depth, ancestors, onSkill, onDir)
+		delete(ancestors, real)
+		if err != nil {
 			return err
 		}
 	}
@@ -285,31 +313,24 @@ func shouldSkipSkillDirectory(name string) bool {
 func findSkillMarkdownFile(dir string) (string, error) {
 	for _, name := range []string{"SKILL.md", "skill.md", "skills.md"} {
 		path := filepath.Join(dir, name)
-		info, err := os.Lstat(path)
-		if err == nil && info.Mode()&os.ModeSymlink == 0 && info.Mode().IsRegular() {
+		info, err := os.Stat(path)
+		if err == nil && info.Mode().IsRegular() {
 			return path, nil
 		}
 	}
 	return "", os.ErrNotExist
 }
 
-// readSkillMarkdown rejects symlink entrypoints both before and during the
-// open. The no-follow open keeps the check and read on the same filesystem
-// object when a package is being replaced concurrently.
+// readSkillMarkdown reads a skill entrypoint, following symlinks.
 func readSkillMarkdown(path string) ([]byte, error) {
-	info, err := os.Lstat(path)
+	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("skill markdown is not a regular file")
 	}
-	f, err := openSkillFileNoFollow(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return io.ReadAll(f)
+	return os.ReadFile(path)
 }
 
 // LoadSkillsFromDirs loads skills from multiple directories by priority.

@@ -10,6 +10,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ### Changed
 
+- Skills linked into the skills directory with symlinks now load: the skills directory itself, a skill or group directory, and a `SKILL.md` entrypoint may each be a symlink, including one pointing outside the directory. Linking, editing through, and removing a link are picked up by hot reload; a link that points back at one of its own parent directories is skipped.
 - A scheduled run can no longer create, change, or delete scheduled tasks; only the interactive assistant manages them.
 - The scheduled-task result tool is offered only to the agent running a scheduled task, so ordinary conversations no longer carry it.
 
@@ -28,6 +29,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ### 变更
 
+- 以软链接形式放入 skills 目录的 Skill 现在可以加载：skills 目录本身、Skill 或分组目录、`SKILL.md` 入口都可以是软链接，包括指向目录外部的链接。新建链接、通过链接修改内容、删除链接都会触发热重载；指回自身上级目录的链接会被跳过。
 - 定时任务执行期间不能再创建、修改或删除定时任务，定时任务只由交互式助手管理。
 - 定时任务的结果提交工具只提供给正在执行定时任务的智能体，普通对话不再携带它。
 

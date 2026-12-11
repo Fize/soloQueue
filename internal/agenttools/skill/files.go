@@ -44,7 +44,13 @@ func ListSkillFiles(skillDir string) ([]SkillFileEntry, error) {
 			}
 			seen[rel] = true
 
-			if entry.IsDir() {
+			// Follow symlinks so linked skill subdirectories are listed too;
+			// maxDepth and maxEntries bound any link cycle.
+			info, err := os.Stat(abs)
+			if err != nil {
+				continue
+			}
+			if info.IsDir() {
 				out = append(out, SkillFileEntry{Path: rel, Kind: "directory"})
 				if err := walk(abs, depth+1); err != nil {
 					return err
@@ -52,11 +58,8 @@ func ListSkillFiles(skillDir string) ([]SkillFileEntry, error) {
 				continue
 			}
 
-			var size *int64
-			if info, err := entry.Info(); err == nil {
-				sz := info.Size()
-				size = &sz
-			}
+			sz := info.Size()
+			size := &sz
 			out = append(out, SkillFileEntry{Path: rel, Kind: "file", Size: size})
 		}
 		return nil

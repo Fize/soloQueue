@@ -16,6 +16,11 @@ import (
 
 const skillHotReloadDebounce = 250 * time.Millisecond
 
+// skillLinkPollInterval is how often symlinked skill directories are checked
+// for removal or retargeting. kqueue (macOS/BSD) reports no event when a link
+// is deleted, because its entry watch follows the link to the target.
+const skillLinkPollInterval = 2 * time.Second
+
 // skillWatcher watches each directory discovered under an installed-skills
 // root. ClawHub creates directories before extracting SKILL.md, so newly
 // discoverable directories are added before the debounced rebuild runs.
@@ -30,7 +35,13 @@ type skillWatcher struct {
 	done           chan struct{}
 	rebuildRequest chan struct{}
 	rebuildFn      func() error
-	watchedDirs    map[string]struct{}
+	// watchedDirs maps each discovered directory (as spelled under its skills
+	// root, possibly through symlinks) to the resolved path actually watched.
+	// Watching the resolved path matters on kqueue: a symlink already seen as a
+	// directory entry is registered as the link itself and never followed.
+	watchedDirs map[string]string
+	// linkDirs is the subset of watchedDirs whose own path is a symlink.
+	linkDirs map[string]struct{}
 }
 
 // registerSkillHotReload starts watching installed Skill directories and
@@ -63,7 +74,8 @@ func newSkillWatcher(reg *skill.SkillRegistry, dirs map[string]string, log *logg
 		closed:         make(chan struct{}),
 		done:           make(chan struct{}),
 		rebuildRequest: make(chan struct{}, 1),
-		watchedDirs:    make(map[string]struct{}),
+		watchedDirs:    make(map[string]string),
+		linkDirs:       make(map[string]struct{}),
 	}
 	sw.rebuildFn = func() error { return sw.registry.Rebuild(sw.dirs) }
 
@@ -76,11 +88,11 @@ func newSkillWatcher(reg *skill.SkillRegistry, dirs map[string]string, log *logg
 			log.Warn(logger.CatApp, "skills hot-reload: cannot create skills dir", "path", dir, "err", err.Error())
 			return nil, err
 		}
-		info, err := os.Lstat(dir)
-		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
 			_ = watcher.Close()
 			if err == nil {
-				err = fmt.Errorf("skills path is not a regular directory")
+				err = fmt.Errorf("skills path is not a directory")
 			}
 			return nil, fmt.Errorf("invalid skills directory %s: %w", dir, err)
 		}
@@ -110,27 +122,108 @@ func (sw *skillWatcher) refreshSkillWatches(root string) error {
 	for _, path := range discovered {
 		path = filepath.Clean(path)
 		desired[path] = struct{}{}
-		if _, watched := sw.watchedDirs[path]; watched {
+		real := path
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			real = resolved
+		}
+		old, watched := sw.watchedDirs[path]
+		if watched && old == real {
 			continue
 		}
-		if err := sw.watcher.Add(path); err != nil {
-			return fmt.Errorf("watch skill dir %s: %w", path, err)
+		if !sw.isWatchingReal(real) {
+			if err := sw.watcher.Add(real); err != nil {
+				return fmt.Errorf("watch skill dir %s: %w", path, err)
+			}
 		}
-		sw.watchedDirs[path] = struct{}{}
+		sw.watchedDirs[path] = real
+		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			sw.linkDirs[path] = struct{}{}
+		} else {
+			delete(sw.linkDirs, path)
+		}
+		if watched {
+			sw.releaseReal(old)
+		}
 	}
 	root = filepath.Clean(root)
-	for path := range sw.watchedDirs {
-		rel, relErr := filepath.Rel(root, path)
-		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	for path, real := range sw.watchedDirs {
+		if !pathWithin(root, path) {
 			continue
 		}
 		if _, keep := desired[path]; keep {
 			continue
 		}
-		_ = sw.watcher.Remove(path)
 		delete(sw.watchedDirs, path)
+		delete(sw.linkDirs, path)
+		sw.releaseReal(real)
 	}
 	return nil
+}
+
+// checkLinkDirs refreshes the roots of symlinked directories that no longer
+// resolve to the path being watched.
+func (sw *skillWatcher) checkLinkDirs() {
+	stale := make(map[string]struct{})
+	for path := range sw.linkDirs {
+		real, err := filepath.EvalSymlinks(path)
+		if err == nil && real == sw.watchedDirs[path] {
+			continue
+		}
+		if root, ok := sw.configuredRootFor(path); ok {
+			stale[root] = struct{}{}
+		}
+	}
+	for root := range stale {
+		if err := sw.refreshSkillWatches(root); err != nil {
+			sw.log.Warn(logger.CatApp, "skills hot-reload: refresh watches failed", "path", root, "err", err.Error())
+		}
+	}
+	if len(stale) > 0 {
+		sw.scheduleRebuild()
+	}
+}
+
+func (sw *skillWatcher) isWatchingReal(real string) bool {
+	for _, r := range sw.watchedDirs {
+		if r == real {
+			return true
+		}
+	}
+	return false
+}
+
+// releaseReal stops watching a resolved directory once no discovered path
+// refers to it any more.
+func (sw *skillWatcher) releaseReal(real string) {
+	if !sw.isWatchingReal(real) {
+		_ = sw.watcher.Remove(real)
+	}
+}
+
+// displayPath translates an event reported under a resolved watch path back to
+// the discovered spelling under a skills root. Paths that already sit under a
+// root, or that no watch covers, are returned unchanged.
+func (sw *skillWatcher) displayPath(path string) string {
+	path = filepath.Clean(path)
+	if _, ok := sw.configuredRootFor(path); ok {
+		return path
+	}
+	bestReal, bestPath := "", ""
+	for discovered, real := range sw.watchedDirs {
+		if pathWithin(real, path) && len(real) > len(bestReal) {
+			bestReal, bestPath = real, discovered
+		}
+	}
+	if bestReal == "" {
+		return path
+	}
+	rel, _ := filepath.Rel(bestReal, path)
+	return filepath.Join(bestPath, rel)
+}
+
+func pathWithin(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func (sw *skillWatcher) run() {
@@ -148,6 +241,8 @@ func (sw *skillWatcher) run() {
 			timer.Stop()
 		}
 	}()
+	linkPoll := time.NewTicker(skillLinkPollInterval)
+	defer linkPoll.Stop()
 
 	for {
 		select {
@@ -176,6 +271,8 @@ func (sw *skillWatcher) run() {
 				timer.Reset(skillHotReloadDebounce)
 			}
 			timerCh = timer.C
+		case <-linkPoll.C:
+			sw.checkLinkDirs()
 		case <-timerCh:
 			timerCh = nil
 			if err := sw.rebuildFn(); err != nil {
@@ -192,6 +289,7 @@ func (sw *skillWatcher) handleEvent(evt fsnotify.Event) {
 		return
 	}
 
+	evt.Name = sw.displayPath(evt.Name)
 	if root, ok := sw.skillRootFor(evt.Name); ok {
 		directoryChange := sw.isDirectoryChange(evt)
 		entrypointChange := isSkillEntrypoint(filepath.Base(evt.Name))
@@ -208,8 +306,9 @@ func (sw *skillWatcher) handleEvent(evt fsnotify.Event) {
 
 func (sw *skillWatcher) isDirectoryChange(evt fsnotify.Event) bool {
 	if evt.Has(fsnotify.Create) {
-		info, err := os.Lstat(evt.Name)
-		return err == nil && info.Mode()&os.ModeSymlink == 0 && info.IsDir()
+		// Stat follows symlinks so a newly linked skill directory is watched.
+		info, err := os.Stat(evt.Name)
+		return err == nil && info.IsDir()
 	}
 	if evt.Has(fsnotify.Remove) || evt.Has(fsnotify.Rename) {
 		_, watched := sw.watchedDirs[filepath.Clean(evt.Name)]
@@ -219,15 +318,16 @@ func (sw *skillWatcher) isDirectoryChange(evt fsnotify.Event) bool {
 }
 
 func (sw *skillWatcher) skillRootFor(path string) (string, bool) {
+	return sw.configuredRootFor(sw.displayPath(path))
+}
+
+func (sw *skillWatcher) configuredRootFor(path string) (string, bool) {
 	path = filepath.Clean(path)
 	best := ""
 	for _, root := range sw.dirs {
 		root = filepath.Clean(root)
-		rel, err := filepath.Rel(root, path)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			if len(root) > len(best) {
-				best = root
-			}
+		if pathWithin(root, path) && len(root) > len(best) {
+			best = root
 		}
 	}
 	return best, best != ""
