@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Loader2, Sparkles, Undo2, UserRound } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   draftUserProfile,
   getUserProfile,
@@ -134,6 +135,7 @@ export function UserProfileSection() {
     run(async () => {
       setProfile(await saveUserProfile({ content: draft, expected_hash: profile?.hash }))
       reset()
+      toast.success(t('common.saved'))
     })
 
   const handleApply = () =>
@@ -146,11 +148,13 @@ export function UserProfileSection() {
       }
       setProfile(await saveUserProfile({ patches, expected_hash: proposal.baseHash }))
       reset()
+      toast.success(t('common.saved'))
     })
 
   const handleUndo = () =>
     run(async () => {
       setProfile(await undoUserProfile())
+      toast.success(t('profile.aboutUndone'))
     })
 
   if (!profile) {

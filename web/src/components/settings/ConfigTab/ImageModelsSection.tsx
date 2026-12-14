@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getToolsConfig, patchToolsConfig } from '@/lib/api'
 import { useTranslation } from '@/lib/i18n'
+import { toast } from 'sonner'
 import type { ImageModelConfig } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -124,7 +125,11 @@ export function ImageModelsSection() {
       setTransition({ models: next, replace: true })
       return
     }
-    if (await persist(next)) setForm(null)
+    if (!(await persist(next))) return
+    toast.success(t('common.saved'))
+    // A new model closes the form; an edit stays open on the saved id.
+    if (editingId === null) setForm(null)
+    else setEditingId(form.id)
   }
   function removeOrDisable(model: ImageModelConfig, remove: boolean) {
     const next = remove
@@ -149,6 +154,7 @@ export function ImageModelsSection() {
     if (await persist(next)) {
       setTransition(null)
       setForm(null)
+      toast.success(t('common.saved'))
     }
   }
   return (

@@ -75,8 +75,11 @@ describe('image settings', () => {
     expect(screen.getByLabelText('Display name')).toHaveValue('Updated')
     expect(patchToolsConfig).toHaveBeenCalledWith({ imageModels: [{ ...draft, name: 'Updated' }] })
     fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.getByText('Updated')).toBeInTheDocument()
+    // An edit stays open after a successful save.
+    await waitFor(() => expect(patchToolsConfig).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByLabelText('Display name')).toHaveValue('Updated')
   })
   it('requires confirmation before deleting and persists an explicit empty list', async () => {
     render(<ImageModelsSection />)
@@ -174,10 +177,8 @@ describe('pending settings saves', () => {
         if (outcome === 'success') resolve({ imageModels: [draft] } as ToolsConfig)
         else reject(new Error('Pending image save failed'))
       })
-      if (outcome === 'success') {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-        await user.click(screen.getByRole('button', { name: 'Edit', exact: true }))
-      } else expect(screen.getByRole('alert')).toHaveTextContent('Pending image save failed')
+      // Either way the edit dialog stays open; a failure also shows the error.
+      if (outcome === 'failure') expect(screen.getByRole('alert')).toHaveTextContent('Pending image save failed')
       const reopened = screen.getByRole('dialog')
       expect(
         within(reopened).getByRole('switch', { name: 'Enabled', exact: true })

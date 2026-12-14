@@ -37,8 +37,10 @@ export function ModelsTab() {
 	const [providerFilter, setProviderFilter] = useState('all')
 	const [classifier, setClassifier] = useState<ClassifierConfig>({ engine: 'llm' })
 
-	const loadData = async () => {
-		setLoading(true)
+	// Refreshes after a save keep the page mounted; only the first load and a
+	// retry after a failed load show the loading state.
+	const loadData = async (showLoading = false) => {
+		if (showLoading) setLoading(true)
     setLoadError('')
 		try {
 			const [dbProviders, dbModels, dbDefaults, dbClassifier] = await Promise.all([
@@ -83,7 +85,7 @@ export function ModelsTab() {
 
   const handleUpdateProviderAction = async (id: string, payload: LLMProvider) => {
     await updateProvider(id, payload)
-    toast.success(t('config.toastProviderCreated', { name: payload.name }))
+    toast.success(t('config.toastProviderUpdated', { name: payload.name }))
     loadData()
   }
 
@@ -131,7 +133,7 @@ export function ModelsTab() {
 
   const handleUpdateModelAction = async (id: string, payload: LLMModel) => {
     await updateModel(payload.providerId, id, payload)
-    toast.success(t('config.toastModelCreated', { name: payload.name }))
+    toast.success(t('config.toastModelUpdated', { name: payload.name }))
     loadData()
   }
 
@@ -170,7 +172,7 @@ export function ModelsTab() {
     )
   }
 
-  if (loadError) return <div className="space-y-3"><p role="alert" className="text-destructive">{loadError}</p><button className="rounded-md border px-3 py-2" onClick={() => void loadData()}>{t('config.retryLoad')}</button></div>
+  if (loadError) return <div className="space-y-3"><p role="alert" className="text-destructive">{loadError}</p><button className="rounded-md border px-3 py-2" onClick={() => void loadData(true)}>{t('config.retryLoad')}</button></div>
 
   return (
     <div className="space-y-6 pb-10">

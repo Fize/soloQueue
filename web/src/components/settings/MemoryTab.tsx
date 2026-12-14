@@ -22,8 +22,8 @@ export function MemoryTab() {
   const [embeddingConfig, setEmbeddingConfig] = useState<EmbeddingConfig | null>(null)
   const [lspmcpConfig, setLspmcpConfig] = useState<LSPMCPConfig | null>(null)
 
+  // Only the first load shows the loading state; refreshes keep the page.
   const loadData = async () => {
-    setLoading(true)
     setLoadError(false)
     try {
       const [dbEmbedding, dbLspmcp] = await Promise.all([

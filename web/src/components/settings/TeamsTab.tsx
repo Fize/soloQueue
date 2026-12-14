@@ -243,7 +243,7 @@ function TeamDialog({ open, onOpenChange, onSave, editTeam }: TeamDialogProps) {
     try {
       if (isEdit) {
         await updateTeam(editTeam!.name, {
-          description: description || undefined,
+          description,
           skill_ids: skillsConfigured ? skillIds : undefined,
         })
       } else {
@@ -254,7 +254,12 @@ function TeamDialog({ open, onOpenChange, onSave, editTeam }: TeamDialogProps) {
         })
       }
       onSave()
-      onOpenChange(false)
+      if (isEdit) {
+        toast.success(t('teams.teamUpdated'))
+      } else {
+        toast.success(t('teams.teamCreated'))
+        onOpenChange(false)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('teams.failedToSaveTeam'))
     } finally {
@@ -488,12 +493,12 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
 
       if (isEdit) {
         await updateAgent(editAgent!.name, {
-          description: description || undefined,
+          description,
           team_name: teamName,
           is_leader: isLeader,
           model: modelValue.model,
           reasoning_effort: modelValue.effort,
-          system_prompt: systemPrompt || undefined,
+          system_prompt: systemPrompt,
           mcp_servers: mcpServers,
           channels: channelsPayload,
           notify_channel: notifyChannel || null,
@@ -513,7 +518,12 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
         })
       }
       onSave()
-      onOpenChange(false)
+      if (isEdit) {
+        toast.success(t('teams.agentUpdated'))
+      } else {
+        toast.success(t('teams.agentCreated'))
+        onOpenChange(false)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('teams.failedToSaveAgent'))
     } finally {
@@ -833,8 +843,9 @@ export default function TeamsTab() {
   const fetchStoreTeams = useAgentStore((state) => state.fetchTeams)
   const fetchLiveAgents = useAgentStore((state) => state.fetchLiveAgents)
 
+  // Only the initial load shows the loading placeholder; refreshes keep the
+  // tree mounted so an open edit dialog survives a save.
   const fetchData = useCallback(async () => {
-    setLoading(true)
     try {
       const [teamsData, agentsData] = await Promise.all([
         listTeams(),

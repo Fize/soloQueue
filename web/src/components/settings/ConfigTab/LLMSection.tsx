@@ -315,11 +315,12 @@ export function LLMSection({
     try {
       if (isAddingProvider) {
         await onCreateProvider(payload)
+        setIsAddingProvider(false)
       } else if (editingProvider) {
+        // Keep the edit form open; later saves target the saved id.
         await onUpdateProvider(editingProvider.id, payload)
+        setEditingProvider(payload)
       }
-      setIsAddingProvider(false)
-      setEditingProvider(null)
     } catch (error) {
       setProviderError((error as Error).message || t('config.llmProviderSaveFailed'))
     } finally {
@@ -397,11 +398,12 @@ export function LLMSection({
     try {
       if (isAddingModel) {
         await onCreateModel(payload)
+        setIsAddingModel(false)
       } else if (editingModel) {
+        // Keep the edit form open; later saves target the saved id.
         await onUpdateModel(editingModel.id, payload)
+        setEditingModel(payload)
       }
-      setIsAddingModel(false)
-      setEditingModel(null)
     } catch (err) {
       setModelError((err as Error).message)
     } finally {

@@ -251,6 +251,8 @@ interface TelegramBotDialogProps {
 }
 
 function TelegramBotDialog({ open, account, accounts, onOpenChange, onSaved }: TelegramBotDialogProps) {
+  // An edit stays open after saving, so later saves must build on the saved bot.
+  const [current, setCurrent] = useState(account)
   const [name, setName] = useState(account?.name || '')
   const [token, setToken] = useState('')
   const [saving, setSaving] = useState(false)
@@ -266,7 +268,7 @@ function TelegramBotDialog({ open, account, accounts, onOpenChange, onSaved }: T
       setError('Bot name is required')
       return
     }
-    if (!account && !trimmedToken) {
+    if (!current && !trimmedToken) {
       setError('Bot token is required')
       return
     }
@@ -276,7 +278,7 @@ function TelegramBotDialog({ open, account, accounts, onOpenChange, onSaved }: T
     setError(null)
     try {
       const payload: TelegramBotConfig & { botToken?: string } = {
-        ...(account || {
+        ...(current || {
           id: '',
           enabled: true,
           credentialConfigured: false,
@@ -288,13 +290,19 @@ function TelegramBotDialog({ open, account, accounts, onOpenChange, onSaved }: T
         name: trimmedName,
         ...(trimmedToken ? { botToken: trimmedToken } : {}),
       }
-      const next: Array<TelegramBotConfig & { botToken?: string }> = account
-        ? accounts.map((item) => item.id === account.id ? payload : item)
+      const next: Array<TelegramBotConfig & { botToken?: string }> = current
+        ? accounts.map((item) => item.id === current.id ? payload : item)
         : [...accounts, payload]
       const saved = await updateTelegramBotsConfig(next)
       onSaved(saved)
-      onOpenChange(false)
-      toast.success(account ? 'Telegram bot updated' : 'Telegram bot added')
+      if (current) {
+        setCurrent(saved.find((item) => item.id === current.id) || current)
+        setToken('')
+        toast.success('Telegram bot updated')
+      } else {
+        toast.success('Telegram bot added')
+        onOpenChange(false)
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to save Telegram bot')
     } finally {
@@ -320,7 +328,7 @@ function TelegramBotDialog({ open, account, accounts, onOpenChange, onSaved }: T
           </div>
           <div className="space-y-2">
             <Label htmlFor="telegram-bot-token">Bot token</Label>
-            <Input id="telegram-bot-token" type="password" value={token} onChange={(event) => setToken(event.target.value)} placeholder={account?.credentialConfigured ? 'Leave empty to keep the current token' : '123456789:AA...'} />
+            <Input id="telegram-bot-token" type="password" value={token} onChange={(event) => setToken(event.target.value)} placeholder={current?.credentialConfigured ? 'Leave empty to keep the current token' : '123456789:AA...'} />
           </div>
           {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
         </div>
@@ -353,8 +361,8 @@ export function ChannelsTab() {
   const [loginAccount, setLoginAccount] = useState<WeChatAccountView | undefined>()
   const [removeAccount, setRemoveAccount] = useState<WeChatAccountView | null>(null)
   const [removing, setRemoving] = useState(false)
+  // Only the first load shows the loading state; refreshes keep the page.
   const loadData = useCallback(async () => {
-    setLoading(true)
     try {
       const [qq, wechat, telegram] = await Promise.all([
         getQQBotsConfig(),

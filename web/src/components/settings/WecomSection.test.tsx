@@ -37,9 +37,27 @@ it('preserves omitted Secret when editing an existing bot', async () => {
   expect(within(dialog).getByLabelText('Secret')).toHaveValue('')
   fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Renamed' } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  // An edit stays open after saving and the list behind it shows the new name.
+  expect(await screen.findByText('Renamed')).toBeInTheDocument()
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
   expect(api.updateWecomBotsConfig.mock.calls[0][0][0]).not.toHaveProperty('secret')
-  expect(screen.getByText('Renamed')).toBeInTheDocument()
+})
+
+it('keeps building on the saved bot when an open edit is saved again', async () => {
+  api.updateWecomBotsConfig.mockImplementation(async (next: WecomBotConfig[]) => next.map(({ secret: _secret, ...bot }: WecomBotConfig & { secret?: string }) => ({ ...bot, credentialConfigured: true })))
+  render(<WecomSection />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit WeCom Work' }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText('Bot ID'), { target: { value: 'bot-new' } })
+  fireEvent.change(within(dialog).getByLabelText('Secret'), { target: { value: 'new-secret' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(within(dialog).getByLabelText('Secret')).toHaveValue(''))
+  fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Renamed again' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+  // The saved Bot ID is now current, so the second save needs no new Secret.
+  await waitFor(() => expect(api.updateWecomBotsConfig).toHaveBeenCalledTimes(2))
+  expect(api.updateWecomBotsConfig.mock.calls[1][0][0]).toMatchObject({ botId: 'bot-new', name: 'Renamed again' })
+  expect(api.updateWecomBotsConfig.mock.calls[1][0][0]).not.toHaveProperty('secret')
 })
 
 it('requires a new Secret when the bot identity changes', async () => {

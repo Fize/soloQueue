@@ -218,6 +218,22 @@ describe('provider retry preservation', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Update Provider' }))
   await waitFor(() => expect(update).toHaveBeenCalledWith('demo', expect.objectContaining({ name: 'Renamed', retry })))
  })
+
+ it('keeps the edit form open after saving so it can be saved again', async () => {
+  const provider: LLMProvider = { id: 'demo', name: 'Demo', baseUrl: 'https://example.test', apiKeyEnv: '', enabled: true, isDefault: true, timeoutMs: 0 }
+  const update = vi.fn().mockResolvedValue(undefined)
+  renderLLMSection(vi.fn(), [provider], update)
+  fireEvent.click(screen.getByRole('button', { name: 'Edit', exact: true }))
+  fireEvent.change(screen.getByDisplayValue('Demo'), { target: { value: 'First' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Update Provider' }))
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+  const save = await screen.findByRole('button', { name: 'Update Provider' })
+  await waitFor(() => expect(save).not.toBeDisabled())
+  fireEvent.change(screen.getByDisplayValue('First'), { target: { value: 'Second' } })
+  fireEvent.click(save)
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+  expect(update).toHaveBeenLastCalledWith('demo', expect.objectContaining({ name: 'Second' }))
+ })
 })
 
 describe('compact model layout', () => {

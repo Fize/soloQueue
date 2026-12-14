@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { useTranslation } from '@/lib/i18n'
 
 // Creates or edits a project. Projects are managed where they are used — in
@@ -65,7 +66,12 @@ export function ProjectDialog({ open, onOpenChange, onSave, editProject }: Proje
             description: description.trim(),
           })
       onSave(saved)
-      onOpenChange(false)
+      if (isEdit) {
+        toast.success(t('projects.projectUpdated'))
+      } else {
+        toast.success(t('projects.projectCreated'))
+        onOpenChange(false)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('projects.failedToSave'))
     } finally {

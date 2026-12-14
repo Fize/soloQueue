@@ -22,6 +22,8 @@ function BotDialog({ account, accounts, onClose, onSaved }: {
   onClose: () => void
   onSaved: (bots: WecomBotConfig[]) => void
 }) {
+  // An edit stays open after saving, so later saves must build on the saved bot.
+  const [current, setCurrent] = useState(account)
   const [name, setName] = useState(account?.name || '')
   const [botId, setBotId] = useState(account?.botId || '')
   const [secret, setSecret] = useState('')
@@ -32,7 +34,7 @@ function BotDialog({ account, accounts, onClose, onSaved }: {
   const [error, setError] = useState('')
   const save = async () => {
     if (savingRef.current) return
-    if (!name.trim() || !botId.trim() || ((!account?.credentialConfigured || botId.trim() !== account.botId) && !secret.trim())) {
+    if (!name.trim() || !botId.trim() || ((!current?.credentialConfigured || botId.trim() !== current.botId) && !secret.trim())) {
       setError('Enter a name, Bot ID and Secret. Changing Bot ID requires a new Secret.')
       return
     }
@@ -41,14 +43,22 @@ function BotDialog({ account, accounts, onClose, onSaved }: {
     setError('')
     try {
       const bot: WecomBotConfig & { secret?: string } = {
-        ...(account || { id: '', enabled: true, credentialConfigured: false, connected: false, state: 'disconnected', bind_type: 'l1' as const }),
+        ...(current || { id: '', enabled: true, credentialConfigured: false, connected: false, state: 'disconnected', bind_type: 'l1' as const }),
         name: name.trim(), botId: botId.trim(), whitelist_enabled: whitelistEnabled,
         whitelist: whitelist.split(/[\s,]+/).filter(Boolean),
         ...(secret.trim() ? { secret: secret.trim() } : {}),
       }
-      const next = account ? accounts.map(item => item.id === account.id ? bot : item) : [...accounts, bot]
-      onSaved(await updateWecomBotsConfig(next))
-      onClose()
+      const next = current ? accounts.map(item => item.id === current.id ? bot : item) : [...accounts, bot]
+      const saved = await updateWecomBotsConfig(next)
+      onSaved(saved)
+      if (current) {
+        setCurrent(saved.find(item => item.id === current.id) || current)
+        setSecret('')
+        toast.success('WeCom bot updated')
+      } else {
+        toast.success('WeCom bot added')
+        onClose()
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to save WeCom bot')
     } finally {
@@ -65,7 +75,7 @@ function BotDialog({ account, accounts, onClose, onSaved }: {
       <div className="space-y-3">
         <div className="space-y-1"><Label htmlFor="wecom-name">Name</Label><Input id="wecom-name" value={name} onChange={e => setName(e.target.value)} disabled={saving} autoFocus /></div>
         <div className="space-y-1"><Label htmlFor="wecom-bot-id">Bot ID</Label><Input id="wecom-bot-id" value={botId} onChange={e => setBotId(e.target.value)} disabled={saving} /></div>
-        <div className="space-y-1"><Label htmlFor="wecom-secret">Secret</Label><Input id="wecom-secret" type="password" autoComplete="new-password" value={secret} onChange={e => setSecret(e.target.value)} disabled={saving} placeholder={account?.credentialConfigured ? 'Leave empty to keep the current Secret' : ''} /></div>
+        <div className="space-y-1"><Label htmlFor="wecom-secret">Secret</Label><Input id="wecom-secret" type="password" autoComplete="new-password" value={secret} onChange={e => setSecret(e.target.value)} disabled={saving} placeholder={current?.credentialConfigured ?'Leave empty to keep the current Secret' : ''} /></div>
         <div className="flex items-center justify-between"><Label htmlFor="wecom-whitelist">Restrict to allowed users</Label><Switch id="wecom-whitelist" checked={whitelistEnabled} onCheckedChange={setWhitelistEnabled} disabled={saving} /></div>
         {whitelistEnabled && <div className="space-y-1"><Label htmlFor="wecom-users">Allowed user IDs</Label><Input id="wecom-users" value={whitelist} onChange={e => setWhitelist(e.target.value)} placeholder="User IDs separated by spaces or commas" disabled={saving} /></div>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

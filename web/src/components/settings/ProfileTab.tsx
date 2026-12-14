@@ -9,6 +9,7 @@ import { MarkdownPreview } from '@/components/ui/markdown-preview'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Save, Heart, Scale, Eye, Pencil, Loader2, FileText, MessageSquare, ShieldAlert, Undo2 } from 'lucide-react'
 import { describeProfileError } from '@/lib/profile-errors'
+import { toast } from 'sonner'
 import { UserProfileSection } from './UserProfileSection'
 import { PersonaStateSection } from './PersonaStateSection'
 import { useTranslation } from '@/lib/i18n'
@@ -52,6 +53,7 @@ function EditorSection({ title, icon: Icon, content, onSave, saving, description
     try {
       await onSave(draft)
       setEditing(false)
+      toast.success(t('common.saved'))
     } catch (err) {
       setSaveError(describeProfileError(err, t))
     }
@@ -171,9 +173,9 @@ function CustomRulesSection() {
   const [deleting, setDeleting] = useState(false)
   const { t } = useTranslation()
 
+  // Only the first listing shows the loading state; refreshes keep the list.
   const loadRules = useCallback(async () => {
     try {
-      setLoading(true)
       const data = await listGlobalRules()
       setRules(data || [])
     } catch (e) {
@@ -197,9 +199,10 @@ function CustomRulesSection() {
       await saveGlobalRule(fname, '# ' + newFilename)
       setNewFilename('')
       setCreating(false)
+      toast.success(t('common.saved'))
       await loadRules()
     } catch (e) {
-      console.error(e)
+      toast.error(describeProfileError(e, t))
     } finally {
       setSaving(false)
     }
@@ -215,8 +218,9 @@ function CustomRulesSection() {
       }
       await loadRules()
       setDeleteTarget(null)
+      toast.success(t('common.deleted'))
     } catch (e) {
-      console.error(e)
+      toast.error(describeProfileError(e, t))
     } finally {
       setDeleting(false)
     }
@@ -229,9 +233,10 @@ function CustomRulesSection() {
       if (editingFile === data.filename) {
         setEditContent(data.content)
       }
+      toast.success(t('profile.learnedRulesUndone'))
       await loadRules()
     } catch (e) {
-      console.error(e)
+      toast.error(describeProfileError(e, t))
     } finally {
       setSaving(false)
     }
@@ -255,9 +260,10 @@ function CustomRulesSection() {
       setSaving(true)
       await saveGlobalRule(editingFile, editContent)
       setEditingFile(null)
+      toast.success(t('common.saved'))
       await loadRules()
     } catch (e) {
-      console.error(e)
+      toast.error(describeProfileError(e, t))
     } finally {
       setSaving(false)
     }
@@ -453,9 +459,9 @@ export function ProfileTab() {
   const [wecomBotOptions, setWecomBotOptions] = useState<{ id: string; name: string; username?: string }[]>([])
   const { t } = useTranslation()
 
+  // Only the first load shows the loading state; refreshes keep the page.
   const fetchProfile = useCallback(async () => {
     try {
-      setLoading(true)
       setError(null)
       const data = await getAgentProfile('main')
       setProfile(data)
@@ -550,7 +556,10 @@ export function ProfileTab() {
         channels,
         notify_channel: notifyChannel || null,
       })
+      toast.success(t('common.saved'))
       await fetchProfile()
+    } catch (err) {
+      toast.error(describeProfileError(err, t))
     } finally {
       setSavingChannels(false)
     }

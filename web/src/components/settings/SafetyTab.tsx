@@ -17,8 +17,8 @@ export function SafetyTab() {
   const [toolsConfig, setToolsConfig] = useState<ToolsConfig | null>(null)
   const [sessionConfig, setSessionConfig] = useState<SessionConfig | null>(null)
 
+  // Only the first load shows the loading state; refreshes keep the page.
   const loadData = async () => {
-    setLoading(true)
     try {
       const [dbTools, dbSession] = await Promise.all([
         getToolsConfig(),

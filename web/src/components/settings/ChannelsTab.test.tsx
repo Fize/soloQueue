@@ -74,7 +74,10 @@ it('preserves the other bot and omits the token when editing a name', async () =
   expect(within(dialog).getByLabelText('Name')).toHaveValue('Research')
   fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Research renamed' } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await waitFor(() => expect(api.updateTelegramBotsConfig).toHaveBeenCalledTimes(1))
+  // An edit stays open after saving.
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save changes' })).not.toBeDisabled())
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
   const sent = api.updateTelegramBotsConfig.mock.calls[0][0]
   expect(sent[0]).toEqual(bots[0])
   expect(sent[1]).toEqual({ ...bots[1], name: 'Research renamed' })
