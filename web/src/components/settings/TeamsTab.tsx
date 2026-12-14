@@ -494,7 +494,7 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
           model: modelValue.model,
           reasoning_effort: modelValue.effort,
           system_prompt: systemPrompt || undefined,
-          mcp_servers: mcpServers.length > 0 ? mcpServers : undefined,
+          mcp_servers: mcpServers,
           channels: channelsPayload,
           notify_channel: notifyChannel || null,
         })
