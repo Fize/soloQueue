@@ -17,9 +17,11 @@ import {
 } from "@/lib/api";
 import { DesignPreview } from "@/components/DesignPreview";
 import type { ColoredStroke } from "@/components/ui/DrawOverlay";
+import {
+  SKETCH_TAB, chooseActiveTab, filterDesignFiles, loadActiveTab, saveActiveTab,
+} from "@/components/designTabs";
 
 // ─── localStorage keys ──────────────────────────────────────────────────────
-const ACTIVE_TAB_KEY = 'soloqueue_design_active_tab';
 const DESIGN_SUBMODE_KEY = 'soloqueue_design_submode';
 const CLOSED_TABS_KEY = 'soloqueue_design_closed_tabs';
 
@@ -101,13 +103,14 @@ export function ChatDesignPanel({
   const [designError, setDesignError] = useState<string | null>(null);
   const [designFiles, setDesignFiles] = useState<FileInfo[]>([]);
 
-  const [activeTab, setActiveTabRaw] = useState<string>(() => {
-    try { return localStorage.getItem(ACTIVE_TAB_KEY) || 'sketch'; }
-    catch { return 'sketch'; }
-  });
+  // The design directory whose listing `designFiles` currently reflects.
+  // `activeTab` is only ever the sketchpad or a member of `designFiles`, and
+  // it is remembered per design directory.
+  const designDirRef = useRef<string | null>(null);
+  const [activeTab, setActiveTabRaw] = useState<string>(SKETCH_TAB);
   const setActiveTab = useCallback((tab: string) => {
     setActiveTabRaw(tab);
-    try { localStorage.setItem(ACTIVE_TAB_KEY, tab); } catch { /* storage is optional */ }
+    if (designDirRef.current) saveActiveTab(designDirRef.current, tab);
   }, []);
 
   const [designMode, setDesignModeState] = useState<'click' | 'draw' | 'interact'>(() => {
@@ -184,15 +187,17 @@ export function ChatDesignPanel({
   // ── Reset auto-save flag when entering sketch tab ─────────────────────────
 
   useEffect(() => {
-    if (activeTab === 'sketch') {
+    if (activeTab === SKETCH_TAB) {
       hasAutoSavedSketch.current = false;
     }
   }, [activeTab]);
 
   // ── Report design context changes to parent ───────────────────────────────
 
-  const hasDrawings = !!(activeTab && activeTab !== 'sketch' && strokes.length > 0);
-  const activeDesignFile = activeTab && activeTab !== 'sketch' ? activeTab : undefined;
+  const activeDesignFile = activeTab !== SKETCH_TAB && designFiles.some((f) => f.path === activeTab)
+    ? activeTab
+    : undefined;
+  const hasDrawings = !!(activeDesignFile && strokes.length > 0);
   useEffect(() => {
     onDesignContextChange?.({ activeDesignFile, hasDrawings });
   }, [activeDesignFile, hasDrawings, onDesignContextChange]);
@@ -203,11 +208,49 @@ export function ChatDesignPanel({
     onSelectedTargetChange?.(selectedTarget);
   }, [selectedTarget, onSelectedTargetChange]);
 
+  // ── Resolve design directory ──────────────────────────────────────────────
+
+  const resolveDesignDir = useCallback(async (): Promise<string | null> => {
+    if (activeSession?.design_dir) return activeSession.design_dir;
+    const projectPath = activeSession?.project_path || selectedProjectPath;
+    if (projectPath) return `${projectPath}/.soloqueue/design`;
+    const group = activeSession?.group || selectedGroup;
+    if (!group) return null;
+    try {
+      const health = await getHealthInfo();
+      return health.work_dir ? `${health.work_dir}/workspace/${group}/design` : null;
+    } catch {
+      return null; // health endpoint may be unavailable
+    }
+  }, [activeSession, selectedProjectPath, selectedGroup]);
+
+  // Only files listed from the current design directory may be previewed,
+  // annotated or reported to the agent. Any other path is a leftover from a
+  // different directory and must never be read or written.
+  const isKnownDesignFile = useCallback(
+    (tab: string) => designFiles.some((f) => f.path === tab),
+    [designFiles],
+  );
+
+  /** Saves a new sketch into the current design directory and opens it. */
+  const createSketch = useCallback(async (content: string) => {
+    const designDir = await resolveDesignDir();
+    if (!designDir) throw new Error("No design directory available.");
+    const index = designFiles.filter(f => f.name.startsWith('sketch_') && f.ext === '.sketch').length + 1;
+    const fullPath = `${designDir}/sketch_${index}.sketch`;
+    await saveFile(fullPath, content);
+    const files = filterDesignFiles(await listFiles(designDir));
+    designDirRef.current = designDir;
+    setDesignFiles(files);
+    setActiveTab(fullPath);
+  }, [resolveDesignDir, designFiles, setActiveTab]);
+
   // ── handleStrokesChange ───────────────────────────────────────────────────
 
   const handleStrokesChange = useCallback(async (newStrokes: ColoredStroke[]) => {
     setStrokes(newStrokes);
-    if (activeTab && activeTab !== 'sketch') {
+    if (activeTab !== SKETCH_TAB) {
+      if (!isKnownDesignFile(activeTab)) return;
       try {
         if (activeTab.endsWith('.sketch')) {
           await saveFile(activeTab, JSON.stringify(newStrokes));
@@ -219,137 +262,65 @@ export function ChatDesignPanel({
       } catch (err) {
         console.error("Failed to save strokes to file:", err);
       }
-    } else if (activeTab === 'sketch' && newStrokes.length > 0 && !hasAutoSavedSketch.current) {
+    } else if (newStrokes.length > 0 && !hasAutoSavedSketch.current) {
       hasAutoSavedSketch.current = true;
-      let designDir = activeSession?.design_dir;
-      if (!designDir) {
-        const projectPath = activeSession?.project_path || selectedProjectPath;
-        const group = activeSession?.group || selectedGroup;
-        if (projectPath) {
-          designDir = `${projectPath}/.soloqueue/design`;
-        } else if (group) {
-          try {
-            const health = await getHealthInfo();
-            if (health.work_dir) {
-              designDir = `${health.work_dir}/workspace/${group}/design`;
-            }
-          } catch { /* health endpoint may be unavailable */ }
-        }
-      }
-      if (designDir) {
-        try {
-          const index = designFiles.filter(f => f.name.startsWith('sketch_') && f.ext === '.sketch').length + 1;
-          const filename = `sketch_${index}.sketch`;
-          const fullPath = `${designDir}/${filename}`;
-          await saveFile(fullPath, JSON.stringify(newStrokes));
-          const list = await listFiles(designDir);
-          const filteredFiles = list.filter(f => !f.isDir && (f.ext === '.html' || f.ext === '.htm' || f.ext === '.sketch'));
-          setDesignFiles(filteredFiles);
-          setActiveTab(fullPath);
-        } catch (err) {
-          console.error("Failed to auto-save blank sketch:", err);
-          hasAutoSavedSketch.current = false;
-        }
+      try {
+        await createSketch(JSON.stringify(newStrokes));
+      } catch (err) {
+        console.error("Failed to auto-save blank sketch:", err);
+        hasAutoSavedSketch.current = false;
       }
     }
-  }, [activeTab, activeSession, selectedProjectPath, selectedGroup, designFiles, setActiveTab]);
+  }, [activeTab, isKnownDesignFile, createSketch]);
 
   // ── handleCreateNewSketch ─────────────────────────────────────────────────
 
   const handleCreateNewSketch = useCallback(async () => {
-    let designDir = activeSession?.design_dir;
-    if (!designDir) {
-      const projectPath = activeSession?.project_path || selectedProjectPath;
-      const group = activeSession?.group || selectedGroup;
-      if (projectPath) {
-        designDir = `${projectPath}/.soloqueue/design`;
-      } else if (group) {
-        const health = await getHealthInfo();
-        if (health.work_dir) {
-          designDir = `${health.work_dir}/workspace/${group}/design`;
-        }
-      }
-    }
-    if (!designDir) {
-      console.error("No design directory available.");
-      return;
-    }
-    const index = designFiles.filter(f => f.name.startsWith('sketch_') && f.ext === '.sketch').length + 1;
-    const filename = `sketch_${index}.sketch`;
-    const fullPath = `${designDir}/${filename}`;
     try {
-      await saveFile(fullPath, "[]");
-      const list = await listFiles(designDir);
-      const filteredFiles = list.filter(f => !f.isDir && (f.ext === '.html' || f.ext === '.htm' || f.ext === '.sketch'));
-      setDesignFiles(filteredFiles);
-      setActiveTab(fullPath);
+      await createSketch("[]");
     } catch (err) {
       console.error("Failed to create new sketch file:", err);
     }
-  }, [activeSession, selectedProjectPath, selectedGroup, designFiles, setActiveTab]);
+  }, [createSketch]);
 
   // ── Load design files listing ─────────────────────────────────────────────
 
   useEffect(() => {
     if (!isDesignMode) return;
-    const session = activeSession;
+    const isProject = Boolean(activeSession?.project_path || selectedProjectPath);
     let cancelled = false;
     async function loadFiles() {
-      try {
-        let designDir = session?.design_dir;
-        if (!designDir) {
-          const projectPath = session?.project_path || selectedProjectPath;
-          const group = session?.group || selectedGroup;
-          if (projectPath) {
-            designDir = `${projectPath}/.soloqueue/design`;
-          } else if (group) {
-            const health = await getHealthInfo();
-            if (health.work_dir) {
-              designDir = `${health.work_dir}/workspace/${group}/design`;
-            }
-          }
-        }
-        if (!designDir) {
-          if (!cancelled) setDesignFiles([]);
-          return;
-        }
-        const list = await listFiles(designDir);
-        if (cancelled) return;
-        const filteredFiles = list.filter(f => !f.isDir && (f.ext === '.html' || f.ext === '.htm' || f.ext === '.sketch'));
-        setDesignFiles(filteredFiles);
-
-        const currentTab = activeTabRef.current;
-        const projectPath = session?.project_path || selectedProjectPath;
-        let targetTab = currentTab;
-        if (projectPath && currentTab === 'sketch' && filteredFiles.length > 0) {
-          const firstHtml = filteredFiles.find(f => f.ext === '.html' || f.ext === '.htm');
-          if (firstHtml) targetTab = firstHtml.path;
-          else targetTab = filteredFiles[0].path;
-        }
-        const valid = targetTab === 'sketch' || filteredFiles.some(f => f.path === targetTab);
-        if (!valid || targetTab !== currentTab) {
-          if (filteredFiles.some(f => f.path === targetTab)) {
-            setActiveTab(targetTab);
-          } else if (filteredFiles.length > 0) {
-            setActiveTab(filteredFiles[0].path);
-          } else {
-            setActiveTab('sketch');
-          }
-        }
-      } catch {
-        if (!cancelled) setDesignFiles([]);
+      const designDir = await resolveDesignDir();
+      if (cancelled) return;
+      if (designDir !== designDirRef.current) {
+        // Switching directories: drop the previous listing before the new one
+        // arrives so nothing from it stays previewable.
+        designDirRef.current = designDir;
+        setDesignFiles([]);
+        setActiveTabRaw(SKETCH_TAB);
       }
+      if (!designDir) return;
+      let files: FileInfo[];
+      try {
+        files = filterDesignFiles(await listFiles(designDir));
+      } catch {
+        files = []; // a missing directory (404) is simply an empty listing
+      }
+      if (cancelled) return;
+      setDesignFiles(files);
+      const saved = loadActiveTab(designDir) ?? activeTabRef.current;
+      setActiveTab(chooseActiveTab(saved, files, isProject));
     }
     loadFiles();
     return () => { cancelled = true; };
-    // NOTE: activeTab intentionally omitted (read via ref)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDesignMode, activeSession, selectedProjectPath, selectedGroup]);
+  }, [isDesignMode, activeSession, selectedProjectPath, resolveDesignDir, setActiveTab]);
 
   // ── Load HTML for design preview ──────────────────────────────────────────
 
+  const activeFileKnown = activeTab !== SKETCH_TAB && isKnownDesignFile(activeTab);
+
   useEffect(() => {
-    if (!isDesignMode || activeTab === 'sketch') return;
+    if (!isDesignMode || !activeFileKnown) return;
     let cancelled = false;
     async function fetchHtml() {
       try {
@@ -376,7 +347,7 @@ export function ChatDesignPanel({
     }
     fetchHtml();
     return () => { cancelled = true; };
-  }, [isDesignMode, activeTab, activeSession, selectedProjectPath]);
+  }, [isDesignMode, activeTab, activeFileKnown, designFiles]);
 
   // ── Render nothing if not in design mode ──────────────────────────────────
 
@@ -391,17 +362,17 @@ export function ChatDesignPanel({
         {/* Permanent Sketch Tab */}
         <button
           onClick={() => {
-            setActiveTab("sketch");
+            setActiveTab(SKETCH_TAB);
             setStrokes([]);
           }}
           className={cn(
             "group flex items-center gap-2 px-3.5 h-10 text-xs font-semibold border-x border-t transition-all cursor-pointer rounded-t-md -mb-[1px] relative",
-            activeTab === "sketch"
+            activeTab === SKETCH_TAB
               ? "bg-background border-border border-b-transparent text-foreground z-10"
               : "bg-card/40 border-border/40 border-r-border/60 border-t-transparent border-l-transparent text-muted-foreground hover:text-foreground hover:bg-card/65"
           )}
         >
-          {activeTab === "sketch" && (
+          {activeTab === SKETCH_TAB && (
             <div className="absolute top-0 left-0 right-0 h-[2px] bg-primary rounded-t-md" />
           )}
           <Palette className="h-3.5 w-3.5 shrink-0" />
@@ -451,7 +422,7 @@ export function ChatDesignPanel({
                     if (remaining.length > 0) {
                       setActiveTab(remaining[0].path);
                     } else {
-                      setActiveTab('sketch');
+                      setActiveTab(SKETCH_TAB);
                     }
                     setStrokes([]);
                   }
@@ -546,7 +517,7 @@ export function ChatDesignPanel({
 
       {/* ── Design Canvas Preview Area ────────────────────────────────────── */}
       <div className="flex-1 min-h-0 overflow-hidden relative ml-1 border-l border-border/30">
-        {activeTab === 'sketch' ? (
+        {activeTab === SKETCH_TAB ? (
           <div className="relative w-full h-full bg-background overflow-hidden flex items-center justify-center select-none">
             <div className="absolute inset-0 opacity-[0.05] dark:opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'radial-gradient(circle, currentColor 1.5px, transparent 1.5px)', backgroundSize: '24px 24px' }} />
             <div className="text-center z-10 p-8 max-w-sm rounded-3xl border border-border/40 bg-card/60 backdrop-blur-xl shadow-2xl mx-4 transition-all duration-300 hover:shadow-primary/5 hover:border-primary/20">
@@ -566,7 +537,7 @@ export function ChatDesignPanel({
               </button>
             </div>
           </div>
-        ) : designHtmlContent ? (
+        ) : activeFileKnown && designHtmlContent ? (
           <DesignPreview
             key={activeTab}
             htmlContent={designHtmlContent}
