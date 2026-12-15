@@ -49,6 +49,9 @@ func TestBuildL1ForCronCreatesIsolatedEquivalentSessions(t *testing.T) {
 	if hasToolSpec(permanentAgent, "SubmitCronResult") {
 		t.Fatal("permanent L1 must not expose SubmitCronResult")
 	}
+	if hasToolSpec(permanentAgent, "sync_errands") {
+		t.Fatal("permanent L1 must not expose sync_errands")
+	}
 	permanentCW.Push(ctxwin.RoleUser, "permanent conversation must not be replayed")
 	permanentAgent.ActivateScheduling()
 	t.Cleanup(func() {
@@ -75,6 +78,9 @@ func TestBuildL1ForCronCreatesIsolatedEquivalentSessions(t *testing.T) {
 		})
 	}
 
+	if !hasToolSpec(first.CurrentAgent(), "sync_errands") {
+		t.Fatal("cron L1 missing sync_errands")
+	}
 	if first == second || first.CurrentAgent() == second.CurrentAgent() || first.CurrentAgent().InstanceID == second.CurrentAgent().InstanceID {
 		t.Fatal("BuildL1ForCron did not create distinct temporary sessions and agents")
 	}

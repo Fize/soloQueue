@@ -270,9 +270,28 @@ Runner 是 Go 代码，不调用 LLM 做决策。
 | `manage_errands` | 交互式 L1 | `ManageErrands` | add、list、get、update、set_status、comment、set_work_hours、cleanup_worktree |
 | `dispatch_errands` | Dispatcher L1 | 绑定到单次 Dispatcher 运行 | get、triage、split、answer、escalate |
 | `report_errand` | 差事会话中的 L2 | `ErrandBinding{ID}` | progress、done、blocked；只能操作绑定的那一件差事 |
-| `sync_errands` | cron 会话 | `SyncErrands` | upsert、reconcile、list（只读自己的 source） |
+| `sync_errands` | 定时任务会话 | 所有 cron 构建都注册 | upsert、reconcile、list（每次调用一个 source） |
 
 参照 `ManageCron` 的做法，这些开关都属于运行时可信配置，由构建会话的代码设置，LLM 无法开启。`origin=agent` 的差事（例如由 `split` 产生的子差事）同样要经过分诊，不会直接开工。
+
+**同步外部待办（P5）**
+
+同步是你自己创建的定时任务，SoloQueue 只为它提供 `sync_errands` 工具。待办可以用 skill、MCP 或任务可用的任何其他工具读取，不依赖特定服务。
+
+- `sync_errands` 只注册在定时任务会话（L1 和 L2）上。`upsert` 每次最多写 200 条，以 `source`（你选定的固定标识，例如 `google_tasks`；`local` 和 `chat` 保留）加上条目在来源的 id 为键，重复执行不会产生重复。新条目进入 `inbox`，`origin=sync`；在来源已完成的条目不导入。更新只改标题、备注、截止日期和链接，并记录一条 `sync` 事件。
+- `reconcile` 接收来源中仍存在的全部 id；空列表会被拒绝，避免一次读取失败把整个列表关掉。消失的条目标记为 `source_state=removed`，在来源完成的标记为 `completed`。两种情况下，`inbox` 或 `todo` 的差事会被取消，其他状态的差事保持原状，只记一条事件。重新出现的条目恢复为 active，但已取消的差事保持取消。
+- 差事详情显示「同步自 <来源>」、链接和来源状态。
+- 差事功能重新开启或进入工作时间时，Dispatcher 会立即运行一次，夜间同步进来的条目马上就会被分诊。
+
+定时任务提示词模板（替换尖括号中的内容）：
+
+```text
+用 <skill 或工具> 读取 <清单> 中所有未完成和最近完成的待办。
+然后用 sync_errands 把它们同步到差事 inbox，source 为 "<标识>"：
+1. 对每条待办 upsert，带上它在来源的 id、标题、备注、链接和截止日期；已完成的设置 completed。
+2. 只有完整、成功地读取了整个清单时，才用读到的全部 id 调用 reconcile。
+不要修改、完成或删除 <清单> 中的任何内容。最后用一行总结有哪些变化。
+```
 
 ## 9. 交付与 worktree 生命周期
 
@@ -333,7 +352,7 @@ WS 事件：`errand_updated`，载荷为 `{id, status, session_id, deleted}`（�
 | P2 ✅ | Runner、worktree 管理（创建、复用、重建、仓库锁、`worktree_setup`）、差事会话的创建（`Create`、预写 meta、`Activate`）与绑定、`OriginErrand` 与前端来源显示、`report_errand`、续跑（`WithRejectBusyQueue`、续跑不更新活跃时间）、显式取消、工作时间、重启恢复、`errand_updated` 触发刷新会话列表 | 手动指定项目和团队后，差事能在独立的 worktree 和可见的 L2 会话中一直跑到 `done`，打开的页面能实时看到过程；两件差事可以在同一项目中并行 |
 | P3 ✅ | `handleChatSend` 中的插话钩子（转为 `takeover`，取消并等待在途轮次）、在差事会话中 Stop 转为 `takeover`、一键恢复、会话状态条、合并 / 推送 / 清理、自动清理 | 插话后自动工作立即停止，用户消息不需要排队；恢复后接着做；合并后 worktree 被自动清理 |
 | P4 ✅ | Dispatcher L1：分诊、拆分、处理 `blocked`、上报与通知、无进展兜底 | `inbox` 条目被自动分诊；L2 的问题先由 L1 回答，无法判断时才通知用户 |
-| P5 | `sync_errands`、cron 同步模板、对账 | 用 Google Tasks MCP 同步十次不产生重复；来源端删除按规则处理 |
+| P5 ✅ | `sync_errands`、cron 同步模板、对账 | 从外部清单（skill 或 MCP）同步十次不产生重复；来源端删除按规则处理 |
 
 每个阶段都能独立合入、独立使用。各阶段同步更新本文（中英文）、`AGENTS.md` 和 `CHANGELOG.md` 的 `[Unreleased]` 中英两节。
 

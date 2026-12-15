@@ -241,6 +241,10 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 	if isCronBuild {
 		// The scheduled run's root agent reports through SubmitCronResult.
 		baseTools = append(baseTools, tools.NewSubmitCronResultTool())
+		// Scheduled runs may import external todos into the errand inbox.
+		if t := tools.NewSyncErrandsTool(sessionToolsCfg.ErrandStore); t != nil {
+			baseTools = append(baseTools, t)
+		}
 	}
 
 	// Auto-reload: wrap file-writing tools so writes to agents/ or groups/ dirs
@@ -1243,6 +1247,12 @@ func (b *Builder) BuildL2ForCron(ctx context.Context, id, group, cronLogDir stri
 			_ = child.Stop(5 * time.Second)
 			b.RT.AgentRegistry.Unregister(child.InstanceID)
 			return nil, nil, fmt.Errorf("register SubmitCronResult for cron group %q: %w", group, registerErr)
+		}
+		if sync := tools.NewSyncErrandsTool(b.RT.ReadToolsCfg().ErrandStore); sync != nil {
+			if registerErr := child.RegisterTool(sync); registerErr != nil {
+				sessLog.Warn(logger.CatActor, "register sync_errands for cron L2 failed",
+					"group", group, "err", registerErr.Error())
+			}
 		}
 		supervisor := agent.NewSupervisor(child, b.RT.AgentFactory, sessLog)
 		supervisor.WireSpawnFns(b.RT.AllTemplates)

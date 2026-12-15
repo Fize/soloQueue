@@ -270,9 +270,28 @@ After each turn:
 | `manage_errands` | interactive L1 | `ManageErrands` | add, list, get, update, set_status, comment, set_work_hours, cleanup_worktree |
 | `dispatch_errands` | Dispatcher L1 | bound to one Dispatcher pass | get, triage, split, answer, escalate |
 | `report_errand` | L2 in an errand session | `ErrandBinding{ID}` | progress, done, blocked; only on the bound errand |
-| `sync_errands` | cron sessions | `SyncErrands` | upsert, reconcile, list (its own source only) |
+| `sync_errands` | scheduled-task sessions | registered on every cron build | upsert, reconcile, list (one source per call) |
 
 Like `ManageCron`, these switches are trusted runtime configuration set by the code that builds the session; an LLM cannot turn them on. Errands with `origin=agent` (for example children produced by `split`) still go through triage and never start directly.
+
+**Syncing external todos (P5)**
+
+Sync is a scheduled task you create; SoloQueue only provides the `sync_errands` tool to it. The todos can be read with a skill, an MCP server or any other tool the task has, so no particular service is required.
+
+- `sync_errands` is registered on scheduled-task sessions (L1 and L2) only. `upsert` writes up to 200 todos per call, keyed by `source` (a fixed slug you choose, e.g. `google_tasks`; `local` and `chat` are reserved) and the todo's id at the source; running it again never duplicates. New todos land in `inbox` with `origin=sync`; a todo already completed at the source is not imported. Updates touch only title, notes, due date and link, and record a `sync` event.
+- `reconcile` takes every id the source still has; an empty list is refused, so a failed read cannot close the whole list. Todos that disappeared become `source_state=removed`; a todo completed at the source becomes `completed`. Either way an errand in `inbox` or `todo` is cancelled, and any other errand keeps its status and only gets an event. A todo that comes back is active again but a cancelled errand stays cancelled.
+- The errand drawer shows "Synced from <source>" with the link and the source state.
+- The Dispatcher also runs as soon as errands are enabled again or working hours begin, so todos synced overnight are triaged at once.
+
+Prompt template for the scheduled task (replace the parts in angle brackets):
+
+```text
+Read all my open and recently completed todos from <list> using <the skill or tool>.
+Then sync them into the errand inbox with sync_errands, source "<slug>":
+1. upsert every todo with its id at the source, title, notes, link and due date; set completed for todos that are done.
+2. Only if the whole list was read successfully, call reconcile with the ids of every todo you read.
+Do not change, complete or delete anything in <list>. Finish with a one-line summary of what changed.
+```
 
 ## 9. Delivery and worktree lifecycle
 
@@ -333,7 +352,7 @@ WS events: `errand_updated` with `{id, status, session_id, deleted}` (refreshes 
 | P2 ✅ | Runner, worktree management (create, reuse, recreate, repository lock, `worktree_setup`), errand session creation (`Create`, meta pre-write, `Activate`) and binding, `OriginErrand` and frontend source display, `report_errand`, continuation (`WithRejectBusyQueue`, continuation does not touch activity), explicit cancellation, working hours, restart recovery, `errand_updated` triggering a session list refresh | with project and team set manually, an errand runs to `done` in its own worktree and a visible L2 session, and an open page shows the work live; two errands run in parallel in the same project |
 | P3 ✅ | interjection hook in `handleChatSend` (move to `takeover`, cancel and wait for the in-flight turn), Stop in an errand session moving to `takeover`, one-click resume, session status bar, merge / push / cleanup, automatic cleanup | automatic work stops as soon as the user interjects and the user's message does not queue; work continues after resume; worktrees are cleaned up after merge |
 | P4 ✅ | Dispatcher L1: triage, split, `blocked` handling, escalation and notification, stall guard | `inbox` entries are triaged automatically; L2 questions are answered by L1 first and reach the user only when it cannot decide |
-| P5 | `sync_errands`, cron sync templates, reconciliation | ten syncs from Google Tasks MCP produce no duplicates; source deletions are handled per the rules |
+| P5 ✅ | `sync_errands`, cron sync template, reconciliation | ten syncs from an external list (skill or MCP) produce no duplicates; source deletions are handled per the rules |
 
 Each phase can be merged and used on its own. Each phase also updates this document (both languages), `AGENTS.md`, and both language sections of `[Unreleased]` in `CHANGELOG.md`.
 

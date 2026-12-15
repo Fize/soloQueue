@@ -52,7 +52,10 @@ type DispatcherOptions struct {
 	// Debounce delays a pass after a store change so a burst of new errands
 	// is handled together.
 	Debounce time.Duration
-	Now      func() time.Time
+	// CheckEvery is how often the Dispatcher checks whether work may run
+	// again after errands were off or outside working hours.
+	CheckEvery time.Duration
+	Now        func() time.Time
 }
 
 const (
@@ -93,6 +96,9 @@ type Dispatcher struct {
 func NewDispatcher(opts DispatcherOptions) *Dispatcher {
 	if opts.Debounce <= 0 {
 		opts.Debounce = defaultDispatchDebounce
+	}
+	if opts.CheckEvery <= 0 {
+		opts.CheckEvery = 30 * time.Second
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -215,12 +221,24 @@ func (d *Dispatcher) loop() {
 	defer close(d.done)
 	timer := time.NewTimer(0)
 	defer timer.Stop()
+	// Work that piled up while errands were off or outside working hours is
+	// handled as soon as work may run again, not at the next interval.
+	check := time.NewTicker(d.opts.CheckEvery)
+	defer check.Stop()
+	workable := d.workable()
 	for {
 		triggered := false
 		select {
 		case <-d.stop:
 			return
 		case <-timer.C:
+		case <-check.C:
+			now := d.workable()
+			opened := now && !workable
+			workable = now
+			if !opened {
+				continue
+			}
 		case <-d.wake:
 			triggered = true
 			// Let a burst of changes settle into one pass.
@@ -242,11 +260,15 @@ func (d *Dispatcher) loop() {
 	}
 }
 
+func (d *Dispatcher) workable() bool {
+	s := d.settings()
+	return s.Enabled && (s.InHours == nil || s.InHours(d.opts.Now()))
+}
+
 // Pass handles every inbox and blocked errand once. With nothing to decide
 // it makes no LLM call.
 func (d *Dispatcher) Pass(ctx context.Context) {
-	s := d.settings()
-	if !s.Enabled || (s.InHours != nil && !s.InHours(d.opts.Now())) {
+	if !d.workable() {
 		return
 	}
 	inbox, err := d.opts.Store.List(ctx, ListFilter{Statuses: []Status{StatusInbox}})

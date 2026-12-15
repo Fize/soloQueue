@@ -274,3 +274,26 @@ func TestLastQuestionBelongsToTheLatestBlock(t *testing.T) {
 		t.Fatalf("question = %q", q)
 	}
 }
+
+func TestDispatcherRunsWhenWorkBecomesPossible(t *testing.T) {
+	f := newDispatcherFixture(t)
+	var mu sync.Mutex
+	enabled := false
+	f.d.opts.Settings = func() DispatcherSettings {
+		mu.Lock()
+		defer mu.Unlock()
+		return DispatcherSettings{Enabled: enabled, Interval: time.Hour}
+	}
+	f.d.opts.CheckEvery = 10 * time.Millisecond
+	mustCreate(t, f.store, CreateInput{Title: "synced overnight"})
+	f.d.Start()
+	defer f.d.Stop()
+	time.Sleep(50 * time.Millisecond)
+	if f.host.calls() != 0 {
+		t.Fatal("dispatched while errands were off")
+	}
+	mu.Lock()
+	enabled = true
+	mu.Unlock()
+	waitFor(t, func() bool { return f.host.calls() == 1 })
+}

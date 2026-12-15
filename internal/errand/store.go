@@ -115,6 +115,7 @@ type UpdateInput struct {
 type ListFilter struct {
 	Statuses  []Status
 	ProjectID string
+	Source    string
 	Limit     int
 }
 
@@ -240,6 +241,10 @@ func (s *Store) List(ctx context.Context, f ListFilter) ([]Errand, error) {
 	if f.ProjectID != "" {
 		where = append(where, "project_id = ?")
 		args = append(args, f.ProjectID)
+	}
+	if f.Source != "" {
+		where = append(where, "source = ?")
+		args = append(args, f.Source)
 	}
 	query := `SELECT ` + errandColumns + ` FROM errands`
 	if len(where) > 0 {

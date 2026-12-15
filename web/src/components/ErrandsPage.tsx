@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ChevronRight, GitBranch, ListTodo, MessageSquare, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import {
+  ChevronRight,
+  GitBranch,
+  ListTodo,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react'
 import {
   commentOnErrand,
   createErrand,
@@ -21,7 +29,13 @@ import type { Errand, ErrandEvent, ErrandSettings, ErrandStatus, Project } from 
 import { useErrandStore } from '@/stores/errandStore'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { GlassCard } from '@/components/ui/glass-card'
 import { useTranslation } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -58,7 +72,12 @@ const fieldClass =
 function StatusBadge({ status }: { status: ErrandStatus }) {
   const { t } = useTranslation()
   return (
-    <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium', STATUS_TONE[status])}>
+    <span
+      className={cn(
+        'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium',
+        STATUS_TONE[status]
+      )}
+    >
       {t(`errands.status.${status}`)}
     </span>
   )
@@ -118,7 +137,8 @@ export function ErrandsPage() {
   useEffect(() => {
     void fetchErrands()
     void Promise.allSettled([listProjects(), listL2Groups()]).then(([p, g]) => {
-      if (p.status === 'fulfilled') setProjects([...p.value].sort((a, b) => a.name.localeCompare(b.name)))
+      if (p.status === 'fulfilled')
+        setProjects([...p.value].sort((a, b) => a.name.localeCompare(b.name)))
       if (g.status === 'fulfilled') setTeams(g.value)
     })
   }, [fetchErrands])
@@ -148,13 +168,25 @@ export function ErrandsPage() {
 
   function renderBody() {
     if (!loaded && loading) {
-      return <div className="py-14 text-center text-sm text-muted-foreground">{t('errands.loading')}</div>
+      return (
+        <div className="py-14 text-center text-sm text-muted-foreground">
+          {t('errands.loading')}
+        </div>
+      )
     }
     if (!loaded && error) {
       return (
-        <GlassCard variant="ghost" className="flex flex-col items-center border-dashed py-14 text-center">
+        <GlassCard
+          variant="ghost"
+          className="flex flex-col items-center border-dashed py-14 text-center"
+        >
           <p className="text-sm text-muted-foreground">{t('errands.loadError')}</p>
-          <Button size="sm" variant="outline" className="mt-4 gap-1.5" onClick={() => void fetchErrands()}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-4 gap-1.5"
+            onClick={() => void fetchErrands()}
+          >
             <RefreshCw className="h-3.5 w-3.5" />
             {t('errands.retry')}
           </Button>
@@ -163,12 +195,17 @@ export function ErrandsPage() {
     }
     if (errands.length === 0) {
       return (
-        <GlassCard variant="ghost" className="flex flex-col items-center border-dashed py-14 text-center">
+        <GlassCard
+          variant="ghost"
+          className="flex flex-col items-center border-dashed py-14 text-center"
+        >
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
             <ListTodo className="h-6 w-6" />
           </div>
           <h3 className="text-base font-semibold text-foreground">{t('errands.emptyTitle')}</h3>
-          <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">{t('errands.emptyDesc')}</p>
+          <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+            {t('errands.emptyDesc')}
+          </p>
           <Button size="sm" onClick={openCreate} className="mt-6 gap-1.5">
             <Plus className="h-4 w-4" />
             {t('errands.new')}
@@ -192,7 +229,9 @@ export function ErrandsPage() {
                   onClick={() => setClosedOpen((v) => !v)}
                   className="mb-2 flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground hover:text-foreground"
                 >
-                  <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-90')} />
+                  <ChevronRight
+                    className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-90')}
+                  />
                   {sectionTitle(section, items.length)}
                 </button>
               ) : (
@@ -211,14 +250,18 @@ export function ErrandsPage() {
                         className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/30"
                       >
                         <StatusBadge status={e.status} />
-                        <span className="min-w-0 flex-1 truncate text-sm text-foreground">{e.title}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                          {e.title}
+                        </span>
                         {e.project_id ? (
                           <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
                             {projectName(e.project_id)}
                             {e.target_team ? ` · ${e.target_team}` : ''}
                           </span>
                         ) : (
-                          <span className="shrink-0 text-xs text-muted-foreground/70">{t('errands.unassigned')}</span>
+                          <span className="shrink-0 text-xs text-muted-foreground/70">
+                            {t('errands.unassigned')}
+                          </span>
                         )}
                         {e.due_at && (
                           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
@@ -247,7 +290,9 @@ export function ErrandsPage() {
               {t('errands.title')}
             </h1>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              {errands.length > 0 ? t('errands.summary', { count: openCount }) : t('errands.subtitle')}
+              {errands.length > 0
+                ? t('errands.summary', { count: openCount })
+                : t('errands.subtitle')}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -338,14 +383,20 @@ function WorkHoursCard() {
     parseHoursInput(hours).join(',') !== settings.workHours.join(',') ||
     [...days].sort().join(',') !== [...settings.workDays].sort().join(',')
 
-  const toggleDay = (d: string) => setDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]))
+  const toggleDay = (d: string) =>
+    setDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]))
 
   async function save() {
     if (!settings) return
     setSaving(true)
     try {
       const ordered = WEEKDAYS.filter((d) => days.includes(d))
-      const next = await updateErrandSettings({ ...settings, enabled, workHours: parseHoursInput(hours), workDays: ordered })
+      const next = await updateErrandSettings({
+        ...settings,
+        enabled,
+        workHours: parseHoursInput(hours),
+        workDays: ordered,
+      })
       setSettings(next)
       setHours(next.workHours.join(', '))
       setDays(next.workDays)
@@ -478,7 +529,12 @@ function ErrandDialog({ open, errand, projects, teams, onOpenChange, onSaved }: 
         <div className="space-y-3">
           <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
             {t('errands.fieldTitle')}
-            <input className={fieldClass} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+            <input
+              className={fieldClass}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              autoFocus
+            />
           </label>
           <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
             {t('errands.fieldNotes')}
@@ -508,7 +564,12 @@ function ErrandDialog({ open, errand, projects, teams, onOpenChange, onSaved }: 
             </label>
             <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
               {t('errands.fieldTeam')}
-              <select className={fieldClass} value={team} disabled={locked} onChange={(e) => setTeam(e.target.value)}>
+              <select
+                className={fieldClass}
+                value={team}
+                disabled={locked}
+                onChange={(e) => setTeam(e.target.value)}
+              >
                 <option value="">{t('errands.none')}</option>
                 {teams.map((name) => (
                   <option key={name} value={name}>
@@ -530,12 +591,24 @@ function ErrandDialog({ open, errand, projects, teams, onOpenChange, onSaved }: 
             </label>
             <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
               {t('errands.fieldDue')}
-              <input type="date" className={fieldClass} value={due} onChange={(e) => setDue(e.target.value)} />
+              <input
+                type="date"
+                className={fieldClass}
+                value={due}
+                onChange={(e) => setDue(e.target.value)}
+              />
             </label>
           </div>
-          {locked && <p className="text-[11px] text-muted-foreground">{t('errands.assignmentLocked')}</p>}
+          {locked && (
+            <p className="text-[11px] text-muted-foreground">{t('errands.assignmentLocked')}</p>
+          )}
           {!errand && (
-            <label className={cn('flex items-center gap-2 text-sm', !canQueue && 'text-muted-foreground')}>
+            <label
+              className={cn(
+                'flex items-center gap-2 text-sm',
+                !canQueue && 'text-muted-foreground'
+              )}
+            >
               <input
                 type="checkbox"
                 checked={queue && canQueue}
@@ -583,7 +656,10 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
   // Worktree removal asks first; a refusal because of uncommitted changes
   // asks again before forcing it.
   // The mode outlives `open` so the dialog keeps its wording while closing.
-  const [removal, setRemoval] = useState<{ open: boolean; force: boolean }>({ open: false, force: false })
+  const [removal, setRemoval] = useState<{ open: boolean; force: boolean }>({
+    open: false,
+    force: false,
+  })
 
   const version = listed?.updated_at
   useEffect(() => {
@@ -666,16 +742,45 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
                   <span className="text-[10px] text-muted-foreground">P{shown.priority}</span>
                 )}
               </div>
-              <DialogTitle className="text-lg font-semibold leading-snug">{shown.title}</DialogTitle>
+              <DialogTitle className="text-lg font-semibold leading-snug">
+                {shown.title}
+              </DialogTitle>
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
                 <dt className="text-muted-foreground">{t('errands.fieldProject')}</dt>
-                <dd>{shown.project_id ? projectName(shown.project_id) : t('errands.unassigned')}</dd>
+                <dd>
+                  {shown.project_id ? projectName(shown.project_id) : t('errands.unassigned')}
+                </dd>
                 <dt className="text-muted-foreground">{t('errands.fieldTeam')}</dt>
                 <dd>{shown.target_team || t('errands.unassigned')}</dd>
                 {shown.due_at && (
                   <>
                     <dt className="text-muted-foreground">{t('errands.fieldDue')}</dt>
                     <dd>{formatDue(shown.due_at)}</dd>
+                  </>
+                )}
+                {shown.source && shown.source !== 'local' && shown.source !== 'chat' && (
+                  <>
+                    <dt className="text-muted-foreground">{t('errands.fieldSource')}</dt>
+                    <dd>
+                      {shown.external_url && /^https?:\/\//.test(shown.external_url) ? (
+                        <a
+                          href={shown.external_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline underline-offset-2"
+                        >
+                          {shown.source}
+                        </a>
+                      ) : (
+                        shown.source
+                      )}
+                      {shown.source_state && shown.source_state !== 'active' && (
+                        <span className="text-muted-foreground">
+                          {' '}
+                          · {t(`errands.sourceState.${shown.source_state}`)}
+                        </span>
+                      )}
+                    </dd>
                   </>
                 )}
                 {shown.branch && (
@@ -687,12 +792,23 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
               </dl>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {userActions(shown).map((a) => (
-                  <Button key={a} size="sm" variant={a === 'cancel' ? 'outline' : 'secondary'} disabled={busy} onClick={() => act(a)}>
+                  <Button
+                    key={a}
+                    size="sm"
+                    variant={a === 'cancel' ? 'outline' : 'secondary'}
+                    disabled={busy}
+                    onClick={() => act(a)}
+                  >
                     {t(`errands.action.${a}`)}
                   </Button>
                 ))}
                 {sessionPath && (
-                  <Button size="sm" variant="outline" className="gap-1.5" onClick={() => navigate(sessionPath)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5"
+                    onClick={() => navigate(sessionPath)}
+                  >
                     <MessageSquare className="h-3.5 w-3.5" />
                     {t('errands.openSession')}
                   </Button>
@@ -716,21 +832,33 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
                 <div className="flex flex-wrap items-center gap-1.5">
                   <GitBranch className="h-3.5 w-3.5 text-muted-foreground" />
                   {gitActions(shown).map((a) => (
-                    <Button key={a} size="sm" variant="ghost" disabled={busy} onClick={() => void git(a)}>
+                    <Button
+                      key={a}
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => void git(a)}
+                    >
                       {t(`errands.git.${a}`, { base: shown.base_ref ?? '' })}
                     </Button>
                   ))}
                   {shown.worktree_state === 'removed' && (
-                    <span className="text-[11px] text-muted-foreground">{t('errands.git.worktreeRemoved')}</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {t('errands.git.worktreeRemoved')}
+                    </span>
                   )}
                 </div>
               )}
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-5">
-              {shown.notes && <p className="whitespace-pre-wrap text-sm text-foreground">{shown.notes}</p>}
+              {shown.notes && (
+                <p className="whitespace-pre-wrap text-sm text-foreground">{shown.notes}</p>
+              )}
               <div>
-                <h3 className="mb-2 text-xs font-medium text-muted-foreground">{t('errands.timeline')}</h3>
+                <h3 className="mb-2 text-xs font-medium text-muted-foreground">
+                  {t('errands.timeline')}
+                </h3>
                 <ol className="space-y-2">
                   {events.map((ev) => (
                     <li key={ev.id} className="text-xs">
@@ -738,9 +866,13 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
                         <span className="font-medium">{t(`errands.actor.${ev.actor}`)}</span>
                         <span>·</span>
                         <span>{t(`errands.kind.${ev.kind}`)}</span>
-                        <time className="ml-auto tabular-nums">{new Date(ev.at).toLocaleString()}</time>
+                        <time className="ml-auto tabular-nums">
+                          {new Date(ev.at).toLocaleString()}
+                        </time>
                       </div>
-                      {ev.body && <p className="mt-0.5 whitespace-pre-wrap text-foreground">{ev.body}</p>}
+                      {ev.body && (
+                        <p className="mt-0.5 whitespace-pre-wrap text-foreground">{ev.body}</p>
+                      )}
                     </li>
                   ))}
                 </ol>
@@ -749,7 +881,9 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
 
             <div className="space-y-2 border-t border-border/60 p-4">
               {shown.status === 'waiting_user' && (
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">{t('errands.replyHint')}</p>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  {t('errands.replyHint')}
+                </p>
               )}
               <textarea
                 aria-label={t('errands.comment')}
@@ -773,10 +907,14 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
           if (!open) setRemoval((r) => ({ ...r, open: false }))
         }}
         title={t('errands.git.removeTitle')}
-        message={removal.force ? t('errands.git.removeForceMessage') : t('errands.git.removeMessage')}
+        message={
+          removal.force ? t('errands.git.removeForceMessage') : t('errands.git.removeMessage')
+        }
         destructive
         onConfirm={() => removeWorktree(removal.force)}
-        confirmLabel={removal.force ? t('errands.git.removeForce') : t('errands.git.removeWorktree')}
+        confirmLabel={
+          removal.force ? t('errands.git.removeForce') : t('errands.git.removeWorktree')
+        }
       />
     </Dialog>
   )
