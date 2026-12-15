@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest'
+import type { Errand } from '@/types'
+import { canDelete, errandSessionPath, groupErrands, parseHoursInput, userActions } from './errands'
+
+function errand(overrides: Partial<Errand>): Errand {
+  return {
+    id: 'e1',
+    title: 'Task',
+    notes: '',
+    status: 'inbox',
+    priority: 0,
+    project_id: '',
+    target_team: '',
+    worktree_state: 'none',
+    source: 'local',
+    source_state: '',
+    origin: 'user',
+    stall_count: 0,
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+const assigned = { project_id: 'repo', target_team: 'Dev' }
+
+describe('userActions', () => {
+  it('offers queueing only to assigned errands', () => {
+    expect(userActions(errand({}))).not.toContain('queue')
+    expect(userActions(errand(assigned))).toContain('queue')
+  })
+
+  it('never lets the user start work that has no session', () => {
+    expect(userActions(errand({ ...assigned, status: 'todo' }))).not.toContain('resume')
+    expect(userActions(errand({ ...assigned, status: 'paused' }))).toEqual(['queue', 'done', 'cancel'])
+    expect(userActions(errand({ ...assigned, status: 'paused', session_id: 's1' }))).toEqual(['resume', 'done', 'cancel'])
+  })
+
+  it('sends an unstarted waiting errand back to the inbox and resumes a started one', () => {
+    expect(userActions(errand({ status: 'waiting_user' }))[0]).toBe('toInbox')
+    expect(userActions(errand({ status: 'waiting_user', session_id: 's1' }))[0]).toBe('resume')
+  })
+
+  it('lets the user take over running work and reopen finished work', () => {
+    expect(userActions(errand({ ...assigned, status: 'doing', session_id: 's1' }))).toContain('takeover')
+    expect(userActions(errand({ ...assigned, status: 'takeover', session_id: 's1' }))[0]).toBe('resume')
+    expect(userActions(errand({ ...assigned, status: 'done' }))).toEqual(['reopen'])
+    expect(userActions(errand({ status: 'cancelled' }))).toEqual([])
+  })
+})
+
+describe('errand helpers', () => {
+  it('groups by section with waiting_user before blocked', () => {
+    const groups = groupErrands([
+      errand({ id: 'b', status: 'blocked' }),
+      errand({ id: 'w', status: 'waiting_user' }),
+      errand({ id: 'd', status: 'done' }),
+      errand({ id: 't', status: 'todo' }),
+    ])
+    expect(groups.attention.map((e) => e.id)).toEqual(['w', 'b'])
+    expect(groups.queued.map((e) => e.id)).toEqual(['t'])
+    expect(groups.closed.map((e) => e.id)).toEqual(['d'])
+  })
+
+  it('protects running work from deletion', () => {
+    expect(canDelete(errand({ status: 'doing' }))).toBe(false)
+    expect(canDelete(errand({ status: 'waiting_user' }))).toBe(true)
+  })
+
+  it('links the errand session with or without the l2 prefix', () => {
+    expect(errandSessionPath({ session_id: 'abc' })).toBe('/chat/l2:abc')
+    expect(errandSessionPath({ session_id: 'l2:abc' })).toBe('/chat/l2:abc')
+    expect(errandSessionPath({})).toBeNull()
+  })
+
+  it('splits working hours on commas and spaces', () => {
+    expect(parseHoursInput(' 09:00-12:00, 13:00-18:00，20:00-21:00 ')).toEqual([
+      '09:00-12:00',
+      '13:00-18:00',
+      '20:00-21:00',
+    ])
+    expect(parseHoursInput('')).toEqual([])
+  })
+})

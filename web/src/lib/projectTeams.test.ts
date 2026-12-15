@@ -57,10 +57,12 @@ describe('projectTeams', () => {
     expect(resolveNewChatContext('/work/app', sessions, ['eng', 'research'], projects)).toEqual({
       group: 'eng',
       projectPath: '/work/app',
+      projectId: 'app',
     })
     expect(resolveNewChatContext('', sessions, ['eng', 'research'], projects)).toEqual({
       group: 'research',
       projectPath: '/work/site',
+      projectId: 'site',
     })
   })
 

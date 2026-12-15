@@ -334,6 +334,7 @@ func (s *L2SessionStore) restoreFromDisk(ctx context.Context, id string) error {
 		TargetID:   id,
 		Name:       meta.Name,
 		Group:      meta.Group,
+		ProjectID:  meta.ProjectID,
 		WorkDir:    meta.WorkDir,
 		Session:    nil, // will be built lazily by Activate
 		CreatedAt:  createdAt,
@@ -493,8 +494,20 @@ func (s *L2SessionStore) Activate(ctx context.Context, id string) (*Session, err
 		if entry.GitBaseRef == "" {
 			entry.GitBaseRef = sess.gitBaseRef
 		}
+		seed := newL2EntrySeed(entry)
 		close(doneCh)
 		s.mu.Unlock()
+
+		// BuildL2 writes the initial meta.json without knowing the project;
+		// record it so a restart keeps the session under its project.
+		if seed.ProjectID != "" {
+			if err := MergeAndSave(s.workDir, id, func(m *SessionMeta) {
+				applyEntrySeed(m, seed)
+			}); err != nil && s.logger != nil {
+				s.logger.WarnContext(ctx, logger.CatApp, "L2 session project_id persist failed",
+					"id", id, "err", err.Error())
+			}
+		}
 
 		if s.logger != nil {
 			s.logger.InfoContext(ctx, logger.CatApp, "L2 session activated",
@@ -673,13 +686,14 @@ func (s *L2SessionStore) SetModelSelection(id string, sel ModelSelection) error 
 // outside the L2SessionStore mutex before invoking MergeAndSave.
 type l2EntrySeed struct {
 	Group      string
+	ProjectID  string
 	WorkDir    string
 	GitBaseRef string
 	CreatedAt  time.Time
 }
 
 func newL2EntrySeed(e *L2SessionEntry) l2EntrySeed {
-	return l2EntrySeed{Group: e.Group, WorkDir: e.WorkDir, GitBaseRef: e.GitBaseRef, CreatedAt: e.CreatedAt}
+	return l2EntrySeed{Group: e.Group, ProjectID: e.ProjectID, WorkDir: e.WorkDir, GitBaseRef: e.GitBaseRef, CreatedAt: e.CreatedAt}
 }
 
 // applyEntrySeed fills in any field that the caller is about to mutate but
@@ -688,6 +702,9 @@ func newL2EntrySeed(e *L2SessionEntry) l2EntrySeed {
 func applyEntrySeed(m *SessionMeta, s l2EntrySeed) {
 	if m.Group == "" {
 		m.Group = s.Group
+	}
+	if m.ProjectID == "" {
+		m.ProjectID = s.ProjectID
 	}
 	if m.WorkDir == "" {
 		m.WorkDir = s.WorkDir

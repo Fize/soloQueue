@@ -1,6 +1,7 @@
 // ─── WebSocket Message Types ────────────────────────────────────────────────
 
 import type { RuntimeStatus, AgentListResponse } from './agent'
+import type { ErrandChange } from './errand'
 import type {
   MessageSource,
   ClientSubscribe,
@@ -50,6 +51,12 @@ export interface WSNotificationMessage {
   notification: NotificationPayload;
 }
 
+/** An errand changed; the client refetches what it shows. */
+export interface WSErrandUpdated {
+  type: "errand_updated";
+  errand: ErrandChange;
+}
+
 export interface CompactionStatus {
   id: string;
   status: "running" | "completed" | "failed" | "interrupted";
@@ -76,6 +83,7 @@ export type WSMessage =
   | WSCancelConfirmed
   | WSStateMessage
   | WSNotificationMessage
+  | WSErrandUpdated
   | WSConnected
   | WSPong;
 
@@ -114,6 +122,8 @@ export interface ChatSession {
   agent_name?: string;
   agent_instance_id?: string;
   project_path?: string;
+  /** Registered project the session belongs to; the path is the fallback. */
+  project_id?: string;
   design_dir?: string;
   createdAt: string;
   /** Last conversation activity. Server-provided; absent on legacy payloads. */
@@ -276,6 +286,7 @@ export interface CreateL2SessionResponse {
   group: string;
   agent_name: string;
   project_path?: string;
+  project_id?: string;
   design_dir?: string;
   created_at: string;
   plans?: string[];

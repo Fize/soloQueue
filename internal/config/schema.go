@@ -62,6 +62,7 @@ type Settings struct {
 	Agent        AgentConfig         `json:"agent" yaml:"agent,omitempty"`
 	LSPMCP       LSPMCPConfig        `json:"lspmcp" yaml:"lspmcp,omitempty"`
 	Speech       SpeechConfig        `json:"speech" yaml:"speech,omitempty"`
+	Errands      ErrandsConfig       `json:"errands" yaml:"errands,omitempty"`
 }
 
 // WecomBotConfig mirrors channel account settings; API responses omit Secret.
@@ -430,6 +431,7 @@ func (s Settings) MarshalYAMLWithComments() ([]byte, error) {
 		{"lspmcp", "Built-in LSP-based MCP servers", s.LSPMCP},
 		{"tools", "Tool execution limits", s.Tools},
 		{"speech", "Local speech-to-text via whisper.cpp", s.Speech},
+		{"errands", "Autonomous errand work: working hours and concurrency", s.Errands},
 		{"agent", "MCP server whitelists: nil/omitted = load all; [] = load none", s.Agent},
 	}
 

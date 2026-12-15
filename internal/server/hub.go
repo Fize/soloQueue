@@ -12,6 +12,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/xiaobaitu/soloqueue/internal/agent"
 	"github.com/xiaobaitu/soloqueue/internal/channel"
+	"github.com/xiaobaitu/soloqueue/internal/errand"
 	"github.com/xiaobaitu/soloqueue/internal/infra/telemetry"
 	"github.com/xiaobaitu/soloqueue/internal/session"
 )
@@ -67,6 +68,15 @@ type WSMessage struct {
 	Content   string `json:"content,omitempty"`
 
 	Notification *NotificationPayload `json:"notification,omitempty"`
+
+	// Errand carries an errand_updated broadcast.
+	Errand *errand.Change `json:"errand,omitempty"`
+}
+
+// BroadcastErrandChange tells every client that an errand changed so lists
+// and status bars refresh without polling.
+func (h *Hub) BroadcastErrandChange(c errand.Change) {
+	h.BroadcastMessage(&WSMessage{Type: "errand_updated", Errand: &c})
 }
 
 type ClientMessage struct {

@@ -525,7 +525,7 @@ describe("ChatPage", () => {
     expect(mocks.createL2Session).toHaveBeenCalledWith("team", "/repo", {
       provider_id: "tencent",
       model_id: "kimi-k3",
-    });
+    }, undefined);
     expect(mocks.chatStreamSend).toHaveBeenCalled();
   });
 
@@ -554,7 +554,7 @@ describe("ChatPage", () => {
     expect(mocks.createL2Session).toHaveBeenCalledWith("team", "/repo", {
       provider_id: "tencent",
       model_id: "kimi-k3",
-    });
+    }, undefined);
     expect(mocks.chatStreamSend).toHaveBeenCalledWith(
       "hello",
       undefined,

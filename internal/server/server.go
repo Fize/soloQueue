@@ -50,6 +50,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/channel/wechat"
 	"github.com/xiaobaitu/soloqueue/internal/channel/wecom"
 	"github.com/xiaobaitu/soloqueue/internal/config"
+	"github.com/xiaobaitu/soloqueue/internal/errand"
 	"github.com/xiaobaitu/soloqueue/internal/infra/db"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/llm/chatgpt"
@@ -99,9 +100,11 @@ type Mux struct {
 	statusFS          fs.FS
 	frontendMode      FrontendMode
 	chatGPTAccount    *chatgpt.Manager
-	profileLLM        ProfileLLM      // fast model for user-profile drafting; nil when unavailable
-	profileEvidence   ProfileEvidence // long-term memory source for profile updates; may be nil
-	personaRefresh    PersonaRefresh  // runs the persona reflection on demand; nil when unavailable
+	profileLLM        ProfileLLM        // fast model for user-profile drafting; nil when unavailable
+	profileEvidence   ProfileEvidence   // long-term memory source for profile updates; may be nil
+	personaRefresh    PersonaRefresh    // runs the persona reflection on demand; nil when unavailable
+	errands           *errand.Store     // errand list; nil when not configured
+	errandDir         *errand.Directory // project/team resolution for errands
 }
 
 // FrontendMode controls which browser bundle is exposed by the API mux.
@@ -248,6 +251,14 @@ func WithEmbeddingManager(manager *engine.VectorManager) MuxOption {
 // WithSharedDB sets the SQLite DB for token and router stats.
 func WithSharedDB(db *db.DB) MuxOption {
 	return func(m *Mux) { m.sharedDB = db }
+}
+
+// WithErrands enables the errand API.
+func WithErrands(st *errand.Store, dir *errand.Directory) MuxOption {
+	return func(m *Mux) {
+		m.errands = st
+		m.errandDir = dir
+	}
 }
 
 // WithWebFS overrides the embedded Web Console filesystem.
@@ -570,6 +581,22 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 			r.Delete("/", m.handleDeleteCronTask)
 			r.Get("/history", m.handleListCronHistory)
 			r.Get("/history/{execID}", m.handleGetCronHistory)
+		})
+	})
+
+	// Errand routes
+	r.Route("/api/errands", func(r chi.Router) {
+		r.Get("/", m.handleListErrands)
+		r.Post("/", m.handleCreateErrand)
+		r.Get("/settings", m.handleGetErrandSettings)
+		r.Put("/settings", m.handleUpdateErrandSettings)
+		r.Route("/{id}", func(r chi.Router) {
+			r.Get("/", m.handleGetErrand)
+			r.Put("/", m.handleUpdateErrand)
+			r.Delete("/", m.handleDeleteErrand)
+			r.Get("/events", m.handleListErrandEvents)
+			r.Post("/status", m.handleErrandStatus)
+			r.Post("/comments", m.handleErrandComment)
 		})
 	})
 

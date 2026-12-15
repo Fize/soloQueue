@@ -422,6 +422,9 @@ func (s *Stack) OnSettingsChange(settings config.Settings) error {
 	newToolsCfg.PlanDir = s.ToolsCfg.PlanDir
 	newToolsCfg.CronStore = s.ToolsCfg.CronStore
 	newToolsCfg.CronScheduler = s.ToolsCfg.CronScheduler
+	newToolsCfg.ErrandStore = s.ToolsCfg.ErrandStore
+	newToolsCfg.ErrandDirectory = s.ToolsCfg.ErrandDirectory
+	newToolsCfg.ErrandSettings = s.ToolsCfg.ErrandSettings
 	newToolsCfg.Logger = s.ToolsCfg.Logger
 	newToolsCfg.Executor = s.Executor
 	newToolsCfg.WorkDir = s.ToolsCfg.WorkDir

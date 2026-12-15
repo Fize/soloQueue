@@ -99,11 +99,12 @@ export async function cancelSession(sessionId: string): Promise<void> {
 
 export async function createL2Session(
   group: string,
-  workDir?: string
+  workDir?: string,
+  projectId?: string
 ): Promise<CreateL2SessionResponse> {
   return request<CreateL2SessionResponse>('/session/l2', {
     method: 'POST',
-    body: JSON.stringify({ group, work_dir: workDir || '' }),
+    body: JSON.stringify({ group, work_dir: workDir || '', project_id: projectId || '' }),
   })
 }
 

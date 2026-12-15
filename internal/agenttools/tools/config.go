@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/cron"
+	"github.com/xiaobaitu/soloqueue/internal/errand"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/memory/engine"
 	"github.com/xiaobaitu/soloqueue/internal/team/store"
@@ -149,6 +150,13 @@ type Config struct {
 	// only the interactive L1 session sets it. Cron executions, factory-created
 	// L2/L3 agents, and skill forks must leave it false.
 	ManageCron bool
+
+	// ── Errands ──────────────────────────────────────────────────────
+	// The errand store is shared runtime state. manage_errands is not part of
+	// BuildBase: only the interactive L1 builder registers it.
+	ErrandStore     *errand.Store
+	ErrandDirectory *errand.Directory
+	ErrandSettings  ErrandSettings
 
 	// ── Image generation ─────────────────────────────────────
 	// ImageModels lists image generation/editing models. If any model has Enabled set, ImageTool is registered.

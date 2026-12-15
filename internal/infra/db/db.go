@@ -19,7 +19,7 @@ import (
 
 // schemaVersion is written to PRAGMA user_version as a marker that the
 // snapshot migration has completed.
-const schemaVersion = 27
+const schemaVersion = 28
 
 // DB wraps a shared *sql.DB together with a write mutex used to serialize
 // writes across all logical stores that share the same underlying SQLite
@@ -402,6 +402,52 @@ CREATE TABLE IF NOT EXISTS channel_senders (
 	updated_at TEXT NOT NULL DEFAULT (datetime('now')),
 	PRIMARY KEY (target_id, channel_type)
 );
+
+-- errands: work handed to agents (docs/errands.md). Status changes go through
+-- the transition table in internal/errand; events are removed by the store
+-- because foreign keys are not enforced by this driver configuration.
+CREATE TABLE IF NOT EXISTS errands (
+	id TEXT PRIMARY KEY,
+	parent_id TEXT NOT NULL DEFAULT '',
+	title TEXT NOT NULL CHECK(length(trim(title)) > 0),
+	notes TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'inbox' CHECK(status IN
+		('inbox','todo','doing','blocked','waiting_user','takeover','paused','done','cancelled')),
+	priority INTEGER NOT NULL DEFAULT 0,
+	due_at TEXT,
+	project_id TEXT NOT NULL DEFAULT '',
+	target_team TEXT NOT NULL DEFAULT '',
+	session_id TEXT NOT NULL DEFAULT '',
+	base_ref TEXT NOT NULL DEFAULT '',
+	base_commit TEXT NOT NULL DEFAULT '',
+	branch TEXT NOT NULL DEFAULT '',
+	worktree_path TEXT NOT NULL DEFAULT '',
+	worktree_state TEXT NOT NULL DEFAULT 'none' CHECK(worktree_state IN ('none','ready','removed')),
+	source TEXT NOT NULL DEFAULT 'local',
+	external_id TEXT NOT NULL DEFAULT '',
+	external_url TEXT NOT NULL DEFAULT '',
+	source_state TEXT NOT NULL DEFAULT 'active' CHECK(source_state IN ('active','completed','removed')),
+	origin TEXT NOT NULL DEFAULT 'user' CHECK(origin IN ('user','sync','agent')),
+	lease_until TEXT,
+	stall_count INTEGER NOT NULL DEFAULT 0,
+	finished_at TEXT,
+	last_synced_at TEXT,
+	created_at TEXT NOT NULL DEFAULT (datetime('now')),
+	updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_errands_source_ext ON errands(source, external_id) WHERE external_id != '';
+CREATE INDEX IF NOT EXISTS idx_errands_status ON errands(status, priority DESC, due_at, created_at);
+
+CREATE TABLE IF NOT EXISTS errand_events (
+	id TEXT PRIMARY KEY,
+	errand_id TEXT NOT NULL,
+	at TEXT NOT NULL DEFAULT (datetime('now')),
+	actor TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	body TEXT NOT NULL DEFAULT '',
+	run_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_errand_events_errand ON errand_events(errand_id, at);
 `
 
 // migrate applies the schema snapshot on every startup.

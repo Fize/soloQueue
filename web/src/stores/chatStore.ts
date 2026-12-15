@@ -81,11 +81,12 @@ interface ChatState {
     group: string,
     workDir?: string,
     model?: SessionModelSelection | null,
+    projectId?: string,
   ) => Promise<string | null>
   deleteL2Session: (id: string) => Promise<void>
   setActiveSession: (id: string) => void
   /** Creates a client-side placeholder session and returns its id. */
-  beginDraft: (group: string, projectPath?: string) => string
+  beginDraft: (group: string, projectPath?: string, projectId?: string) => string
   /** Keeps a model chosen before the placeholder's session exists; null clears it. */
   setDraftModel: (id: string, selection: SessionModelSelection | null) => void
   /** Keeps a model chosen while no chat exists yet; null clears it. */
@@ -269,9 +270,14 @@ export const useChatStore = create<ChatState>((set) => ({
     return inflightSessionsLoad
   },
 
-  createL2Session: async (group: string, workDir?: string, model?: SessionModelSelection | null) => {
+  createL2Session: async (
+    group: string,
+    workDir?: string,
+    model?: SessionModelSelection | null,
+    projectId?: string,
+  ) => {
     try {
-      const info = await createL2Session(group, workDir || '')
+      const info = await createL2Session(group, workDir || '', projectId)
       const session: ChatSession = {
         id: `l2:${info.id}`,
         type: 'l2',
@@ -279,6 +285,7 @@ export const useChatStore = create<ChatState>((set) => ({
         group: info.group,
         agent_name: info.agent_name,
         project_path: info.project_path || workDir || '',
+        project_id: info.project_id || projectId || undefined,
         design_dir: info.design_dir || '',
         createdAt: info.created_at,
         last_active_at: info.created_at,
@@ -308,7 +315,7 @@ export const useChatStore = create<ChatState>((set) => ({
     }
   },
 
-  beginDraft: (group: string, projectPath?: string) => {
+  beginDraft: (group: string, projectPath?: string, projectId?: string) => {
     const now = new Date().toISOString()
     const draft: ChatSession = {
       id: newDraftSessionId(),
@@ -316,6 +323,7 @@ export const useChatStore = create<ChatState>((set) => ({
       name: '',
       group,
       project_path: projectPath || '',
+      project_id: projectId || undefined,
       createdAt: now,
       last_active_at: now,
       draft: true,

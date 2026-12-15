@@ -48,6 +48,8 @@ export function isRetiredTeam(group: string | undefined, groupNames: string[]): 
 export interface NewChatContext {
   group: string
   projectPath: string
+  /** Registered project at projectPath, when there is one. */
+  projectId?: string
 }
 
 /**
@@ -67,6 +69,7 @@ export function resolveNewChatContext(
   return {
     group: defaultTeamForProject(projectPath, groupNames, sessions) ?? groupNames[0],
     projectPath,
+    projectId: projectPath ? projects.find((p) => pathsMatch(p.path, projectPath))?.id : undefined,
   }
 }
 

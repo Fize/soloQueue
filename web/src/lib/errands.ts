@@ -1,0 +1,120 @@
+import type { Errand, ErrandStatus } from '@/types'
+
+// Client-side view of the errand lifecycle (internal/errand/transition.go).
+// The server stays authoritative: these helpers only decide which buttons to
+// offer, and every change still goes through the transition table.
+
+export type ErrandSection = 'attention' | 'active' | 'queued' | 'inbox' | 'paused' | 'closed'
+
+export const SECTION_ORDER: ErrandSection[] = ['attention', 'active', 'queued', 'inbox', 'paused', 'closed']
+
+export function sectionOf(status: ErrandStatus): ErrandSection {
+  switch (status) {
+    case 'waiting_user':
+    case 'blocked':
+      return 'attention'
+    case 'doing':
+    case 'takeover':
+      return 'active'
+    case 'todo':
+      return 'queued'
+    case 'inbox':
+      return 'inbox'
+    case 'paused':
+      return 'paused'
+    case 'done':
+    case 'cancelled':
+      return 'closed'
+  }
+}
+
+/** Groups errands by section, keeping the server order inside each section. */
+export function groupErrands(errands: Errand[]): Record<ErrandSection, Errand[]> {
+  const groups: Record<ErrandSection, Errand[]> = {
+    attention: [],
+    active: [],
+    queued: [],
+    inbox: [],
+    paused: [],
+    closed: [],
+  }
+  for (const e of errands) groups[sectionOf(e.status)].push(e)
+  // waiting_user first: only the user can unblock it.
+  groups.attention.sort((a, b) => Number(b.status === 'waiting_user') - Number(a.status === 'waiting_user'))
+  return groups
+}
+
+export function isTerminal(status: ErrandStatus): boolean {
+  return status === 'done' || status === 'cancelled'
+}
+
+export function isAssigned(e: Pick<Errand, 'project_id' | 'target_team'>): boolean {
+  return !!e.project_id && !!e.target_team
+}
+
+export type ErrandAction = 'queue' | 'resume' | 'takeover' | 'pause' | 'toInbox' | 'done' | 'cancel' | 'reopen'
+
+export const ACTION_TARGET: Record<ErrandAction, ErrandStatus> = {
+  queue: 'todo',
+  resume: 'doing',
+  takeover: 'takeover',
+  pause: 'paused',
+  toInbox: 'inbox',
+  done: 'done',
+  cancel: 'cancelled',
+  reopen: 'todo',
+}
+
+/** Status changes the user may make, mirroring the server's table and guards. */
+export function userActions(e: Errand): ErrandAction[] {
+  const started = !!e.session_id
+  const assigned = isAssigned(e)
+  switch (e.status) {
+    case 'inbox':
+      return [...(assigned ? (['queue'] as const) : []), 'pause', 'done', 'cancel']
+    case 'todo':
+      return ['toInbox', 'pause', 'done', 'cancel']
+    case 'doing':
+      return ['takeover', 'pause', 'done', 'cancel']
+    case 'blocked':
+      return ['takeover', 'pause', 'done', 'cancel']
+    case 'waiting_user':
+      return [
+        ...(started ? (['resume'] as const) : (['toInbox'] as const)),
+        'takeover',
+        'pause',
+        'done',
+        'cancel',
+      ]
+    case 'takeover':
+      return ['resume', 'pause', 'done', 'cancel']
+    case 'paused':
+      if (started) return ['resume', 'done', 'cancel']
+      return [...(assigned ? (['queue'] as const) : []), 'done', 'cancel']
+    case 'done':
+      return assigned ? ['reopen'] : []
+    case 'cancelled':
+      return []
+  }
+}
+
+/** Running work cannot be deleted; pause or cancel it first. */
+export function canDelete(e: Errand): boolean {
+  return e.status !== 'doing' && e.status !== 'blocked' && e.status !== 'takeover'
+}
+
+/** Route of the chat session that works on the errand, if any. */
+export function errandSessionPath(e: Pick<Errand, 'session_id'>): string | null {
+  if (!e.session_id) return null
+  return `/chat/l2:${e.session_id.replace(/^l2:/, '')}`
+}
+
+/** Parses "09:00-12:00, 13:00-18:00" into trimmed windows. */
+export function parseHoursInput(text: string): string[] {
+  return text
+    .split(/[,，\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
+export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const

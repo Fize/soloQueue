@@ -509,6 +509,7 @@ export function ChatPage() {
           group,
           projectPath || "",
           activeDraft?.model ?? pendingModel,
+          activeDraft?.project_id,
         );
         if (newId) {
           targetSessionId = newId;

@@ -290,6 +290,13 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 		allTools = append(allTools, tools.NewManageRuleTool(b.RT.PromptCfg.GlobalDir,
 			newUserQuoteCheck(func() *ctxwin.ContextWindow { return l1Window }), sessLog))
 	}
+	// Only the interactive L1 manages errands for the user. Scheduled runs,
+	// L2 teams and skill forks never receive this tool.
+	if !isCronBuild {
+		if t := tools.NewManageErrandsTool(sessionToolsCfg); t != nil {
+			allTools = append(allTools, t)
+		}
+	}
 
 	// Skills: use the global registry of installed skills.
 	skillList := b.RT.SkillRegistry.Skills()

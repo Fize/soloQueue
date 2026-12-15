@@ -127,6 +127,18 @@ describe('SessionTree', () => {
     expect(screen.getAllByRole('button', { name: /sessionTree\.newInProject/ })).toHaveLength(2)
   })
 
+  it('places a session by its project id before its path', async () => {
+    // Errand sessions work in a worktree outside the project directory.
+    mocks.chatState.sessions = [
+      { id: 'errand-session', type: 'l2', group: 'alpha', project_id: 'site', project_path: '/wt/errand-1', name: 'Errand' },
+    ]
+    mocks.chatState.activeSessionId = 'errand-session'
+    const { container } = render(renderTree())
+
+    await waitFor(() => expect(row(container, 'errand-session')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'sessionTree.noProject' })).not.toBeInTheDocument()
+  })
+
   it('marks only the chats that are running', async () => {
     mocks.chatState.sessions = [
       { id: 'a', type: 'l2', group: 'alpha', project_path: '/work/app', name: 'A' },
@@ -224,7 +236,7 @@ describe('SessionTree', () => {
     const add = await screen.findByRole('button', { name: 'sessionTree.newInProject app,beta' })
     await user.click(add)
 
-    expect(mocks.chatState.beginDraft).toHaveBeenCalledWith('beta', '/work/app')
+    expect(mocks.chatState.beginDraft).toHaveBeenCalledWith('beta', '/work/app', 'app')
     expect(mocks.chatState.createL2Session).not.toHaveBeenCalled()
   })
 
@@ -234,7 +246,7 @@ describe('SessionTree', () => {
     render(renderTree())
 
     await user.click(await screen.findByRole('button', { name: 'sessionTree.newInProject site,alpha' }))
-    expect(mocks.chatState.beginDraft).toHaveBeenCalledWith('alpha', '/work/site')
+    expect(mocks.chatState.beginDraft).toHaveBeenCalledWith('alpha', '/work/site', 'site')
   })
 
   it('shows the team on a session only when its project mixes teams', async () => {

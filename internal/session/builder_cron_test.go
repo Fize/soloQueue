@@ -10,6 +10,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/agent/agenttest"
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/tools"
 	"github.com/xiaobaitu/soloqueue/internal/cron"
+	"github.com/xiaobaitu/soloqueue/internal/errand"
 	sqlitedb "github.com/xiaobaitu/soloqueue/internal/infra/db"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
 )
@@ -26,6 +27,7 @@ func TestBuildL1ForCronCreatesIsolatedEquivalentSessions(t *testing.T) {
 	toolsCfg := rt.ReadToolsCfg()
 	toolsCfg.CronStore = cronStore
 	toolsCfg.CronScheduler = cron.NewScheduler(cronStore, nil, nil)
+	toolsCfg.ErrandStore = errand.NewStore(cronDB)
 	rt.SetToolsCfg(toolsCfg)
 	builder := NewBuilder(rt, workDir, cfg, false)
 	t.Cleanup(func() {
@@ -40,6 +42,9 @@ func TestBuildL1ForCronCreatesIsolatedEquivalentSessions(t *testing.T) {
 	}
 	if !hasToolSpec(permanentAgent, "manage_cron") {
 		t.Fatal("permanent L1 missing manage_cron")
+	}
+	if !hasToolSpec(permanentAgent, "manage_errands") {
+		t.Fatal("permanent L1 missing manage_errands")
 	}
 	if hasToolSpec(permanentAgent, "SubmitCronResult") {
 		t.Fatal("permanent L1 must not expose SubmitCronResult")
@@ -99,6 +104,9 @@ func TestBuildL1ForCronCreatesIsolatedEquivalentSessions(t *testing.T) {
 		if hasToolSpec(a, "manage_cron") {
 			t.Fatal("temporary L1 must not manage scheduled tasks")
 		}
+		if hasToolSpec(a, "manage_errands") {
+			t.Fatal("temporary L1 must not manage errands")
+		}
 		payload := cronSession.ContextWindow().BuildPayload()
 		if len(payload) != 1 || payload[0].Role != string(ctxwin.RoleSystem) || payload[0].Content != rt.SystemPrompt {
 			t.Fatalf("temporary L1 context replayed permanent state: %+v", payload)
@@ -119,7 +127,7 @@ func TestBuildL2ForCronGivesOnlyTheLeaderTheResultTool(t *testing.T) {
 	rt.AllTemplates = []agent.AgentTemplate{{ID: "leader", Group: "dev", IsLeader: true, SystemPrompt: "System"}}
 	// ManageCron is on so the test proves cron builds strip it.
 	rt.AgentFactory = agent.NewDefaultFactory(rt.AgentRegistry, &agenttest.FakeLLM{},
-		tools.Config{CronStore: cronStore, CronScheduler: cronScheduler, ManageCron: true}, nil, agent.WithWorkDir(workDir))
+		tools.Config{CronStore: cronStore, CronScheduler: cronScheduler, ManageCron: true, ErrandStore: errand.NewStore(cronDB)}, nil, agent.WithWorkDir(workDir))
 	builder := NewBuilder(rt, workDir, cfg, false)
 
 	s, err := builder.BuildL2ForCron(context.Background(), "task-1", "dev", filepath.Join(workDir, "logs", "cron", "task-1"))
@@ -134,5 +142,8 @@ func TestBuildL2ForCronGivesOnlyTheLeaderTheResultTool(t *testing.T) {
 	}
 	if hasToolSpec(leader, "manage_cron") {
 		t.Fatal("cron L2 leader must not manage scheduled tasks")
+	}
+	if hasToolSpec(leader, "manage_errands") {
+		t.Fatal("L2 leader must not manage errands")
 	}
 }

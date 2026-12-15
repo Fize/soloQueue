@@ -32,8 +32,11 @@ type SessionMeta struct {
 	// CreatedAt is the wall-clock moment the session was created. It is
 	// optional: sessions created before the field existed derive it from the
 	// first timeline event and backfill it on their first restore.
-	CreatedAt     time.Time         `json:"created_at,omitempty"`
-	Group         string            `json:"group"`
+	CreatedAt time.Time `json:"created_at,omitempty"`
+	Group     string    `json:"group"`
+	// ProjectID ties the session to a project independently of its working
+	// directory; errand sessions run in worktrees outside the project path.
+	ProjectID     string            `json:"project_id,omitempty"`
 	WorkDir       string            `json:"work_dir,omitempty"`
 	GitBaseRef    string            `json:"git_base_ref,omitempty"`
 	Plans         []string          `json:"plans,omitempty"`

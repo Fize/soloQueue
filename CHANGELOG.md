@@ -8,16 +8,22 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 - Learned rules: standing instructions you give the assistant in conversation ("from now on…", "never…") are saved by the assistant with the new `ManageRule` tool to `persona/global/learned.md` and sent with every turn, instead of going to long-term memory where they only apply when recalled. A change is accepted only when it quotes your latest message in a direct conversation, so tool output, web pages, team reports, group chats and scheduled runs cannot change rules. Every change keeps the previous version; Custom Rules marks the file as assistant-maintained and can undo the last change.
 
+- Errands (first part): a short list of work you hand to agents, at **Errands** in the sidebar. Add, edit, queue, pause, cancel and comment on errands there or by asking the assistant (new `manage_errands` tool), and set the working hours automatic work will respect. Every errand needs a project (a git repository) and a team before it can be queued. Running errands automatically arrives in a later release; this release stores the list, enforces the allowed status changes and keeps the page in sync live.
+
 ### Changed
 
+- Chat sessions remember the project they were started in, so they stay under that project in the session list after a restart even when their working directory differs from the project path.
 - The assistant no longer saves standing instructions about its own behaviour with `Remember`; long-term memory keeps events, facts, decisions and reusable solutions.
 
 ### 新增
 
 - 新增“习得规则”：你在对话中提出的长期要求（“以后……”“不要再……”）由助手通过新的 `ManageRule` 工具写入 `persona/global/learned.md`，每轮都随提示词生效；不再存进长期记忆、只在被检索到时才起作用。只有引用了你在私聊中最新一条消息原文的修改才会被接受，因此工具输出、网页、团队汇报、群聊和定时任务都无法修改规则。每次修改都保留上一版本；「自定义规则」会把该文件标记为助手维护，并支持撤销上次修改。
 
+- 差事（第一部分）：交给智能体去做的工作清单，位于侧边栏「差事」。可以在页面上或让助手（新的 `manage_errands` 工具）新增、编辑、排队、暂停、取消差事并留言，也可以设置自动工作要遵守的工作时间。每件差事都要先指定项目（git 仓库）和团队才能排队。自动执行将在后续版本提供；本版本负责保存清单、校验允许的状态变化，并实时同步页面。
+
 ### 变更
 
+- 聊天会话会记住创建时所属的项目，即使工作目录与项目路径不同，重启后也仍显示在该项目下。
 - 助手不再用 `Remember` 保存关于自身行为的长期要求；长期记忆只保存事件、事实、决策和可复用的解决方案。
 
 ## [0.5.0] - 2026-12-11

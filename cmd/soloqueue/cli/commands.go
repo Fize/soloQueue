@@ -22,6 +22,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/channel/wechat"
 	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/cron"
+	"github.com/xiaobaitu/soloqueue/internal/errand"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/memory/engine"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
@@ -166,6 +167,15 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 			toolsCfg := rt.ReadToolsCfg()
 			toolsCfg.CronStore = cronStore
 			toolsCfg.CronScheduler = cronScheduler
+
+			// Errands: the list, its project/team directory and settings are
+			// shared; only the interactive L1 registers manage_errands.
+			errandStore := errand.NewStore(rt.SharedDB)
+			errandDir := &errand.Directory{Teams: rt.TeamStore}
+			errandStore.SetProjectChecker(errandDir.CheckProject)
+			toolsCfg.ErrandStore = errandStore
+			toolsCfg.ErrandDirectory = errandDir
+			toolsCfg.ErrandSettings = cfg
 			rt.SetToolsCfg(toolsCfg)
 			rt.AgentFactory.SetToolsConfig(toolsCfg)
 
@@ -257,6 +267,7 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 					return rt.OnSettingsChange(candidate)
 				}),
 				server.WithSharedDB(rt.SharedDB),
+				server.WithErrands(errandStore, errandDir),
 				server.WithEmbeddingManager(rt.Embedding),
 				server.WithClassifierManager(rt.Classifier),
 				server.WithPersonaRefresh(mgr.ReflectNow),
@@ -287,6 +298,9 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 			wsHub := server.NewHub(mux)
 			mux.SetHub(wsHub)
 			go wsHub.Run()
+
+			// Errand changes refresh every client's list and status bars.
+			errandStore.OnChange(wsHub.BroadcastErrandChange)
 
 			// Wire cron task start/complete notifications to WebSocket.
 			cronScheduler.OnTaskStart = func(taskID, taskTitle string) {

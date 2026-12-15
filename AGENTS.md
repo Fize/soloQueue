@@ -94,6 +94,7 @@ Other subcommands: `version`.
 - Timeline JSONL: `~/.soloqueue/logs/timelines/`
 - Task level persistence: `logs/timelines/l2-<id>/level` — stores last routing level so restarted sessions preserve task context (prevents "这个功能做完了吗" being misclassified as L0)
 - Shared SQLite: `~/.soloqueue/soloqueue.db`
+- Errands: tables `errands` / `errand_events` in the shared SQLite; `errands` section of `settings.yaml` (enabled, work hours/days, dispatch interval, parallelism). Every status change goes through `errand.CanTransition`; see [docs/errands.md](docs/errands.md)
 - Config loading order (low→high priority): compiled defaults → `settings.yaml`
 - Ignored by git: `.soloqueue/`, `.codebuddy/`, `.envsoloqueue`, `logs/`
 
@@ -145,6 +146,7 @@ internal/agenttools/tools native tool implementations + tool execution engine
 internal/channel/       shared channel contracts plus QQ and WeChat implementations
 internal/config/        hot-reload config (YAML schema + settings)
 internal/cron/          cron-based scheduled task execution
+internal/errand/        errands (差事): store, transition table, project/team directory (docs/errands.md)
 internal/iface/         shared interfaces (breaks agent↔tools cycle)
 internal/infra/         technical infrastructure (db, logger, telemetry, workdir)
 internal/infra/db/      SQLite wrapper + schema migrations

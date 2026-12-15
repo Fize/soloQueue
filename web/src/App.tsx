@@ -27,6 +27,7 @@ const AgentDetailPage = lazy(() =>
   import('@/components/AgentDetailPage').then((m) => ({ default: m.AgentDetailPage }))
 )
 const CronPage = lazy(() => import('@/components/CronPage').then((m) => ({ default: m.CronPage })))
+const ErrandsPage = lazy(() => import('@/components/ErrandsPage').then((m) => ({ default: m.ErrandsPage })))
 const SettingsLayout = lazy(() =>
   import('@/components/SettingsLayout').then((m) => ({ default: m.SettingsLayout }))
 )
@@ -164,7 +165,7 @@ function App() {
         navigate('/chat')
         return
       }
-      navigate(`/chat/${beginDraft(ctx.group, ctx.projectPath)}`)
+      navigate(`/chat/${beginDraft(ctx.group, ctx.projectPath, ctx.projectId)}`)
     } catch {
       navigate('/chat')
     }
@@ -356,6 +357,7 @@ function App() {
                   <Route path="/chat/:sessionId?" element={<ChatPage />} />
                   <Route path="/agents/:id" element={<AgentDetailPage />} />
                   <Route path="/cron" element={<CronPage />} />
+                  <Route path="/errands" element={<ErrandsPage />} />
                   <Route
                     path="/stats"
                     element={

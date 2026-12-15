@@ -12,6 +12,7 @@ import { useRuntimeStore, runtimeSessionId } from '@/stores/runtimeStore'
 import { useAgentStore } from '@/stores/agentStore'
 import { useConnectionStore } from '@/stores/connectionStore'
 import { useChatStore } from '@/stores/chatStore'
+import { useErrandStore } from '@/stores/errandStore'
 import {
   isTranscriptLive,
   setTranscriptTransport,
@@ -250,6 +251,19 @@ class WebSocketManager {
       case 'notification': {
         const { notification } = msg
         if (notification) this.handlers.notification.forEach((h) => h(notification))
+        return
+      }
+      case 'errand_updated': {
+        const change = msg.errand
+        if (!change) return
+        void useErrandStore.getState().applyChange(change)
+        // The Runner creates errand sessions on the server; the tree only
+        // learns about them from a reload.
+        const chat = useChatStore.getState()
+        const sessionId = change.session_id ? `l2:${change.session_id.replace(/^l2:/, '')}` : ''
+        if (sessionId && !chat.sessions.some((s) => s.id === sessionId)) {
+          void chat.loadSessions()
+        }
         return
       }
     }

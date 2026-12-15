@@ -260,6 +260,7 @@ func (m *Mux) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		Group           string `json:"group,omitempty"`
 		AgentName       string `json:"agent_name,omitempty"`
 		AgentInstanceID string `json:"agent_instance_id,omitempty"`
+		ProjectID       string `json:"project_id,omitempty"`
 		ProjectPath     string `json:"project_path,omitempty"`
 		// DesignDir is the absolute path to the design assets directory for this
 		// session. For project sessions: <project_path>/.soloqueue/design/.
@@ -366,6 +367,7 @@ func (m *Mux) handleListSessions(w http.ResponseWriter, r *http.Request) {
 				Group:           info.Group,
 				AgentName:       m.leaderAgentName(r.Context(), info.Group),
 				AgentInstanceID: info.AgentInstanceID,
+				ProjectID:       info.ProjectID,
 				ProjectPath:     info.WorkDir,
 				DesignDir:       resolveDesignDir(info.WorkDir, info.Group),
 				CreatedAt:       info.CreatedAt,
@@ -464,6 +466,7 @@ func (m *Mux) handleListSessions(w http.ResponseWriter, r *http.Request) {
 				Name:         name,
 				Group:        group,
 				AgentName:    m.leaderAgentName(r.Context(), group),
+				ProjectID:    loaded.ProjectID,
 				ProjectPath:  projectPath,
 				DesignDir:    resolveDesignDir(projectPath, group),
 				CreatedAt:    createdAt,
@@ -502,8 +505,9 @@ func (m *Mux) handleCreateL2Session(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Group   string `json:"group"`
-		WorkDir string `json:"work_dir"`
+		Group     string `json:"group"`
+		ProjectID string `json:"project_id"`
+		WorkDir   string `json:"work_dir"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -515,7 +519,7 @@ func (m *Mux) handleCreateL2Session(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id := uuid.New().String()
-	info, err := m.l2Store.Create(r.Context(), id, req.Group, "", req.WorkDir)
+	info, err := m.l2Store.Create(r.Context(), id, req.Group, strings.TrimSpace(req.ProjectID), req.WorkDir)
 	if err != nil {
 		m.writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
@@ -530,6 +534,7 @@ func (m *Mux) handleCreateL2Session(w http.ResponseWriter, r *http.Request) {
 		"name":         info.Name,
 		"group":        info.Group,
 		"agent_name":   m.leaderAgentName(r.Context(), info.Group),
+		"project_id":   info.ProjectID,
 		"project_path": info.WorkDir,
 		"design_dir":   designDir,
 		"created_at":   info.CreatedAt,

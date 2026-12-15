@@ -161,10 +161,14 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
     fetchLiveAgents()
   }, [backendRunning])
 
-  const projectKeyForPath = useCallback(
-    (path?: string) => {
-      if (!path) return NO_PROJECT_KEY
-      const proj = data.projects.find((p) => pathsMatch(path, p.path))
+  // A session's registered project wins; the path is the fallback for
+  // sessions created before project ids were recorded. Errand sessions work in
+  // a worktree outside the project directory, so only the id places them.
+  const projectKeyFor = useCallback(
+    (s: Pick<ChatSession, 'project_id' | 'project_path'>) => {
+      if (s.project_id && data.projects.some((p) => p.id === s.project_id)) return s.project_id
+      if (!s.project_path) return NO_PROJECT_KEY
+      const proj = data.projects.find((p) => pathsMatch(s.project_path!, p.path))
       return proj ? proj.id : NO_PROJECT_KEY
     },
     [data.projects]
@@ -176,7 +180,7 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
     const l2 = allSessions.filter((s) => s.type === 'l2')
     const byKey: Record<string, ChatSession[]> = {}
     for (const s of l2) {
-      const key = projectKeyForPath(s.project_path)
+      const key = projectKeyFor(s)
       if (!byKey[key]) byKey[key] = []
       byKey[key].push(s)
     }
@@ -191,7 +195,7 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
       result.push({ key: NO_PROJECT_KEY, project: null, sessions: byKey[NO_PROJECT_KEY] })
     }
     return result
-  }, [allSessions, data.projects, projectKeyForPath])
+  }, [allSessions, data.projects, projectKeyFor])
 
   // On active session change: open its project and collapse the others.
   // Preserves each bucket's own "show all" flag.
@@ -203,9 +207,9 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
     if (allSessions.length === 0) return
     const s = allSessions.find((x) => x.id === activeSessionId)
     if (!s) return
-    const activeKey = projectKeyForPath(s.project_path)
+    const activeKey = projectKeyFor(s)
     // Wait for the project list before deciding a session has no project.
-    if (activeKey === NO_PROJECT_KEY && s.project_path && data.projects.length === 0) return
+    if (activeKey === NO_PROJECT_KEY && (s.project_path || s.project_id) && data.projects.length === 0) return
     const focusedPath = `${activeSessionId}:${activeKey}`
     if (focusedSessionPathRef.current === focusedPath) return
     focusedSessionPathRef.current = focusedPath
@@ -233,7 +237,7 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
         el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
       }
     })
-  }, [activeSessionId, allSessions, buckets, data.projects.length, projectKeyForPath])
+  }, [activeSessionId, allSessions, buckets, data.projects.length, projectKeyFor])
 
   // Unstarted new chats are labelled differently from an already-started
   // session whose title has not been generated yet.
@@ -270,10 +274,8 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
 
   const sessionsInProject = useCallback(
     (proj: Project) =>
-      allSessions.filter(
-        (s) => s.type === 'l2' && !!s.project_path && pathsMatch(s.project_path, proj.path)
-      ),
-    [allSessions]
+      allSessions.filter((s) => s.type === 'l2' && projectKeyFor(s) === proj.id),
+    [allSessions, projectKeyFor]
   )
 
   const confirmDeleteProject = useCallback(async () => {
@@ -341,7 +343,7 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
       if (!team) return
       // No backend call: the session is created when the first message is sent,
       // so an abandoned new chat disappears without leaving anything behind.
-      const draftId = beginDraft(team, proj.path)
+      const draftId = beginDraft(team, proj.path, proj.id)
       setExpandedProjects((prev) => (prev[proj.id] ? prev : { ...prev, [proj.id]: true }))
       navigate(`/chat/${draftId}`)
     },
