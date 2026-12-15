@@ -99,7 +99,7 @@ All transition rules live in one transition table in the store layer, checked by
 | Actor | Allowed transitions |
 | --- | --- |
 | User (Web Console, `manage_errands`) | every user transition in the diagram, plus moving to `paused` / `done` / `cancelled` |
-| Dispatcher (`dispatch_errands`) | `inbox→todo`, `inbox→waiting_user`, `blocked→doing`, `blocked→waiting_user` |
+| Dispatcher (`dispatch_errands`) | `inbox→todo`, `inbox→waiting_user`, `inbox→cancelled` (split only), `blocked→doing`, `blocked→waiting_user` |
 | Runner | `todo→doing`, `doing→blocked` (stall guard), `→takeover` when the user messages the session |
 | L2 (`report_errand`) | `doing→done`, `doing→blocked` |
 | Sync (`sync_errands`) | create as `inbox`; on reconcile `inbox` / `todo` → `cancelled` |
@@ -253,12 +253,22 @@ After each turn:
   - Housekeeping: check whether `done` errand branches have been merged into `base_ref`, and clean up their worktrees (section 9). Implemented in P3 by the Runner instead.
 - Answers to L2 must be conservative: anything involving user preference, external publication, data deletion, or spending money is escalated to the user.
 
+**P4 implementation notes** (where the build differs from the plan above):
+
+- **A lean headless agent, not the L1.** Each pass builds a fresh session (`Builder.BuildErrandDispatcher`) on the default model with its own short system prompt and only `Read`, `Grep`, `Glob` and `dispatch_errands`: it can look at a project or worktree but cannot change files, run commands, delegate, or manage errands as the user. The project and team catalog (with descriptions) and the errands to decide are in the pass prompt, built by Go (`DispatchPrompt`). Errand text is wrapped in `<errand>` blocks and declared data. Logs go to `logs/errands/dispatcher/<run_id>/`; they are not shown in the Web Console yet. A pass times out after 15 minutes.
+- **When it runs**: at start-up, every `dispatch_interval`, and 5 seconds after an errand enters `inbox` or `blocked`, within working hours and only while errands are enabled. With nothing to decide no LLM call is made. A failed pass escalates nothing and pauses store-triggered passes until the next interval.
+- **Go decides what the model leaves.** An errand still `inbox` or `blocked` after a successful pass is escalated to the user. After 3 Dispatcher answers since the user last acted on an errand, its next block goes to the user without asking the model, so the Dispatcher and the agent cannot talk in circles.
+- **`dispatch_errands`** offers `get`, `triage`, `split`, `answer` and `escalate` (no `list`: the prompt lists the work). `split` creates 2–8 `inbox` children (`origin=agent`, `parent_id` set, inheriting priority, due date, project, team and notes) and cancels the parent with a note; the transition table gives the Dispatcher `inbox→cancelled` for this alone. **A part is never split again**, which keeps splitting to one level.
+- **Answers** are `answer` events; the Runner passes them on in its next continuation, shown in the chat with the sender "Dispatcher". **Any move into `doing`** (an answer, a reply, a resume) resets `stall_count`.
+- **Notification**: whenever an errand starts waiting for the user, whichever actor moved it, the Web Console gets an `errand_needs_user` notification (a browser system notification, like scheduled tasks) and the L1 notify channel gets the question when one is configured.
+- Merged-branch housekeeping is done by the Runner (P3), not the Dispatcher.
+
 ## 8. Tools and permissions
 
 | Tool | Registered for | Config switch | Actions |
 | --- | --- | --- | --- |
 | `manage_errands` | interactive L1 | `ManageErrands` | add, list, get, update, set_status, comment, set_work_hours, cleanup_worktree |
-| `dispatch_errands` | Dispatcher L1 | `DispatchErrands` | list, get, triage, split, answer, escalate |
+| `dispatch_errands` | Dispatcher L1 | bound to one Dispatcher pass | get, triage, split, answer, escalate |
 | `report_errand` | L2 in an errand session | `ErrandBinding{ID}` | progress, done, blocked; only on the bound errand |
 | `sync_errands` | cron sessions | `SyncErrands` | upsert, reconcile, list (its own source only) |
 
@@ -322,7 +332,7 @@ WS events: `errand_updated` with `{id, status, session_id, deleted}` (refreshes 
 | P1 ✅ | tables, store, transition table, `manage_errands`, REST/WS, errands page, working-hours config; fix session meta not persisting `project_id`; `SessionTree` grouping by `project_id` | items mentioned in chat appear on the errands page; status and hour changes take effect; illegal transitions are rejected; sessions stay under their project after a restart |
 | P2 ✅ | Runner, worktree management (create, reuse, recreate, repository lock, `worktree_setup`), errand session creation (`Create`, meta pre-write, `Activate`) and binding, `OriginErrand` and frontend source display, `report_errand`, continuation (`WithRejectBusyQueue`, continuation does not touch activity), explicit cancellation, working hours, restart recovery, `errand_updated` triggering a session list refresh | with project and team set manually, an errand runs to `done` in its own worktree and a visible L2 session, and an open page shows the work live; two errands run in parallel in the same project |
 | P3 ✅ | interjection hook in `handleChatSend` (move to `takeover`, cancel and wait for the in-flight turn), Stop in an errand session moving to `takeover`, one-click resume, session status bar, merge / push / cleanup, automatic cleanup | automatic work stops as soon as the user interjects and the user's message does not queue; work continues after resume; worktrees are cleaned up after merge |
-| P4 | Dispatcher L1: triage, split, `blocked` handling, escalation and notification, stall guard | `inbox` entries are triaged automatically; L2 questions are answered by L1 first and reach the user only when it cannot decide |
+| P4 ✅ | Dispatcher L1: triage, split, `blocked` handling, escalation and notification, stall guard | `inbox` entries are triaged automatically; L2 questions are answered by L1 first and reach the user only when it cannot decide |
 | P5 | `sync_errands`, cron sync templates, reconciliation | ten syncs from Google Tasks MCP produce no duplicates; source deletions are handled per the rules |
 
 Each phase can be merged and used on its own. Each phase also updates this document (both languages), `AGENTS.md`, and both language sections of `[Unreleased]` in `CHANGELOG.md`.

@@ -341,6 +341,38 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 			})
 			errandRunner.Start()
 
+			// The Dispatcher triages inbox errands and answers or escalates
+			// blocked ones in headless sessions; the user hears about every
+			// errand that starts waiting for them.
+			errandDispatcher := errand.NewDispatcher(errand.DispatcherOptions{
+				Store:   errandStore,
+				Host:    session.NewErrandDispatchHost(builder, errandStore, errandDir),
+				Catalog: errandDir.Catalog,
+				Settings: func() errand.DispatcherSettings {
+					c := cfg.Get().Errands.Normalized()
+					schedule, err := c.Schedule()
+					if err != nil {
+						return errand.DispatcherSettings{}
+					}
+					interval, err := time.ParseDuration(c.DispatchInterval)
+					if err != nil {
+						interval = 10 * time.Minute
+					}
+					return errand.DispatcherSettings{Enabled: c.Enabled, InHours: schedule.Contains, Interval: interval}
+				},
+				NeedsUser: func(e *errand.Errand, question string) {
+					wsHub.SendCodedNotification("errand", "warning", e.Title, "This errand needs you: "+question, "errand_needs_user", question)
+					if l1 := mgr.Session(); l1 != nil {
+						text := fmt.Sprintf("Errand \"%s\" needs you: %s", e.Title, question)
+						if err := l1.SendViaChannel(context.Background(), text); err != nil {
+							log.Debug(logger.CatApp, "errand: notification not sent to channel", "errand", e.ID, "err", err.Error())
+						}
+					}
+				},
+				Logger: log.Slog(),
+			})
+			errandDispatcher.Start()
+
 			// Wire cron task start/complete notifications to WebSocket.
 			cronScheduler.OnTaskStart = func(taskID, taskTitle string) {
 				wsHub.SendNotification("cron", "info", taskTitle, "Starting execution...")
@@ -433,6 +465,7 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
 				runnerCtx, cancelRunner := context.WithTimeout(shutdownCtx, 5*time.Second)
+				errandDispatcher.Stop()
 				errandRunner.Stop(runnerCtx)
 				cancelRunner()
 				_ = srv.Shutdown(shutdownCtx)

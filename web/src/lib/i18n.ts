@@ -1293,6 +1293,7 @@ export const translations = {
     },
     notification: {
       cronDeliveryFailed: 'The result was not delivered: {{detail}}',
+      errandNeedsUser: 'This errand needs you: {{detail}}',
       cronWechatExpired:
         'The task finished, but WeChat rejected the message because the session expired. Send the bot a message to renew it.',
     },
@@ -2891,6 +2892,7 @@ export const translations = {
     },
     notification: {
       cronDeliveryFailed: '任务结果未送达:{{detail}}',
+      errandNeedsUser: '这件差事需要你:{{detail}}',
       cronWechatExpired: '任务已完成,但微信会话已过期,消息被拒绝。请给机器人发一条消息以恢复推送。',
     },
     agent: {

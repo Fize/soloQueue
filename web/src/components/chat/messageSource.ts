@@ -84,8 +84,12 @@ export function describeSource(
     return { sender: t('chat.source.you'), icon: User }
   }
   const name = originName(t, source.origin)
-  // Errand turns are written by the Runner, not by the owner.
-  if (source.origin === 'errand') return { sender: name, icon: ListTodo }
+  // Errand turns are written by the Runner, not by the owner; the ones
+  // carrying the Dispatcher's answer are shown as the Dispatcher's.
+  if (source.origin === 'errand') {
+    const sender = source.sender_name === 'Dispatcher' ? t('errands.actor.dispatcher') : name
+    return { sender, icon: ListTodo }
+  }
   const shared = source.chat_kind === 'group' || source.chat_kind === 'channel'
   let label = name
   if (shared) {

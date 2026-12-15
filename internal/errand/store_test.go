@@ -3,9 +3,11 @@ package errand
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/infra/db"
 )
@@ -414,5 +416,23 @@ func TestSetWorktreeAndStallCount(t *testing.T) {
 	}
 	if err := s.SetStallCount(ctx, "missing", 1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing stall err = %v", err)
+	}
+}
+
+func TestEventsKeepTimeOrderAcrossFractionLengths(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	e := mustCreate(t, s, CreateInput{Title: "x"})
+	// After the creation event; .1 s exactly, so the old format wrote "….1Z".
+	base := time.Now().UTC().Add(time.Hour).Truncate(time.Second).Add(100 * time.Millisecond)
+	for i, at := range []time.Time{base, base.Add(200 * time.Microsecond)} {
+		s.now = func() time.Time { return at }
+		if _, err := s.AppendEvent(ctx, e.ID, ActorRunner, EventDispatch, fmt.Sprint(i), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, _ := s.ListEvents(ctx, e.ID, 0)
+	if got := events[len(events)-2].Body + events[len(events)-1].Body; got != "01" {
+		t.Fatalf("event order = %q, want \"01\"", got)
 	}
 }

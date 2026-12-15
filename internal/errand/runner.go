@@ -53,6 +53,7 @@ const (
 	busyRetryDelay    = time.Minute
 	maxFailureBackoff = 10 * time.Minute
 	runnerSender      = "Errand"
+	dispatcherSender  = "Dispatcher"
 	housekeepInterval = 10 * time.Minute
 )
 
@@ -534,7 +535,7 @@ func (r *Runner) turn(ctx context.Context, e *Errand, first bool, s RunnerSettin
 		ErrandID:      e.ID,
 		SessionID:     e.SessionID,
 		Prompt:        prompt,
-		Sender:        runnerSender,
+		Sender:        r.sender(ctx, e.ID, first),
 		TouchActivity: first,
 		OnStart: func() {
 			if _, err := r.opts.Store.AppendEvent(ctx, e.ID, ActorRunner, EventDispatch, "sent "+kind, ""); err != nil {
@@ -664,7 +665,7 @@ func continuationPrompt(e *Errand, events []Event) string {
 		b.WriteString("The user stepped into this session and has now handed it back. Continue the errand autonomously, taking the conversation above into account.\n\n")
 		writeTask(&b, e)
 		if comments := commentsAfter(events, since); comments != "" {
-			fmt.Fprintf(&b, "\nNew comments since the last message:\n%s", comments)
+			fmt.Fprintf(&b, "\nNew comments and answers since the last message:\n%s", comments)
 		}
 		b.WriteString("\n")
 		b.WriteString(contract)
@@ -672,7 +673,7 @@ func continuationPrompt(e *Errand, events []Event) string {
 	}
 	fmt.Fprintf(&b, "Continue the errand \"%s\".\n", e.Title)
 	if comments := commentsAfter(events, since); comments != "" {
-		fmt.Fprintf(&b, "\nNew comments since the last message:\n%s", comments)
+		fmt.Fprintf(&b, "\nNew comments and answers since the last message:\n%s", comments)
 	}
 	b.WriteString("\nIf the work is finished, commit everything and call report_errand with action \"done\". ")
 	b.WriteString("If you need information or a decision you cannot get yourself, call report_errand with action \"blocked\". ")
@@ -698,6 +699,32 @@ func baseLabel(e *Errand) string {
 		return e.BaseRef + " @ " + short
 	}
 	return short
+}
+
+// sender names who the next message speaks for: the Dispatcher when it is
+// passing on the Dispatcher's answer, otherwise the errand itself.
+func (r *Runner) sender(ctx context.Context, id string, first bool) string {
+	if first {
+		return runnerSender
+	}
+	events, err := r.opts.Store.ListEvents(ctx, id, 0)
+	if err != nil {
+		return runnerSender
+	}
+	since := lastDispatch(events)
+	for i := len(events) - 1; i >= 0; i-- {
+		ev := events[i]
+		if !ev.At.After(since) {
+			break
+		}
+		if ev.Kind == EventAnswer || ev.Kind == EventComment {
+			if ev.Actor == ActorDispatcher {
+				return dispatcherSender
+			}
+			return runnerSender
+		}
+	}
+	return runnerSender
 }
 
 func lastDispatch(events []Event) time.Time {

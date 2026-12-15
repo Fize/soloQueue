@@ -32,6 +32,13 @@ describe('describeSource', () => {
     })
   })
 
+  it('shows the dispatcher as the sender of its answers', () => {
+    expect(describeSource(zh, { origin: 'errand', sender_name: 'Dispatcher' }, true)).toEqual({
+      sender: '调度员',
+      icon: ListTodo,
+    })
+  })
+
   it('omits an unknown sender in a group but not in a direct chat', () => {
     expect(describeSource(zh, { origin: 'qq', chat_kind: 'group' }, false)).toEqual({
       sender: undefined,

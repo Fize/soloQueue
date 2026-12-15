@@ -169,7 +169,12 @@ func scanErrand(r rowScanner) (*Errand, error) {
 	return &e, nil
 }
 
-func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+// timeLayout is fixed width so that times stored as text sort in time order;
+// RFC3339Nano drops trailing zeros, which makes "…05.1Z" sort after
+// "…05.1002Z".
+const timeLayout = "2006-01-02T15:04:05.000000000Z"
+
+func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
 
 func formatNullTime(t *time.Time) any {
 	if t == nil || t.IsZero() {
@@ -522,8 +527,11 @@ func (s *Store) transition(ctx context.Context, id string, to Status, actor Acto
 		if to.Terminal() {
 			finished = formatTime(now)
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE errands SET status = ?, finished_at = ?, updated_at = ? WHERE id = ?`,
-			string(to), finished, formatTime(now), id)
+		// Work handed back (an answer, a reply, a resume) starts a fresh
+		// count of turns without progress.
+		_, err = tx.ExecContext(ctx, `UPDATE errands SET status = ?, finished_at = ?, updated_at = ?,
+			stall_count = CASE WHEN ? THEN 0 ELSE stall_count END WHERE id = ?`,
+			string(to), finished, formatTime(now), to == StatusDoing, id)
 		if err != nil {
 			return fmt.Errorf("errand store: transition: %w", err)
 		}
@@ -597,6 +605,37 @@ func (s *Store) Comment(ctx context.Context, id string, actor Actor, body string
 		return nil, err
 	}
 	return s.Get(ctx, id)
+}
+
+// Answer records an answer to a blocked errand's question and sends it back
+// to work in one transaction. The Runner passes the answer on in its next
+// message to the session.
+func (s *Store) Answer(ctx context.Context, id string, actor Actor, body, runID string) (*Errand, error) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return nil, fmt.Errorf("%w: answer is empty", ErrInvalid)
+	}
+	e, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if e.Status != StatusBlocked || e.SessionID == "" {
+		return nil, fmt.Errorf("%w: only a blocked errand with a session can be answered (it is %s)", ErrTransition, e.Status)
+	}
+	return s.transition(ctx, id, StatusDoing, actor, "answered", func(tx *sql.Tx, now time.Time) error {
+		return insertEvent(ctx, tx, now, id, actor, EventAnswer, body, runID)
+	})
+}
+
+// Escalate hands an errand to the user with a question, in one transaction.
+func (s *Store) Escalate(ctx context.Context, id string, actor Actor, question, runID string) (*Errand, error) {
+	question = strings.TrimSpace(question)
+	if question == "" {
+		return nil, fmt.Errorf("%w: question is empty", ErrInvalid)
+	}
+	return s.transition(ctx, id, StatusWaitingUser, actor, "needs you", func(tx *sql.Tx, now time.Time) error {
+		return insertEvent(ctx, tx, now, id, actor, EventQuestion, question, runID)
+	})
 }
 
 // Delete removes an errand and its events. Errands with work in flight must

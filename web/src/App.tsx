@@ -209,6 +209,7 @@ function App() {
       const keys: Record<string, string> = {
         cron_delivery_failed: 'notification.cronDeliveryFailed',
         cron_wechat_session_expired: 'notification.cronWechatExpired',
+        errand_needs_user: 'notification.errandNeedsUser',
       }
       const key = payload.code ? keys[payload.code] : undefined
       notificationManager.show(

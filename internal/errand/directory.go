@@ -81,6 +81,37 @@ func (d *Directory) TeamNames(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
+// Catalog lists the projects and the teams with a leader, for the
+// Dispatcher's prompt.
+func (d *Directory) Catalog(ctx context.Context) (Catalog, error) {
+	var c Catalog
+	if d == nil || d.Teams == nil {
+		return c, errors.New("project catalog is not available")
+	}
+	projects, err := d.Teams.ListProjects(ctx)
+	if err != nil {
+		return c, err
+	}
+	for _, p := range projects {
+		c.Projects = append(c.Projects, CatalogEntry{ID: p.ID, Name: p.Name, Path: p.Path, Description: p.Description})
+	}
+	names, err := d.TeamNames(ctx)
+	if err != nil {
+		return c, err
+	}
+	teams, _ := d.Teams.ListTeams(ctx)
+	for _, name := range names {
+		entry := CatalogEntry{Name: name}
+		for _, t := range teams {
+			if strings.EqualFold(t.Name, name) {
+				entry.Description = t.Description
+			}
+		}
+		c.Teams = append(c.Teams, entry)
+	}
+	return c, nil
+}
+
 // CheckProject is the store's ProjectChecker: the project must exist and its
 // directory must be inside a git work tree, because every errand runs in its
 // own worktree.

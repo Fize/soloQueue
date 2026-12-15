@@ -99,7 +99,7 @@ stateDiagram-v2
 | 操作者 | 允许的转移 |
 | --- | --- |
 | 用户（Web Console、`manage_errands`） | 上图中所有标注为用户的转移，以及置为 `paused` / `done` / `cancelled` |
-| Dispatcher（`dispatch_errands`） | `inbox→todo`、`inbox→waiting_user`、`blocked→doing`、`blocked→waiting_user` |
+| Dispatcher（`dispatch_errands`） | `inbox→todo`、`inbox→waiting_user`、`inbox→cancelled`（仅拆分）、`blocked→doing`、`blocked→waiting_user` |
 | Runner | `todo→doing`、`doing→blocked`（无进展兜底）、会话被插话时转为 `takeover` |
 | L2（`report_errand`） | `doing→done`、`doing→blocked` |
 | 同步（`sync_errands`） | 新建为 `inbox`；对账时 `inbox` / `todo` → `cancelled` |
@@ -253,12 +253,22 @@ Runner 是 Go 代码，不调用 LLM 做决策。
   - 顺带检查：`done` 差事的分支是否已合并进 `base_ref`，已合并的就清理 worktree（见第 9 节）。P3 改由 Runner 实现。
 - 回答 L2 时要保守：凡是涉及用户偏好、对外发布、删除数据、花钱的问题，一律上报给用户。
 
+**P4 实现说明**（与上面的计划不同之处）：
+
+- **精简的无头 agent，而不是 L1。** 每次运行都新建一个会话（`Builder.BuildErrandDispatcher`），使用默认模型和专用的简短系统提示词，只有 `Read`、`Grep`、`Glob` 和 `dispatch_errands`：它可以查看项目或 worktree，但不能改文件、执行命令、委派工作，也不能以用户身份管理差事。项目和团队目录（含描述）以及待处理的差事都由 Go 写进本次提示词（`DispatchPrompt`）。差事文本包在 `<errand>` 块中并声明为数据。日志写入 `logs/errands/dispatcher/<run_id>/`，暂未在 Web Console 中展示。单次运行 15 分钟超时。
+- **运行时机**：启动时、每隔 `dispatch_interval`、以及差事进入 `inbox` 或 `blocked` 5 秒后；只在工作时间内且差事功能开启时运行。没有要处理的差事时不调用 LLM。运行失败时不上报任何差事，并暂停由 store 变化触发的运行，直到下一个间隔。
+- **模型没处理的由 Go 兜底。** 成功运行后仍处于 `inbox` 或 `blocked` 的差事会上报给用户。在用户上次处理某件差事之后，Dispatcher 已回答 3 次的，下次阻塞直接交给用户，不再询问模型，避免 Dispatcher 和 agent 来回兜圈子。
+- **`dispatch_errands`** 提供 `get`、`triage`、`split`、`answer`、`escalate`（没有 `list`：提示词已列出待处理的差事）。`split` 创建 2–8 个 `inbox` 子差事（`origin=agent`，设置 `parent_id`，继承优先级、截止日期、项目、团队和备注），并带备注取消父差事；转移表只为此给 Dispatcher 开放 `inbox→cancelled`。**拆出的部分不能再拆分**，拆分只有一层。
+- **回答**记录为 `answer` 事件；Runner 在下一条续跑消息中转达，聊天中的发送者显示为「调度员」。**任何转入 `doing` 的变化**（回答、回复、恢复）都会把 `stall_count` 清零。
+- **通知**：差事开始等待用户时（不论由谁转入），Web Console 都会收到 `errand_needs_user` 通知（与定时任务一样是浏览器系统通知）；配置了 L1 通知渠道时，也会把问题发到该渠道。
+- 已合并分支的清理由 Runner 负责（P3），不是 Dispatcher。
+
 ## 8. 工具与权限
 
 | 工具 | 注册给谁 | Config 开关 | 动作 |
 | --- | --- | --- | --- |
 | `manage_errands` | 交互式 L1 | `ManageErrands` | add、list、get、update、set_status、comment、set_work_hours、cleanup_worktree |
-| `dispatch_errands` | Dispatcher L1 | `DispatchErrands` | list、get、triage、split、answer、escalate |
+| `dispatch_errands` | Dispatcher L1 | 绑定到单次 Dispatcher 运行 | get、triage、split、answer、escalate |
 | `report_errand` | 差事会话中的 L2 | `ErrandBinding{ID}` | progress、done、blocked；只能操作绑定的那一件差事 |
 | `sync_errands` | cron 会话 | `SyncErrands` | upsert、reconcile、list（只读自己的 source） |
 
@@ -322,7 +332,7 @@ WS 事件：`errand_updated`，载荷为 `{id, status, session_id, deleted}`（�
 | P1 ✅ | 表、store、转移表、`manage_errands`、REST/WS、差事页、工作时间配置；修复会话 meta 不持久化 `project_id` 的缺陷，`SessionTree` 按 `project_id` 归组 | 在聊天中交代的事项出现在差事页；改状态、改时间都生效，非法转移被拒绝；重启后会话仍在原项目下 |
 | P2 ✅ | Runner、worktree 管理（创建、复用、重建、仓库锁、`worktree_setup`）、差事会话的创建（`Create`、预写 meta、`Activate`）与绑定、`OriginErrand` 与前端来源显示、`report_errand`、续跑（`WithRejectBusyQueue`、续跑不更新活跃时间）、显式取消、工作时间、重启恢复、`errand_updated` 触发刷新会话列表 | 手动指定项目和团队后，差事能在独立的 worktree 和可见的 L2 会话中一直跑到 `done`，打开的页面能实时看到过程；两件差事可以在同一项目中并行 |
 | P3 ✅ | `handleChatSend` 中的插话钩子（转为 `takeover`，取消并等待在途轮次）、在差事会话中 Stop 转为 `takeover`、一键恢复、会话状态条、合并 / 推送 / 清理、自动清理 | 插话后自动工作立即停止，用户消息不需要排队；恢复后接着做；合并后 worktree 被自动清理 |
-| P4 | Dispatcher L1：分诊、拆分、处理 `blocked`、上报与通知、无进展兜底 | `inbox` 条目被自动分诊；L2 的问题先由 L1 回答，无法判断时才通知用户 |
+| P4 ✅ | Dispatcher L1：分诊、拆分、处理 `blocked`、上报与通知、无进展兜底 | `inbox` 条目被自动分诊；L2 的问题先由 L1 回答，无法判断时才通知用户 |
 | P5 | `sync_errands`、cron 同步模板、对账 | 用 Google Tasks MCP 同步十次不产生重复；来源端删除按规则处理 |
 
 每个阶段都能独立合入、独立使用。各阶段同步更新本文（中英文）、`AGENTS.md` 和 `CHANGELOG.md` 的 `[Unreleased]` 中英两节。

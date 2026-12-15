@@ -11,7 +11,9 @@ var transitions = map[Status]map[Status][]Actor{
 		StatusWaitingUser: {ActorDispatcher},
 		StatusPaused:      {ActorUser},
 		StatusDone:        {ActorUser},
-		StatusCancelled:   {ActorUser, ActorSync},
+		// The Dispatcher cancels an errand only when it splits it into
+		// children; dispatch_errands offers no other way to cancel.
+		StatusCancelled: {ActorUser, ActorSync, ActorDispatcher},
 	},
 	StatusTodo: {
 		StatusInbox:     {ActorUser},
