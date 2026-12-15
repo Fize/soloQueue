@@ -31,6 +31,7 @@ export function ProjectDialog({ open, onOpenChange, onSave, editProject }: Proje
   const [name, setName] = useState(() => editProject?.name || '')
   const [path, setPath] = useState(() => editProject?.path || '')
   const [description, setDescription] = useState(() => editProject?.description || '')
+  const [worktreeSetup, setWorktreeSetup] = useState(() => editProject?.worktree_setup || '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { t } = useTranslation()
@@ -58,12 +59,14 @@ export function ProjectDialog({ open, onOpenChange, onSave, editProject }: Proje
             name: name.trim(),
             path: path.trim(),
             description: description.trim(),
+            worktree_setup: worktreeSetup.trim(),
           })
         : await createProject({
             id: derivedId,
             name: name.trim(),
             path: path.trim(),
             description: description.trim(),
+            worktree_setup: worktreeSetup.trim(),
           })
       onSave(saved)
       if (isEdit) {
@@ -119,6 +122,17 @@ export function ProjectDialog({ open, onOpenChange, onSave, editProject }: Proje
               rows={3}
               placeholder={t('projects.descPlaceholder')}
             />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Input
+              label={t('projects.worktreeSetup')}
+              value={worktreeSetup}
+              onChange={(e) => setWorktreeSetup(e.target.value)}
+              placeholder={t('projects.worktreeSetupPlaceholder')}
+              className="font-mono"
+            />
+            <p className="text-[11px] text-muted-foreground">{t('projects.worktreeSetupHelp')}</p>
           </div>
         </div>
 

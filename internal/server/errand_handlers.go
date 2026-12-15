@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/errand"
+	"github.com/xiaobaitu/soloqueue/internal/session"
 )
 
 // ─── Errands ─────────────────────────────────────────────────────────────
@@ -33,7 +35,7 @@ func (m *Mux) writeErrandError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, errand.ErrInvalid):
 		status = http.StatusBadRequest
-	case errors.Is(err, errand.ErrTransition):
+	case errors.Is(err, errand.ErrTransition), errors.Is(err, errand.ErrMergeConflict):
 		status = http.StatusConflict
 	}
 	m.writeJSON(w, status, map[string]string{"error": err.Error()})
@@ -316,4 +318,165 @@ func (m *Mux) handleUpdateErrandSettings(w http.ResponseWriter, r *http.Request)
 	}
 	m.triggerOnConfigChange()
 	m.writeJSON(w, http.StatusOK, m.configSvc.Get().Errands.Normalized())
+}
+
+// takeOverErrand hands an errand session to the user when they step in: an
+// errand under automatic work (or waiting on a question) moves to takeover
+// before anything is cancelled, so the Runner sees the new status when its
+// turn ends and neither retries nor counts it as a failure. It reports
+// whether automatic work was running and its turn must be stopped.
+func (m *Mux) takeOverErrand(ctx context.Context, sessionID string) bool {
+	if m.errands == nil || !strings.HasPrefix(sessionID, "l2:") {
+		return false
+	}
+	e, err := m.errands.FindBySession(ctx, strings.TrimPrefix(sessionID, "l2:"))
+	if err != nil {
+		return false
+	}
+	switch e.Status {
+	case errand.StatusDoing, errand.StatusBlocked, errand.StatusWaitingUser:
+	default:
+		return false
+	}
+	if _, err := m.errands.Transition(ctx, e.ID, errand.StatusTakeover, errand.ActorUser, "you stepped into the session"); err != nil {
+		return false
+	}
+	return e.Status == errand.StatusDoing
+}
+
+// interjectErrand runs before a user message reaches an errand session. When
+// automatic work holds the session, it is taken over and the Runner's turn is
+// cancelled and awaited, so the message runs now instead of queueing behind
+// automatic work.
+func (m *Mux) interjectErrand(ctx context.Context, sessionID string, sess *session.Session) error {
+	if !m.takeOverErrand(ctx, sessionID) {
+		return nil
+	}
+	return m.cancelSessionRequests(ctx, sess, "user stepped into the errand session")
+}
+
+// errandGit loads an errand and its repository for a git action.
+func (m *Mux) errandGit(w http.ResponseWriter, r *http.Request) (*errand.Errand, string, bool) {
+	if !m.errandsAvailable(w) {
+		return nil, "", false
+	}
+	if m.errandWorktrees == nil || m.errandDir == nil {
+		m.writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "errand git actions are not available"})
+		return nil, "", false
+	}
+	e, err := m.errands.Get(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		m.writeErrandError(w, err)
+		return nil, "", false
+	}
+	if e.Branch == "" {
+		m.writeErrandError(w, fmt.Errorf("%w: the errand has not started, so it has no branch", errand.ErrInvalid))
+		return nil, "", false
+	}
+	p, err := m.errandDir.Project(r.Context(), e.ProjectID)
+	if err != nil {
+		m.writeErrandError(w, err)
+		return nil, "", false
+	}
+	return e, p.Path, true
+}
+
+// removeErrandWorktree removes the worktree and records it; the branch stays.
+func (m *Mux) removeErrandWorktree(r *http.Request, e *errand.Errand, repo string, force bool, note string) (*errand.Errand, error) {
+	if err := m.errandWorktrees.Remove(r.Context(), e, repo, force); err != nil {
+		return nil, err
+	}
+	info := errand.WorktreeInfo{BaseRef: e.BaseRef, BaseCommit: e.BaseCommit, Branch: e.Branch, Path: e.WorktreePath, State: "removed"}
+	return m.errands.SetWorktree(r.Context(), e.ID, info, note)
+}
+
+// POST /api/errands/{id}/merge merges a done errand's branch into its base
+// branch, then removes the worktree when it is clean.
+func (m *Mux) handleErrandMerge(w http.ResponseWriter, r *http.Request) {
+	e, repo, ok := m.errandGit(w, r)
+	if !ok {
+		return
+	}
+	if e.Status != errand.StatusDone {
+		m.writeErrandError(w, fmt.Errorf("%w: finish the errand before merging it", errand.ErrTransition))
+		return
+	}
+	head, err := m.errandWorktrees.Merge(r.Context(), e, repo)
+	if err != nil {
+		m.writeErrandError(w, err)
+		return
+	}
+	if len(head) > 12 {
+		head = head[:12]
+	}
+	note := fmt.Sprintf("merged %s into %s (%s)", e.Branch, e.BaseRef, head)
+	updated := e
+	if e.WorktreeState == "ready" {
+		if done, rerr := m.removeErrandWorktree(r, e, repo, false, note+"; worktree removed"); rerr == nil {
+			updated = done
+			note = ""
+		}
+	}
+	if note != "" {
+		if _, err := m.errands.AppendEvent(r.Context(), e.ID, errand.ActorUser, errand.EventGit, note, ""); err != nil {
+			m.writeErrandError(w, err)
+			return
+		}
+		if updated, err = m.errands.Get(r.Context(), e.ID); err != nil {
+			m.writeErrandError(w, err)
+			return
+		}
+	}
+	m.writeJSON(w, http.StatusOK, map[string]any{"errand": updated})
+}
+
+// POST /api/errands/{id}/push publishes the errand branch.
+func (m *Mux) handleErrandPush(w http.ResponseWriter, r *http.Request) {
+	e, repo, ok := m.errandGit(w, r)
+	if !ok {
+		return
+	}
+	remote, err := m.errandWorktrees.Push(r.Context(), e, repo)
+	if err != nil {
+		if errors.Is(err, errand.ErrInvalid) {
+			m.writeErrandError(w, err)
+			return
+		}
+		m.writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, err := m.errands.AppendEvent(r.Context(), e.ID, errand.ActorUser, errand.EventGit, fmt.Sprintf("pushed %s to %s", e.Branch, remote), ""); err != nil {
+		m.writeErrandError(w, err)
+		return
+	}
+	updated, err := m.errands.Get(r.Context(), e.ID)
+	if err != nil {
+		m.writeErrandError(w, err)
+		return
+	}
+	m.writeJSON(w, http.StatusOK, map[string]any{"errand": updated})
+}
+
+// DELETE /api/errands/{id}/worktree[?force=1] removes the worktree; the
+// branch is kept and work resumed later recreates the worktree from it.
+func (m *Mux) handleErrandRemoveWorktree(w http.ResponseWriter, r *http.Request) {
+	e, repo, ok := m.errandGit(w, r)
+	if !ok {
+		return
+	}
+	if e.Status == errand.StatusDoing || e.Status == errand.StatusTakeover {
+		m.writeErrandError(w, fmt.Errorf("%w: the worktree is in use; pause the errand first", errand.ErrTransition))
+		return
+	}
+	if e.WorktreeState != "ready" {
+		m.writeJSON(w, http.StatusOK, map[string]any{"errand": e})
+		return
+	}
+	force := r.URL.Query().Get("force") == "1" || r.URL.Query().Get("force") == "true"
+	updated, err := m.removeErrandWorktree(r, e, repo, force, "worktree removed; the branch is kept")
+	if err != nil {
+		m.writeErrandError(w, err)
+		return
+	}
+	m.writeJSON(w, http.StatusOK, map[string]any{"errand": updated})
 }

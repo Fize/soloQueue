@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ChevronRight, ListTodo, MessageSquare, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ChevronRight, GitBranch, ListTodo, MessageSquare, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import {
   commentOnErrand,
   createErrand,
@@ -10,6 +10,9 @@ import {
   getErrandSettings,
   listProjects,
   listL2Groups,
+  mergeErrand,
+  pushErrand,
+  removeErrandWorktree,
   setErrandStatus,
   updateErrand,
   updateErrandSettings,
@@ -28,11 +31,13 @@ import {
   WEEKDAYS,
   canDelete,
   errandSessionPath,
+  gitActions,
   groupErrands,
   parseHoursInput,
   userActions,
   type ErrandAction,
   type ErrandSection,
+  type GitAction,
 } from '@/lib/errands'
 
 const STATUS_TONE: Record<ErrandStatus, string> = {
@@ -100,7 +105,14 @@ export function ErrandsPage() {
     errand: null,
     key: 0,
   })
-  const [detailId, setDetailId] = useState<string | null>(null)
+  // The open errand lives in the URL (/errands?id=<id>), so links such as an
+  // errand session's status bar open it even while this page is shown.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const detailId = searchParams.get('id')
+  const setDetailId = useCallback(
+    (id: string | null) => setSearchParams(id ? { id } : {}, { replace: true }),
+    [setSearchParams]
+  )
   const [deleteTarget, setDeleteTarget] = useState<Errand | null>(null)
 
   useEffect(() => {
@@ -568,6 +580,10 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
   const [detail, setDetail] = useState<{ errand: Errand; events: ErrandEvent[] } | null>(null)
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
+  // Worktree removal asks first; a refusal because of uncommitted changes
+  // asks again before forcing it.
+  // The mode outlives `open` so the dialog keeps its wording while closing.
+  const [removal, setRemoval] = useState<{ open: boolean; force: boolean }>({ open: false, force: false })
 
   const version = listed?.updated_at
   useEffect(() => {
@@ -605,6 +621,32 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
   }
 
   const act = (a: ErrandAction) => shown && run(() => setErrandStatus(shown.id, ACTION_TARGET[a]))
+  async function git(a: GitAction) {
+    if (!shown) return
+    if (a === 'removeWorktree') {
+      setRemoval({ open: true, force: false })
+      return
+    }
+    const ok = await run(() => (a === 'merge' ? mergeErrand(shown.id) : pushErrand(shown.id)))
+    if (ok) toast.success(t(`errands.git.${a}Done`, { base: shown.base_ref ?? '' }))
+  }
+  async function removeWorktree(force: boolean) {
+    if (!shown) return
+    setRemoval((r) => ({ ...r, open: false }))
+    setBusy(true)
+    try {
+      const saved = await removeErrandWorktree(shown.id, force)
+      upsert(saved)
+      setDetail(await getErrand(saved.id))
+      toast.success(t('errands.git.removeWorktreeDone'))
+    } catch (err) {
+      const message = err instanceof Error ? err.message : ''
+      if (!force && message.includes('uncommitted')) setRemoval({ open: true, force: true })
+      else toast.error(message || t('errands.actionFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
   async function sendComment() {
     if (!shown || !comment.trim()) return
     if (await run(() => commentOnErrand(shown.id, comment.trim()))) setComment('')
@@ -670,6 +712,19 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
                   </Button>
                 )}
               </div>
+              {gitActions(shown).length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <GitBranch className="h-3.5 w-3.5 text-muted-foreground" />
+                  {gitActions(shown).map((a) => (
+                    <Button key={a} size="sm" variant="ghost" disabled={busy} onClick={() => void git(a)}>
+                      {t(`errands.git.${a}`, { base: shown.base_ref ?? '' })}
+                    </Button>
+                  ))}
+                  {shown.worktree_state === 'removed' && (
+                    <span className="text-[11px] text-muted-foreground">{t('errands.git.worktreeRemoved')}</span>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-5">
@@ -712,6 +767,17 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
           </div>
         )}
       </DialogContent>
+      <ConfirmDialog
+        open={removal.open}
+        onOpenChange={(open) => {
+          if (!open) setRemoval((r) => ({ ...r, open: false }))
+        }}
+        title={t('errands.git.removeTitle')}
+        message={removal.force ? t('errands.git.removeForceMessage') : t('errands.git.removeMessage')}
+        destructive
+        onConfirm={() => removeWorktree(removal.force)}
+        confirmLabel={removal.force ? t('errands.git.removeForce') : t('errands.git.removeWorktree')}
+      />
     </Dialog>
   )
 }

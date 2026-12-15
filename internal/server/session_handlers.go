@@ -653,6 +653,20 @@ func (m *Mux) handleCancelSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Stopping an errand's automatic work hands the session to the user;
+	// otherwise the Runner would treat the cancellation as a failed turn and
+	// continue right away.
+	m.takeOverErrand(r.Context(), req.SessionID)
+	if cancelErr := m.cancelSessionRequests(r.Context(), sess, "User requested cancellation"); cancelErr != nil {
+		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": cancelErr.Error()})
+		return
+	}
+	m.writeJSON(w, http.StatusOK, map[string]string{"status": "cancelled"})
+}
+
+// cancelSessionRequests stops everything running in the session and waits
+// for it to end, regardless of which client or component started it.
+func (m *Mux) cancelSessionRequests(ctx context.Context, sess *session.Session, reason string) error {
 	// Capture registered requests before stopping roots: a request may still be
 	// starting, before its Session cancellation root is bound.
 	var requests []ActiveRequest
@@ -660,11 +674,11 @@ func (m *Mux) handleCancelSession(w http.ResponseWriter, r *http.Request) {
 	if m.hub != nil && m.hub.requests != nil {
 		requests = m.hub.requests.GetBySessionAll(logicalID)
 	}
-	cancelErr := sess.CancelCurrentByUser("User requested cancellation")
+	cancelErr := sess.CancelCurrentByUser(reason)
 	if errors.Is(cancelErr, session.ErrNoActiveTask) {
 		cancelErr = nil
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	for _, request := range requests {
 		if request.State == "idle" {
@@ -677,11 +691,7 @@ func (m *Mux) handleCancelSession(w http.ResponseWriter, r *http.Request) {
 		}
 		m.hub.requests.ReleaseQueuedForGeneration(logicalID, request.Generation)
 	}
-	if cancelErr != nil {
-		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": cancelErr.Error()})
-		return
-	}
-	m.writeJSON(w, http.StatusOK, map[string]string{"status": "cancelled"})
+	return cancelErr
 }
 
 // handleCompactSession summarizes older context so a model switch has little

@@ -10,11 +10,13 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 - Errands (first part): a short list of work you hand to agents, at **Errands** in the sidebar. Add, edit, queue, pause, cancel and comment on errands there or by asking the assistant (new `manage_errands` tool), and set the working hours automatic work will respect. Every errand needs a project (a git repository) and a team before it can be queued. Running errands automatically arrives in a later release; this release stores the list, enforces the allowed status changes and keeps the page in sync live.
 - Errands now run automatically when **Errands → enabled** is on and within working hours. Each errand works in its own git worktree and branch (`errand/<id>-<title>`) forked from the project's current branch, in a normal session you can open, watch live and type into. The agent reports progress, asks a question when it is blocked (answer by commenting on the errand), and can only finish once its work is committed; the branch is kept for you to review and merge. Errands that make no progress for several turns are marked blocked. Messages sent by the errand show as "Errand" in the chat and do not move the session to the top of the list.
+- Stepping into an errand: sending a message in an errand's session, or pressing Stop, pauses automatic work at once and hands the session to you; a bar above the chat shows what the errand is doing and resumes automatic work in one click, restating the task so the agent picks it up again. From the errand's details you can merge its branch into the base branch, push it, or remove its worktree (the branch is kept). Worktrees are removed automatically once their branch is merged, and seven days after an errand is cancelled. Projects gain an optional worktree setup command (for example `pnpm install`) run in each new errand worktree; its output files must be gitignored. Errands that keep repeating the same progress or claim to be done with uncommitted work are now marked blocked instead of running on.
 
 ### Changed
 
 - Chat sessions remember the project they were started in, so they stay under that project in the session list after a restart even when their working directory differs from the project path.
 - The assistant no longer saves standing instructions about its own behaviour with `Remember`; long-term memory keeps events, facts, decisions and reusable solutions.
+- A relative `working_directory` passed to the `Bash` tool is now resolved against the session's working directory instead of the server's own directory, so a command such as `git commit` with `working_directory: "."` stays in the project (or the errand's worktree).
 
 ### 新增
 
@@ -22,11 +24,13 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 - 差事（第一部分）：交给智能体去做的工作清单，位于侧边栏「差事」。可以在页面上或让助手（新的 `manage_errands` 工具）新增、编辑、排队、暂停、取消差事并留言，也可以设置自动工作要遵守的工作时间。每件差事都要先指定项目（git 仓库）和团队才能排队。自动执行将在后续版本提供；本版本负责保存清单、校验允许的状态变化，并实时同步页面。
 - 打开「差事 → 启用」后，差事会在工作时间内自动执行。每件差事都在从项目当前分支分出的独立 git worktree 和分支（`errand/<id>-<标题>`）中工作，所在的会话与普通会话一样，可以打开实时查看，也可以随时插话。智能体会汇报进展，遇到阻塞时提出问题（在差事上留言即可回答），且只有提交了全部改动才能完成；分支会保留，由你审阅后合并。连续多轮没有进展的差事会被标记为阻塞。差事发送的消息在聊天中显示为「差事」，也不会把会话顶到列表最前面。
+- 介入差事：在差事的会话中发消息或按下 Stop，会立即暂停自动工作，把会话交给你；聊天上方的状态条显示差事在做什么，一键即可恢复自动工作，恢复时会重述任务，让智能体接着完成。在差事详情中可以把分支合并进基础分支、推送分支或删除 worktree（分支保留）。分支被合并后，以及差事取消七天后，worktree 会被自动删除。项目新增可选的 worktree 初始化命令（例如 `pnpm install`），在每个新建的差事 worktree 中执行；它生成的文件必须被 gitignore。反复报告同样进展、或在有未提交改动时声称完成的差事，现在会被标记为阻塞，而不是一直运行下去。
 
 ### 变更
 
 - 聊天会话会记住创建时所属的项目，即使工作目录与项目路径不同，重启后也仍显示在该项目下。
 - 助手不再用 `Remember` 保存关于自身行为的长期要求；长期记忆只保存事件、事实、决策和可复用的解决方案。
+- `Bash` 工具的相对 `working_directory` 现在相对于会话的工作目录解析，而不是服务进程自己的目录；因此 `working_directory: "."` 的 `git commit` 等命令会留在项目（或差事的 worktree）中。
 
 ## [0.5.0] - 2026-12-11
 

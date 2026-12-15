@@ -242,6 +242,13 @@ func (h *Hub) handleChatSend(client *Client, msg *ClientMessage) {
 
 	sess.SetIsQBot(false)
 
+	// A message to an errand session under automatic work takes it over: the
+	// Runner's turn is stopped first so this message runs now, not queued.
+	if err := h.mux.interjectErrand(context.Background(), msg.SessionID, sess); err != nil {
+		client.sendAck(msg.RequestID, sessionID, "rejected", "could not stop automatic errand work: "+err.Error())
+		return
+	}
+
 	// Call AskStream.
 	ch, askErr := sess.AskStream(reqCtx, finalPrompt)
 	requestGeneration, generationCaptured := takeRequestGeneration(generationCapture)

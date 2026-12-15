@@ -21,6 +21,9 @@ type createProjectRequest struct {
 	Name        string `json:"name"`
 	Path        string `json:"path"`
 	Description string `json:"description"`
+	// WorktreeSetup is nil when the client does not send it, which leaves
+	// the stored command unchanged on update.
+	WorktreeSetup *string `json:"worktree_setup"`
 }
 
 func (m *Mux) handleListProjects(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +71,9 @@ func (m *Mux) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Name:        req.Name,
 		Path:        req.Path,
 		Description: req.Description,
+	}
+	if req.WorktreeSetup != nil {
+		p.WorktreeSetup = strings.TrimSpace(*req.WorktreeSetup)
 	}
 
 	if err := m.teamstore.CreateProject(r.Context(), p); err != nil {
@@ -119,6 +125,9 @@ func (m *Mux) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Description != "" {
 		p.Description = req.Description
+	}
+	if req.WorktreeSetup != nil {
+		p.WorktreeSetup = strings.TrimSpace(*req.WorktreeSetup)
 	}
 
 	if err := m.teamstore.UpdateProject(r.Context(), id, p); err != nil {

@@ -5,6 +5,8 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -203,6 +205,27 @@ func TestShell_RewriteCommand(t *testing.T) {
 		rewrittenGit := rewriteCommand(context.Background(), hostRuntime, "git status")
 		if rewrittenGit != "rtk git status" {
 			t.Errorf("expected git status to rewrite to 'rtk git status', got: %q", rewrittenGit)
+		}
+	}
+}
+
+func TestShell_RelativeWorkingDirectoryStaysInWorkDir(t *testing.T) {
+	work := t.TempDir()
+	if err := os.Mkdir(filepath.Join(work, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	work, _ = filepath.EvalSymlinks(work)
+	tool := newShellExecTool(Config{WorkDir: work})
+	for dir, want := range map[string]string{"": work, ".": work, "sub": filepath.Join(work, "sub")} {
+		raw, _ := json.Marshal(shellExecArgs{Command: "pwd -P", WorkingDirectory: dir})
+		out, err := tool.Execute(context.Background(), string(raw))
+		if err != nil {
+			t.Fatalf("%q: %v", dir, err)
+		}
+		var r shellExecResult
+		_ = json.Unmarshal([]byte(out), &r)
+		if got := strings.TrimSpace(r.Stdout); got != want {
+			t.Errorf("working_directory %q ran in %q, want %q", dir, got, want)
 		}
 	}
 }

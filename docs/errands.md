@@ -229,9 +229,19 @@ After each turn:
 - **`report_errand` checks delivery itself.** `done` is accepted only when the worktree is clean and has commits beyond `base_commit`; otherwise the tool returns an error asking L2 to commit, and the errand stays `doing`. `blocked` records a `question` event and moves to `blocked`; `progress` records a `progress` event. The tool is registered on the L2 leader only when the session id is bound in `errands.session_id`, which the Runner writes before it creates the session.
 - **Lost work goes to the user.** If the worktree and the branch are both gone, the Runner moves the errand `doing→waiting_user` (an extra Runner transition). Other worktree or project failures move it to `blocked`.
 - **Until the Dispatcher exists (P4)**, the user answers `blocked` errands: a comment on a `blocked` errand with a session moves it back to `doing`, and the transition table allows `blocked→doing` for the user as well.
-- **`worktree_setup` is deferred to P3.**
+- **`worktree_setup` came in P3** (see below).
 - A turn refused because the session is busy is not recorded and is retried after a minute. Failed turns back off from 30 seconds up to 10 minutes and count toward `stall_count`. The brief is sent with `TouchActivity`; continuations are not.
 - Errand turns show the sender "Errand" with their own icon in the chat (origin `errand`).
+
+**P3 implementation notes**:
+
+- **Interjection and Stop move to `takeover` before cancelling.** A user message in an errand session whose status is `doing`, `blocked` or `waiting_user` moves the errand to `takeover` (actor user, note "you stepped into the session"); if automatic work was running, its turn is then cancelled and awaited, and the user's message runs at once. The page's Stop does the same before cancelling. Because the status changes first, the Runner sees the end of the cancelled turn as a status change, not a failure.
+- **Resuming restates the task.** A turn the user cancels is rolled back out of the context window (the timeline keeps it), so the model may never have seen the brief. When the user resumes (`takeover→doing` or `paused→doing` since the last dispatch), the continuation repeats the full task and the completion contract instead of the short "continue" message.
+- **Stall guard is stricter.** A turn counts as progress only if it records a `progress` summary never reported before on that errand and has no rejected `done`. A rejected `done` is recorded as a `git` event `done rejected: <reason>`. This stops an agent that keeps reporting the same progress and claiming done on a dirty worktree from looping forever.
+- **`worktree_setup`** is a project field (schema 29). It runs with the platform shell in a newly created worktree after the session is bound, with a 15-minute timeout and the last 8 KB of output kept. On failure the worktree is force-removed and the errand moves to `blocked` with the output; the next start creates a fresh worktree and runs it again. **Its outputs must be gitignored** (for example `node_modules/`), otherwise the worktree is never clean and `done` is rejected.
+- **Housekeeping is done by the Runner**, not the Dispatcher: every 10 minutes (and on the first tick after a start) it removes the worktree of a `done` errand whose branch is merged into `base_ref`, without forcing, and of a `cancelled` errand older than `cancelled_worktree_ttl`, forced. Branches are always kept.
+- **Merge** requires `done` and a `base_ref`. If the base branch is checked out in the project directory, that checkout must be clean (untracked files are ignored) and the merge is `git merge --no-ff`; a conflict is aborted and reported as `409`. Otherwise the base branch is fast-forwarded when possible. After a merge the worktree is removed when it is clean. **Push** goes to `origin`, or the only remote, with `--set-upstream`, never forced. **Remove worktree** is refused while the errand is `doing` or `takeover`; a dirty worktree needs `?force=1`, which the page asks for separately.
+- The status bar sits under the session header with Pause / Resume and a Details link that opens `/errands?id=<id>`; the open errand on the errands page follows that query parameter.
 
 ## 7. Dispatcher L1
 
@@ -240,7 +250,7 @@ After each turn:
 - **Responsibilities**
   - Triage `inbox`: decide whether the agent should do it or the user must do it personally, choose the project (with `resolve_project`) and team, and split into child errands when needed.
   - Handle `blocked`: read the recent session content and the question. If it can decide, call `answer` — the reply is sent into the L2 session as `[dispatcher]` and the errand returns to `doing`. Otherwise call `escalate`: the errand moves to `waiting_user` and the user is notified over WS and the notify_channel.
-  - Housekeeping: check whether `done` errand branches have been merged into `base_ref`, and clean up their worktrees (section 9).
+  - Housekeeping: check whether `done` errand branches have been merged into `base_ref`, and clean up their worktrees (section 9). Implemented in P3 by the Runner instead.
 - Answers to L2 must be conservative: anything involving user preference, external publication, data deletion, or spending money is escalated to the user.
 
 ## 8. Tools and permissions
@@ -303,7 +313,7 @@ WS events: `errand_updated` with `{id, status, session_id, deleted}` (refreshes 
 ## 12. Web Console
 
 - **Errands page** (`/errands`, in the sidebar below Scheduled Tasks; always shown, so the list can be filled before automatic work is enabled): a list grouped as "Waiting for you → In progress → To do → Inbox → Done", with working hours editable in the header. The detail drawer holds notes, the event timeline, branch and diff, merge / push / cleanup buttons, and a link to the session.
-- **Errand sessions** sit under their project in the session tree with an errand icon. The session header shows a status bar — for example "🤖 Working automatically", "Taken over", "Waiting for working hours", "Waiting for your reply" — with "Pause" and "Resume automatic work" buttons. When the user sends a message in an errand session, the in-flight turn is cancelled first and the errand moves to `takeover`; from then on it is an ordinary conversation. "Resume automatic work" makes the Runner send a continuation message: "The user stepped in; continue the task from the conversation above."
+- **Errand sessions** sit under their project in the session tree with an errand icon. The session header shows a status bar — for example "🤖 Working automatically", "Taken over", "Waiting for working hours", "Waiting for your reply" — with "Pause" and "Resume automatic work" buttons. When the user sends a message in an errand session, the errand moves to `takeover` first and then the in-flight turn is cancelled; from then on it is an ordinary conversation. "Resume automatic work" makes the Runner send a continuation message that restates the task and says the user stepped in, so the agent continues from the conversation above.
 
 ## 13. Delivery phases
 
@@ -311,7 +321,7 @@ WS events: `errand_updated` with `{id, status, session_id, deleted}` (refreshes 
 | --- | --- | --- |
 | P1 ✅ | tables, store, transition table, `manage_errands`, REST/WS, errands page, working-hours config; fix session meta not persisting `project_id`; `SessionTree` grouping by `project_id` | items mentioned in chat appear on the errands page; status and hour changes take effect; illegal transitions are rejected; sessions stay under their project after a restart |
 | P2 ✅ | Runner, worktree management (create, reuse, recreate, repository lock, `worktree_setup`), errand session creation (`Create`, meta pre-write, `Activate`) and binding, `OriginErrand` and frontend source display, `report_errand`, continuation (`WithRejectBusyQueue`, continuation does not touch activity), explicit cancellation, working hours, restart recovery, `errand_updated` triggering a session list refresh | with project and team set manually, an errand runs to `done` in its own worktree and a visible L2 session, and an open page shows the work live; two errands run in parallel in the same project |
-| P3 | interjection hook in `handleChatSend` (move to `takeover`, cancel and wait for the in-flight turn), Stop in an errand session moving to `takeover`, one-click resume, session status bar, merge / push / cleanup, automatic cleanup | automatic work stops as soon as the user interjects and the user's message does not queue; work continues after resume; worktrees are cleaned up after merge |
+| P3 ✅ | interjection hook in `handleChatSend` (move to `takeover`, cancel and wait for the in-flight turn), Stop in an errand session moving to `takeover`, one-click resume, session status bar, merge / push / cleanup, automatic cleanup | automatic work stops as soon as the user interjects and the user's message does not queue; work continues after resume; worktrees are cleaned up after merge |
 | P4 | Dispatcher L1: triage, split, `blocked` handling, escalation and notification, stall guard | `inbox` entries are triaged automatically; L2 questions are answered by L1 first and reach the user only when it cannot decide |
 | P5 | `sync_errands`, cron sync templates, reconciliation | ten syncs from Google Tasks MCP produce no duplicates; source deletions are handled per the rules |
 

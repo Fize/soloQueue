@@ -19,7 +19,7 @@ import (
 
 // schemaVersion is written to PRAGMA user_version as a marker that the
 // snapshot migration has completed.
-const schemaVersion = 28
+const schemaVersion = 29
 
 // DB wraps a shared *sql.DB together with a write mutex used to serialize
 // writes across all logical stores that share the same underlying SQLite
@@ -162,6 +162,7 @@ CREATE TABLE IF NOT EXISTS projects (
 	name TEXT NOT NULL UNIQUE,
 	path TEXT NOT NULL,
 	description TEXT NOT NULL DEFAULT '',
+	worktree_setup TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL DEFAULT (datetime('now')),
 	updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -1070,6 +1071,8 @@ func (d *DB) migrate() error {
 		{"llm_call_metrics", "gen_ms", `ALTER TABLE llm_call_metrics ADD COLUMN gen_ms INTEGER NOT NULL DEFAULT 0`},
 		{"cron_execution_history", "terminal_code", `ALTER TABLE cron_execution_history ADD COLUMN terminal_code TEXT NOT NULL DEFAULT ''`},
 		{"cron_execution_history", "reasoning_effort", `ALTER TABLE cron_execution_history ADD COLUMN reasoning_effort TEXT NOT NULL DEFAULT ''`},
+		// v29: command run in a new errand worktree (docs/errands.md).
+		{"projects", "worktree_setup", `ALTER TABLE projects ADD COLUMN worktree_setup TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, column := range cronHistoryColumns {
 		hasColumn, err := tableHasColumn(tx, column.table, column.name)

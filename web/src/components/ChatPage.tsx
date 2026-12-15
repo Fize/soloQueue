@@ -35,6 +35,7 @@ import {
 } from "@/lib/api";
 import { isRetiredTeam, resolveNewChatContext } from "@/lib/projectTeams";
 import { ChatDesignPanel } from "@/components/ChatDesignPanel";
+import { ErrandStatusBar } from "@/components/chat/ErrandStatusBar";
 import { AgentWorkingIndicator } from "@/components/chat/AgentWorkingIndicator";
 import { useStickToBottom } from "@/hooks/useStickToBottom";
 import { useMessageWindow } from "@/hooks/useMessageWindow";
@@ -851,6 +852,7 @@ export function ChatPage() {
             )}
           </div>
         </header>
+        <ErrandStatusBar sessionId={activeSessionId ?? undefined} />
 
         {/* Outer container for chat content + inspector split layout */}
         <div

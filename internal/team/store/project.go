@@ -13,8 +13,11 @@ type Project struct {
 	Name        string `json:"name"`
 	Path        string `json:"path"`
 	Description string `json:"description"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	// WorktreeSetup runs in every new errand worktree (for example
+	// "pnpm install"). Empty runs nothing.
+	WorktreeSetup string `json:"worktree_setup"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at"`
 }
 
 func (s *Store) CreateProject(ctx context.Context, p *Project) error {
@@ -30,8 +33,8 @@ func (s *Store) CreateProject(ctx context.Context, p *Project) error {
 	p.UpdatedAt = now
 
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO projects (id, name, path, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Name, p.Path, p.Description, p.CreatedAt, p.UpdatedAt,
+		`INSERT INTO projects (id, name, path, description, worktree_setup, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Name, p.Path, p.Description, p.WorktreeSetup, p.CreatedAt, p.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("teamstore: create project: %w", err)
@@ -46,9 +49,9 @@ func (s *Store) GetProject(ctx context.Context, id string) (*Project, error) {
 
 	var p Project
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, name, path, description, created_at, updated_at FROM projects WHERE id = ? OR name = ?`,
+		`SELECT id, name, path, description, worktree_setup, created_at, updated_at FROM projects WHERE id = ? OR name = ?`,
 		id, id,
-	).Scan(&p.ID, &p.Name, &p.Path, &p.Description, &p.CreatedAt, &p.UpdatedAt)
+	).Scan(&p.ID, &p.Name, &p.Path, &p.Description, &p.WorktreeSetup, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("teamstore: project %q not found", id)
@@ -67,7 +70,7 @@ func (s *Store) ResolveProject(ctx context.Context, query string) ([]Project, er
 
 	pattern := "%" + query + "%"
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, path, description, created_at, updated_at FROM projects
+		`SELECT id, name, path, description, worktree_setup, created_at, updated_at FROM projects
 		 WHERE LOWER(id) = LOWER(?) OR LOWER(name) LIKE LOWER(?) OR LOWER(path) LIKE LOWER(?)
 		 ORDER BY
 		   CASE
@@ -86,7 +89,7 @@ func (s *Store) ResolveProject(ctx context.Context, query string) ([]Project, er
 	var projects []Project
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.ID, &p.Name, &p.Path, &p.Description, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Path, &p.Description, &p.WorktreeSetup, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("teamstore: scan project: %w", err)
 		}
 		projects = append(projects, p)
@@ -103,7 +106,7 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 	}
 
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, path, description, created_at, updated_at FROM projects ORDER BY name ASC`,
+		`SELECT id, name, path, description, worktree_setup, created_at, updated_at FROM projects ORDER BY name ASC`,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("teamstore: list projects: %w", err)
@@ -113,7 +116,7 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 	var projects []Project
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.ID, &p.Name, &p.Path, &p.Description, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Path, &p.Description, &p.WorktreeSetup, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("teamstore: scan project: %w", err)
 		}
 		projects = append(projects, p)
@@ -133,8 +136,8 @@ func (s *Store) UpdateProject(ctx context.Context, id string, p *Project) error 
 	p.UpdatedAt = now
 
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE projects SET name = ?, path = ?, description = ?, updated_at = ? WHERE id = ?`,
-		p.Name, p.Path, p.Description, p.UpdatedAt, id,
+		`UPDATE projects SET name = ?, path = ?, description = ?, worktree_setup = ?, updated_at = ? WHERE id = ?`,
+		p.Name, p.Path, p.Description, p.WorktreeSetup, p.UpdatedAt, id,
 	)
 	if err != nil {
 		return fmt.Errorf("teamstore: update project: %w", err)

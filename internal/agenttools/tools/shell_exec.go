@@ -80,7 +80,7 @@ func (shellExecTool) Parameters() json.RawMessage {
   "properties":{
     "command":{"type":"string","description":"Shell command to execute"},
     "stdin":{"type":"string","description":"Optional stdin for the subprocess"},
-    "working_directory":{"type":"string","description":"Optional working directory for the command. If set, the command runs from this directory."}
+    "working_directory":{"type":"string","description":"Optional working directory for the command. If set, the command runs from this directory; a relative path is resolved against the session working directory."}
   },
   "required":["command"]
 }`)
@@ -147,9 +147,16 @@ func (t *shellExecTool) Execute(ctx context.Context, raw string) (string, error)
 		maxOut = 256 << 10
 	}
 
-	wd := a.WorkingDirectory
-	if wd == "" && t.cfg.WorkDir != "" {
-		wd = t.cfg.WorkDir
+	// A relative working_directory is relative to the session's work dir,
+	// like every other tool path, never to the server's own directory. An
+	// errand agent passing "." must stay inside its worktree.
+	wd := t.cfg.WorkDir
+	if a.WorkingDirectory != "" {
+		abs, err := absPath(a.WorkingDirectory, t.cfg.WorkDir)
+		if err != nil {
+			return "", err
+		}
+		wd = abs
 	}
 	res, err := t.cfg.Executor.RunCommand(ctx, cmdToRun, RunCommandOptions{
 		Stdin:            a.Stdin,

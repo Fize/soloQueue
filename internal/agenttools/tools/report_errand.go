@@ -85,6 +85,9 @@ func (t *reportErrandTool) Execute(ctx context.Context, raw string) (string, err
 		}
 		if e.WorktreePath != "" {
 			if derr := t.delivered(ctx, e.WorktreePath, e.BaseCommit); derr != nil {
+				// Recorded so the timeline shows it and the Runner's stall
+				// guard does not count the turn as progress.
+				_, _ = t.store.AppendEvent(ctx, e.ID, errand.ActorAgent, errand.EventGit, errand.DoneRejectedPrefix+derr.Error(), "")
 				return "", fmt.Errorf("%w: not accepted: %v", ErrInvalidArgs, derr)
 			}
 		}

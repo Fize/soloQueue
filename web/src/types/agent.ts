@@ -335,6 +335,8 @@ export interface Project {
   name: string;
   path: string;
   description: string;
+  /** Command run in every new errand worktree, e.g. "pnpm install". */
+  worktree_setup?: string;
   created_at: string;
   updated_at: string;
 }

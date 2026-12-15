@@ -77,6 +77,9 @@ func TestReportErrandDoneRequiresDelivery(t *testing.T) {
 	if e, _ := s.Get(ctx, id); e.Status != errand.StatusDoing {
 		t.Fatalf("status = %s", e.Status)
 	}
+	if ev := lastEvent(t, s, id); !strings.HasPrefix(ev.Body, errand.DoneRejectedPrefix) {
+		t.Fatalf("rejection not recorded: %+v", ev)
+	}
 
 	*deliverErr = nil
 	msg, err := tool.Execute(ctx, `{"action":"done","summary":"finished"}`)

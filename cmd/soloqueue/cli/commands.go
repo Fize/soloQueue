@@ -173,6 +173,9 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 			errandStore := errand.NewStore(rt.SharedDB)
 			errandDir := &errand.Directory{Teams: rt.TeamStore}
 			errandStore.SetProjectChecker(errandDir.CheckProject)
+			// One instance serializes git work per repository for both the
+			// Runner and the merge / push / cleanup endpoints.
+			errandWorktrees := errand.NewWorktrees(filepath.Join(workDir, "worktrees"))
 			toolsCfg.ErrandStore = errandStore
 			toolsCfg.ErrandDirectory = errandDir
 			toolsCfg.ErrandSettings = cfg
@@ -268,6 +271,7 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				}),
 				server.WithSharedDB(rt.SharedDB),
 				server.WithErrands(errandStore, errandDir),
+				server.WithErrandWorktrees(errandWorktrees),
 				server.WithEmbeddingManager(rt.Embedding),
 				server.WithClassifierManager(rt.Classifier),
 				server.WithPersonaRefresh(mgr.ReflectNow),
@@ -307,13 +311,13 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 			errandRunner := errand.NewRunner(errand.RunnerOptions{
 				Store:     errandStore,
 				Host:      session.NewErrandHost(l2Store),
-				Worktrees: errand.NewWorktrees(filepath.Join(workDir, "worktrees")),
-				Repo: func(ctx context.Context, projectID string) (string, error) {
+				Worktrees: errandWorktrees,
+				Repo: func(ctx context.Context, projectID string) (errand.ProjectInfo, error) {
 					p, err := errandDir.Project(ctx, projectID)
 					if err != nil {
-						return "", err
+						return errand.ProjectInfo{}, err
 					}
-					return p.Path, nil
+					return errand.ProjectInfo{Path: p.Path, Setup: p.WorktreeSetup}, nil
 				},
 				Settings: func() errand.RunnerSettings {
 					c := cfg.Get().Errands.Normalized()
@@ -321,11 +325,16 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 					if err != nil {
 						return errand.RunnerSettings{}
 					}
+					ttl, err := time.ParseDuration(c.CancelledWorktreeTTL)
+					if err != nil {
+						ttl = 7 * 24 * time.Hour
+					}
 					return errand.RunnerSettings{
-						Enabled:     c.Enabled,
-						InHours:     schedule.Contains,
-						MaxParallel: c.MaxParallel,
-						StallRounds: c.StallRounds,
+						Enabled:      c.Enabled,
+						InHours:      schedule.Contains,
+						MaxParallel:  c.MaxParallel,
+						StallRounds:  c.StallRounds,
+						CancelledTTL: ttl,
 					}
 				},
 				Logger: log.Slog(),

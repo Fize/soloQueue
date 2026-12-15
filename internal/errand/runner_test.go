@@ -2,6 +2,9 @@ package errand
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -70,6 +73,7 @@ type runnerFixture struct {
 	host   *fakeHost
 	runner *Runner
 	repo   string
+	setup  string
 	set    RunnerSettings
 }
 
@@ -85,8 +89,8 @@ func newRunnerFixture(t *testing.T) *runnerFixture {
 		Store:     f.store,
 		Host:      f.host,
 		Worktrees: NewWorktrees(t.TempDir()),
-		Repo: func(context.Context, string) (string, error) {
-			return f.repo, nil
+		Repo: func(context.Context, string) (ProjectInfo, error) {
+			return ProjectInfo{Path: f.repo, Setup: f.setup}, nil
 		},
 		Settings: func() RunnerSettings { return f.set },
 	})
@@ -157,9 +161,9 @@ func TestRunnerContinuesUntilStallGuardBlocks(t *testing.T) {
 	f := newRunnerFixture(t)
 	e := f.queued(t, "x")
 	f.host.onAsk = func(n int, turn Turn) error {
-		// The first two turns report progress; later ones do nothing.
+		// The first two turns report new progress; later ones do nothing.
 		if n < 2 {
-			_, err := f.store.AppendEvent(context.Background(), turn.ErrandID, ActorAgent, EventProgress, "step", "")
+			_, err := f.store.AppendEvent(context.Background(), turn.ErrandID, ActorAgent, EventProgress, fmt.Sprintf("step %d", n), "")
 			return err
 		}
 		return nil
@@ -359,5 +363,178 @@ func TestRunnerRespectsSwitchHoursAndSlots(t *testing.T) {
 	f.runner.workers.Wait()
 	if len(doing) != 1 {
 		t.Fatalf("doing = %d, want 1", len(doing))
+	}
+}
+
+func TestRunnerResumesAfterTakeoverWithNote(t *testing.T) {
+	f := newRunnerFixture(t)
+	e := f.queued(t, "x")
+	ctx := context.Background()
+	f.host.onAsk = func(n int, turn Turn) error {
+		if n == 0 {
+			// The user steps in during the first turn.
+			_, err := f.store.Transition(ctx, turn.ErrandID, StatusTakeover, ActorUser, "you stepped into the session")
+			return err
+		}
+		_, err := f.store.Transition(ctx, turn.ErrandID, StatusDone, ActorAgent, "")
+		return err
+	}
+	f.runOnce()
+	if got := f.get(t, e.ID); got.Status != StatusTakeover || got.StallCount != 0 {
+		t.Fatalf("after takeover: %+v", got)
+	}
+	f.runOnce()
+	if n := f.host.turnCount(); n != 1 {
+		t.Fatalf("taken-over errand got another turn: %d", n)
+	}
+
+	if _, err := f.store.Transition(ctx, e.ID, StatusDoing, ActorUser, "resume automatic work"); err != nil {
+		t.Fatal(err)
+	}
+	f.runOnce()
+	if got := f.get(t, e.ID); got.Status != StatusDone {
+		t.Fatalf("status = %s", got.Status)
+	}
+	resume := f.host.turns[1]
+	if resume.TouchActivity || !strings.Contains(resume.Prompt, "handed it back") {
+		t.Fatalf("resume turn = %+v", resume)
+	}
+	// The cancelled brief is gone from the conversation, so the task is
+	// restated in full.
+	for _, want := range []string{"do it well", "Worktree: ", "report_errand"} {
+		if !strings.Contains(resume.Prompt, want) {
+			t.Errorf("resume prompt misses %q", want)
+		}
+	}
+}
+
+func TestRunnerRunsWorktreeSetup(t *testing.T) {
+	f := newRunnerFixture(t)
+	f.setup = "touch .setup-ran"
+	e := f.queued(t, "x")
+	f.host.onAsk = func(_ int, turn Turn) error {
+		_, err := f.store.Transition(context.Background(), turn.ErrandID, StatusDone, ActorAgent, "")
+		return err
+	}
+	f.runOnce()
+	got := f.get(t, e.ID)
+	if got.Status != StatusDone {
+		t.Fatalf("status = %s", got.Status)
+	}
+	if _, err := os.Stat(filepath.Join(got.WorktreePath, ".setup-ran")); err != nil {
+		t.Fatalf("setup did not run: %v", err)
+	}
+}
+
+func TestRunnerBlocksOnFailedSetupAndRetriesAfterAnswer(t *testing.T) {
+	f := newRunnerFixture(t)
+	f.setup = "echo cannot install >&2; exit 2"
+	e := f.queued(t, "x")
+	f.runOnce()
+
+	got := f.get(t, e.ID)
+	if got.Status != StatusBlocked || got.WorktreeState != "removed" || got.SessionID == "" {
+		t.Fatalf("after failed setup: %+v", got)
+	}
+	if f.host.turnCount() != 0 || len(f.host.opened) != 0 {
+		t.Fatal("no session work should happen before setup succeeds")
+	}
+	events, _ := f.store.ListEvents(context.Background(), e.ID, 0)
+	if last := events[len(events)-1]; !strings.Contains(last.Body, "cannot install") {
+		t.Fatalf("setup output not recorded: %+v", last)
+	}
+
+	// The user fixes the command and answers; the worktree is recreated and
+	// the setup runs again.
+	f.setup = "touch .setup-ran"
+	if _, err := f.store.Comment(context.Background(), e.ID, ActorUser, "fixed the setup"); err != nil {
+		t.Fatal(err)
+	}
+	f.host.onAsk = func(_ int, turn Turn) error {
+		_, err := f.store.Transition(context.Background(), turn.ErrandID, StatusDone, ActorAgent, "")
+		return err
+	}
+	f.runOnce()
+	got = f.get(t, e.ID)
+	if got.Status != StatusDone || got.WorktreeState != "ready" {
+		t.Fatalf("after retry: %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(got.WorktreePath, ".setup-ran")); err != nil {
+		t.Fatalf("setup did not rerun: %v", err)
+	}
+}
+
+func TestHousekeepRemovesMergedAndExpiredWorktrees(t *testing.T) {
+	f := newRunnerFixture(t)
+	ctx := context.Background()
+	finish := func(title string) *Errand {
+		t.Helper()
+		e := f.queued(t, title)
+		f.host.onAsk = func(_ int, turn Turn) error {
+			wt := f.get(t, turn.ErrandID).WorktreePath
+			commitFile(t, wt, title+".txt", title)
+			_, err := f.store.Transition(ctx, turn.ErrandID, StatusDone, ActorAgent, "")
+			return err
+		}
+		f.runOnce()
+		return f.get(t, e.ID)
+	}
+	merged := finish("merged")
+	open := finish("open")
+	mustGit(t, f.repo, "merge", "-q", "--no-ff", "--no-edit", merged.Branch)
+
+	cancelled := finish("dropped")
+	setStatus(t, f.store, cancelled.ID, StatusCancelled)
+	if _, err := f.store.db.Exec(`UPDATE errands SET finished_at = ? WHERE id = ?`, formatTime(time.Now().Add(-48*time.Hour)), cancelled.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.set.CancelledTTL = 24 * time.Hour
+
+	f.runner.Housekeep(ctx)
+	for _, c := range []struct {
+		e    *Errand
+		want string
+	}{{merged, "removed"}, {open, "ready"}, {cancelled, "removed"}} {
+		got := f.get(t, c.e.ID)
+		if got.WorktreeState != c.want {
+			t.Errorf("%s: worktree_state = %s, want %s", got.Title, got.WorktreeState, c.want)
+		}
+		_, statErr := os.Stat(got.WorktreePath)
+		if exists := statErr == nil; exists != (c.want == "ready") {
+			t.Errorf("%s: worktree exists = %v", got.Title, exists)
+		}
+		mustGit(t, f.repo, "rev-parse", "--verify", "refs/heads/"+got.Branch)
+	}
+}
+
+func TestStallGuardIgnoresRepeatedProgressAndRejectedDone(t *testing.T) {
+	f := newRunnerFixture(t)
+	e := f.queued(t, "x")
+	ctx := context.Background()
+	f.host.onAsk = func(n int, turn Turn) error {
+		// Every turn repeats the same summary; odd turns also claim to be
+		// done with uncommitted work, with a fresh summary.
+		body := "working on it"
+		if n%2 == 1 {
+			body = fmt.Sprintf("step %d", n)
+		}
+		if _, err := f.store.AppendEvent(ctx, turn.ErrandID, ActorAgent, EventProgress, body, ""); err != nil {
+			return err
+		}
+		if n%2 == 1 {
+			_, err := f.store.AppendEvent(ctx, turn.ErrandID, ActorAgent, EventGit, DoneRejectedPrefix+"uncommitted changes", "")
+			return err
+		}
+		return nil
+	}
+	f.runOnce()
+	got := f.get(t, e.ID)
+	if got.Status != StatusBlocked {
+		t.Fatalf("status = %s", got.Status)
+	}
+	// The first turn's summary is new; every later turn is either a repeat
+	// or a rejected "done", so the guard fires after StallRounds more turns.
+	if n := f.host.turnCount(); n != 1+f.set.StallRounds {
+		t.Fatalf("turns = %d, want %d", n, 1+f.set.StallRounds)
 	}
 }

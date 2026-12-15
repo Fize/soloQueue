@@ -61,6 +61,26 @@ export async function deleteErrand(id: string): Promise<void> {
   await request(base(id), { method: 'DELETE' })
 }
 
+/** Merges a done errand's branch into the branch it was forked from. */
+export async function mergeErrand(id: string): Promise<Errand> {
+  const res = await request<{ errand: Errand }>(`${base(id)}/merge`, { method: 'POST' })
+  return res.errand
+}
+
+/** Pushes the errand branch to the project's remote. */
+export async function pushErrand(id: string): Promise<Errand> {
+  const res = await request<{ errand: Errand }>(`${base(id)}/push`, { method: 'POST' })
+  return res.errand
+}
+
+/** Removes the errand's worktree; the branch is kept. */
+export async function removeErrandWorktree(id: string, force = false): Promise<Errand> {
+  const res = await request<{ errand: Errand }>(`${base(id)}/worktree${force ? '?force=1' : ''}`, {
+    method: 'DELETE',
+  })
+  return res.errand
+}
+
 export async function getErrandSettings(): Promise<ErrandSettings> {
   return request<ErrandSettings>('/errands/settings')
 }

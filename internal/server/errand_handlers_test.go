@@ -165,3 +165,143 @@ func TestErrandAPIUnavailable(t *testing.T) {
 		t.Fatalf("code = %d", code)
 	}
 }
+
+func TestTakeOverErrandOnUserInput(t *testing.T) {
+	mux, st := newErrandMux(t)
+	ctx := context.Background()
+	start := func(title string) *errand.Errand {
+		t.Helper()
+		e, err := st.Create(ctx, errand.CreateInput{Title: title, ProjectID: "repo", TargetTeam: "Dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.Transition(ctx, e.ID, errand.StatusTodo, errand.ActorUser, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.Transition(ctx, e.ID, errand.StatusDoing, errand.ActorRunner, ""); err != nil {
+			t.Fatal(err)
+		}
+		if e, err = st.BindSession(ctx, e.ID, "s-"+title); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+
+	running := start("a")
+	if !mux.takeOverErrand(ctx, "l2:"+running.SessionID) {
+		t.Fatal("automatic work should be reported as running")
+	}
+	if e, _ := st.Get(ctx, running.ID); e.Status != errand.StatusTakeover {
+		t.Fatalf("status = %s", e.Status)
+	}
+	// Already taken over: an ordinary conversation, nothing to stop.
+	if mux.takeOverErrand(ctx, "l2:"+running.SessionID) {
+		t.Fatal("a taken-over errand has no automatic work to stop")
+	}
+
+	// A blocked errand is taken over too, but has no turn in flight.
+	blocked := start("b")
+	if _, err := st.Transition(ctx, blocked.ID, errand.StatusBlocked, errand.ActorAgent, ""); err != nil {
+		t.Fatal(err)
+	}
+	if mux.takeOverErrand(ctx, "l2:"+blocked.SessionID) {
+		t.Fatal("blocked work has no turn to stop")
+	}
+	if e, _ := st.Get(ctx, blocked.ID); e.Status != errand.StatusTakeover {
+		t.Fatalf("blocked status = %s", e.Status)
+	}
+
+	// Ordinary sessions are untouched.
+	if mux.takeOverErrand(ctx, "l2:unrelated") || mux.takeOverErrand(ctx, "l1") {
+		t.Fatal("non-errand sessions must not be affected")
+	}
+}
+
+func TestErrandGitActions(t *testing.T) {
+	mux, st := newErrandMux(t)
+	ctx := context.Background()
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(cmd.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@e.x", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@e.x", "GIT_CONFIG_GLOBAL=/dev/null")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return string(bytes.TrimSpace(out))
+	}
+	repo := t.TempDir()
+	run(repo, "init", "-q", "-b", "main")
+	run(repo, "commit", "-q", "--allow-empty", "-m", "init")
+	if err := mux.teamstore.CreateProject(ctx, &store.Project{ID: "git", Name: "Git", Path: repo}); err != nil {
+		t.Fatal(err)
+	}
+	worktrees := errand.NewWorktrees(t.TempDir())
+	mux.errandWorktrees = worktrees
+
+	e, err := st.Create(ctx, errand.CreateInput{Title: "Ship it", ProjectID: "git", TargetTeam: "Dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out := doErrandRequest(t, mux, http.MethodPost, "/api/errands/"+e.ID+"/merge", nil)
+	if code != http.StatusBadRequest {
+		t.Fatalf("merge before start: %d %v", code, out)
+	}
+
+	info, _, err := worktrees.Prepare(ctx, e, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetWorktree(ctx, e.ID, info, ""); err != nil {
+		t.Fatal(err)
+	}
+	run(info.Path, "commit", "-q", "--allow-empty", "-m", "work")
+	setDoing := func() {
+		if _, err := st.Transition(ctx, e.ID, errand.StatusTodo, errand.ActorUser, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.Transition(ctx, e.ID, errand.StatusDoing, errand.ActorRunner, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setDoing()
+
+	// Work in flight: no merge, no cleanup.
+	if code, _ := doErrandRequest(t, mux, http.MethodPost, "/api/errands/"+e.ID+"/merge", nil); code != http.StatusConflict {
+		t.Fatalf("merge while doing: %d", code)
+	}
+	if code, _ := doErrandRequest(t, mux, http.MethodDelete, "/api/errands/"+e.ID+"/worktree", nil); code != http.StatusConflict {
+		t.Fatalf("remove while doing: %d", code)
+	}
+
+	// Push needs a remote.
+	if code, _ := doErrandRequest(t, mux, http.MethodPost, "/api/errands/"+e.ID+"/push", nil); code != http.StatusBadRequest {
+		t.Fatalf("push without remote: %d", code)
+	}
+	bare := t.TempDir()
+	run(bare, "init", "-q", "--bare")
+	run(repo, "remote", "add", "origin", bare)
+	if code, out := doErrandRequest(t, mux, http.MethodPost, "/api/errands/"+e.ID+"/push", nil); code != http.StatusOK {
+		t.Fatalf("push: %d %v", code, out)
+	}
+	run(bare, "rev-parse", "--verify", "refs/heads/"+info.Branch)
+
+	if _, err := st.Transition(ctx, e.ID, errand.StatusDone, errand.ActorAgent, ""); err != nil {
+		t.Fatal(err)
+	}
+	code, out = doErrandRequest(t, mux, http.MethodPost, "/api/errands/"+e.ID+"/merge", nil)
+	if code != http.StatusOK {
+		t.Fatalf("merge: %d %v", code, out)
+	}
+	merged := out["errand"].(map[string]any)
+	if merged["worktree_state"] != "removed" {
+		t.Fatalf("worktree after merge = %v", merged["worktree_state"])
+	}
+	if run(repo, "rev-parse", "main") == info.BaseCommit {
+		t.Fatal("main did not move")
+	}
+	// Removing an already removed worktree is a no-op.
+	if code, _ := doErrandRequest(t, mux, http.MethodDelete, "/api/errands/"+e.ID+"/worktree", nil); code != http.StatusOK {
+		t.Fatalf("second remove: %d", code)
+	}
+}

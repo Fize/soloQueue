@@ -105,6 +105,7 @@ type Mux struct {
 	personaRefresh    PersonaRefresh    // runs the persona reflection on demand; nil when unavailable
 	errands           *errand.Store     // errand list; nil when not configured
 	errandDir         *errand.Directory // project/team resolution for errands
+	errandWorktrees   *errand.Worktrees // merge / push / cleanup; shared with the Runner for repository locks
 }
 
 // FrontendMode controls which browser bundle is exposed by the API mux.
@@ -259,6 +260,12 @@ func WithErrands(st *errand.Store, dir *errand.Directory) MuxOption {
 		m.errands = st
 		m.errandDir = dir
 	}
+}
+
+// WithErrandWorktrees enables merging, pushing and cleaning up errand
+// branches. Pass the Runner's instance so git operations share its locks.
+func WithErrandWorktrees(w *errand.Worktrees) MuxOption {
+	return func(m *Mux) { m.errandWorktrees = w }
 }
 
 // WithWebFS overrides the embedded Web Console filesystem.
@@ -597,6 +604,9 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 			r.Get("/events", m.handleListErrandEvents)
 			r.Post("/status", m.handleErrandStatus)
 			r.Post("/comments", m.handleErrandComment)
+			r.Post("/merge", m.handleErrandMerge)
+			r.Post("/push", m.handleErrandPush)
+			r.Delete("/worktree", m.handleErrandRemoveWorktree)
 		})
 	})
 

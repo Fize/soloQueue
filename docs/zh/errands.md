@@ -229,9 +229,19 @@ Runner 是 Go 代码，不调用 LLM 做决策。
 - **`report_errand` 自己校验交付。** 只有 worktree 干净、且相对 `base_commit` 有新提交时才接受 `done`；否则工具返回错误，要求 L2 先提交，差事保持 `doing`。`blocked` 记录一条 `question` 事件并转为 `blocked`；`progress` 记录一条 `progress` 事件。只有会话 id 已写入 `errands.session_id` 时，才给 L2 leader 注册这个工具；Runner 会在创建会话之前写入绑定。
 - **工作丢失时交给用户。** worktree 和分支都不在时，Runner 把差事从 `doing` 转为 `waiting_user`（新增的一条 Runner 转移）。其他 worktree 或项目错误转为 `blocked`。
 - **在 Dispatcher（P4）之前**，由用户回答 `blocked` 差事：对有会话的 `blocked` 差事留言会让它回到 `doing`，转移表也允许用户执行 `blocked→doing`。
-- **`worktree_setup` 推迟到 P3。**
+- **`worktree_setup` 在 P3 实现**（见下文）。
 - 因会话忙被拒绝的轮次不记录，一分钟后重试。失败的轮次从 30 秒退避到最多 10 分钟，并计入 `stall_count`。任务简报会更新活跃时间，续跑消息不会。
 - 差事轮次在聊天中以「差事」为发送者，并带有专属图标（来源 `errand`）。
+
+**P3 实现说明**：
+
+- **插话和 Stop 先转 `takeover` 再取消。** 用户在 `doing`、`blocked` 或 `waiting_user` 的差事会话中发消息时，差事先转为 `takeover`（操作者为用户，备注「你介入了会话」）；如果自动工作正在运行，再取消并等待这一轮结束，然后立即执行用户的消息。页面的 Stop 也是先转状态再取消。因为状态先变，Runner 会把被取消轮次的结束看作状态变化，而不是失败。
+- **恢复时重述任务。** 用户取消的轮次会从上下文窗口中回滚（时间线仍保留），模型可能从未看到过任务简报。所以用户恢复时（上次派发之后发生过 `takeover→doing` 或 `paused→doing`），续跑消息会重复完整任务和完成约定，而不是简短的「继续」。
+- **停滞保护更严格。** 一轮只有记录了该差事此前从未报告过的 `progress` 摘要、且没有被拒绝的 `done`，才算有进展。被拒绝的 `done` 记录为一条 `git` 事件 `done rejected: <原因>`。这样，反复报告同样进度、并在有未提交改动时声称完成的 agent 不会无限循环。
+- **`worktree_setup`** 是项目字段（schema 29）。它在新建的 worktree 中、会话绑定之后用平台 shell 执行，超时 15 分钟，保留最后 8 KB 输出。失败时强制删除 worktree，差事转为 `blocked` 并附上输出；下次开始时会新建 worktree 并重新执行。**它产生的文件必须被 gitignore**（例如 `node_modules/`），否则 worktree 永远不干净，`done` 会被拒绝。
+- **清理由 Runner 负责**，而不是 Dispatcher：每 10 分钟（以及启动后的第一个 tick）删除分支已合并进 `base_ref` 的 `done` 差事的 worktree（不强制），以及超过 `cancelled_worktree_ttl` 的 `cancelled` 差事的 worktree（强制）。分支始终保留。
+- **合并**要求 `done` 且有 `base_ref`。如果项目目录检出的就是基础分支，该检出必须干净（忽略未跟踪文件），并执行 `git merge --no-ff`；冲突会被中止并返回 `409`。否则尽可能快进基础分支。合并后如果 worktree 干净就删除它。**推送**到 `origin`（或唯一的 remote），带 `--set-upstream`，从不强推。**删除 worktree** 在差事为 `doing` 或 `takeover` 时被拒绝；有改动的 worktree 需要 `?force=1`，页面会单独再确认一次。
+- 状态条位于会话头部下方，提供暂停 / 恢复，以及打开 `/errands?id=<id>` 的「详情」；差事页打开的差事跟随这个查询参数。
 
 ## 7. Dispatcher L1
 
@@ -240,7 +250,7 @@ Runner 是 Go 代码，不调用 LLM 做决策。
 - **职责**
   - 分诊 `inbox`：判断该交给 agent 还是需要用户本人处理，确定项目（可使用 `resolve_project`）和团队，必要时拆分成子差事。
   - 处理 `blocked`：阅读差事会话的近期内容和问题。能判断就调用 `answer`，回复以 `[调度]` 身份发进 L2 会话，状态回到 `doing`；不能判断就调用 `escalate`，状态转为 `waiting_user`，并通过 WS 和 notify_channel 通知用户。
-  - 顺带检查：`done` 差事的分支是否已合并进 `base_ref`，已合并的就清理 worktree（见第 9 节）。
+  - 顺带检查：`done` 差事的分支是否已合并进 `base_ref`，已合并的就清理 worktree（见第 9 节）。P3 改由 Runner 实现。
 - 回答 L2 时要保守：凡是涉及用户偏好、对外发布、删除数据、花钱的问题，一律上报给用户。
 
 ## 8. 工具与权限
@@ -303,7 +313,7 @@ WS 事件：`errand_updated`，载荷为 `{id, status, session_id, deleted}`（�
 ## 12. Web Console
 
 - **差事页**（`/errands`，侧边栏中位于「定时任务」下方；始终显示，便于在开启自动工作前先整理列表）：按「等待你回复 → 进行中 → 待办 → inbox → 已完成」分组的列表，页头可以编辑工作时间。详情抽屉包含备注、事件时间线、分支与 diff、合并 / 推送 / 清理按钮、跳转到会话。
-- **差事会话**：在会话树中照常归入项目，带差事图标。会话顶栏显示状态条，例如「🤖 自动工作中」「已接管」「等待工作时间」「等待你回复」，并提供「暂停」和「恢复自动工作」按钮。用户在差事会话中发消息时，先取消在途的那一轮，再把状态转为 `takeover`，之后就是普通对话。点击「恢复自动工作」后，Runner 发送续跑消息：「用户已介入，请基于以上对话继续完成任务。」
+- **差事会话**：在会话树中照常归入项目，带差事图标。会话顶栏显示状态条，例如「🤖 自动工作中」「已接管」「等待工作时间」「等待你回复」，并提供「暂停」和「恢复自动工作」按钮。用户在差事会话中发消息时，先把状态转为 `takeover`，再取消在途的那一轮，之后就是普通对话。点击「恢复自动工作」后，Runner 发送续跑消息：重述任务，说明用户介入过，让 agent 基于以上对话继续完成。
 
 ## 13. 分阶段交付
 
@@ -311,7 +321,7 @@ WS 事件：`errand_updated`，载荷为 `{id, status, session_id, deleted}`（�
 | --- | --- | --- |
 | P1 ✅ | 表、store、转移表、`manage_errands`、REST/WS、差事页、工作时间配置；修复会话 meta 不持久化 `project_id` 的缺陷，`SessionTree` 按 `project_id` 归组 | 在聊天中交代的事项出现在差事页；改状态、改时间都生效，非法转移被拒绝；重启后会话仍在原项目下 |
 | P2 ✅ | Runner、worktree 管理（创建、复用、重建、仓库锁、`worktree_setup`）、差事会话的创建（`Create`、预写 meta、`Activate`）与绑定、`OriginErrand` 与前端来源显示、`report_errand`、续跑（`WithRejectBusyQueue`、续跑不更新活跃时间）、显式取消、工作时间、重启恢复、`errand_updated` 触发刷新会话列表 | 手动指定项目和团队后，差事能在独立的 worktree 和可见的 L2 会话中一直跑到 `done`，打开的页面能实时看到过程；两件差事可以在同一项目中并行 |
-| P3 | `handleChatSend` 中的插话钩子（转为 `takeover`，取消并等待在途轮次）、在差事会话中 Stop 转为 `takeover`、一键恢复、会话状态条、合并 / 推送 / 清理、自动清理 | 插话后自动工作立即停止，用户消息不需要排队；恢复后接着做；合并后 worktree 被自动清理 |
+| P3 ✅ | `handleChatSend` 中的插话钩子（转为 `takeover`，取消并等待在途轮次）、在差事会话中 Stop 转为 `takeover`、一键恢复、会话状态条、合并 / 推送 / 清理、自动清理 | 插话后自动工作立即停止，用户消息不需要排队；恢复后接着做；合并后 worktree 被自动清理 |
 | P4 | Dispatcher L1：分诊、拆分、处理 `blocked`、上报与通知、无进展兜底 | `inbox` 条目被自动分诊；L2 的问题先由 L1 回答，无法判断时才通知用户 |
 | P5 | `sync_errands`、cron 同步模板、对账 | 用 Google Tasks MCP 同步十次不产生重复；来源端删除按规则处理 |
 

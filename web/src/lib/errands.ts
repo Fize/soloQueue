@@ -120,3 +120,19 @@ export function parseHoursInput(text: string): string[] {
 }
 
 export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+
+export type GitAction = 'merge' | 'push' | 'removeWorktree'
+
+/** Git delivery actions available for an errand's branch and worktree. */
+export function gitActions(e: Errand): GitAction[] {
+  if (!e.branch) return []
+  const actions: GitAction[] = []
+  // Only finished work is merged, and only when it has a base branch.
+  if (e.status === 'done' && e.base_ref) actions.push('merge')
+  actions.push('push')
+  // The worktree is in use while the agent or the user works in it.
+  if (e.worktree_state === 'ready' && e.status !== 'doing' && e.status !== 'takeover') {
+    actions.push('removeWorktree')
+  }
+  return actions
+}

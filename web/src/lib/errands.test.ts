@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Errand } from '@/types'
-import { canDelete, errandSessionPath, groupErrands, parseHoursInput, userActions } from './errands'
+import { canDelete, errandSessionPath, gitActions, groupErrands, parseHoursInput, userActions } from './errands'
 
 function errand(overrides: Partial<Errand>): Errand {
   return {
@@ -85,5 +85,29 @@ describe('errand helpers', () => {
       '20:00-21:00',
     ])
     expect(parseHoursInput('')).toEqual([])
+  })
+})
+
+describe('gitActions', () => {
+  const started = { ...assigned, branch: 'errand/x', base_ref: 'main', session_id: 's1' }
+
+  it('offers nothing before work has a branch', () => {
+    expect(gitActions(errand({ ...assigned, status: 'todo' }))).toEqual([])
+  })
+
+  it('merges only finished work that has a base branch', () => {
+    expect(gitActions(errand({ ...started, status: 'done', worktree_state: 'ready' }))).toEqual([
+      'merge',
+      'push',
+      'removeWorktree',
+    ])
+    expect(gitActions(errand({ ...started, status: 'done', base_ref: '' }))).not.toContain('merge')
+    expect(gitActions(errand({ ...started, status: 'paused' }))).not.toContain('merge')
+  })
+
+  it('keeps the worktree while it is in use or already gone', () => {
+    expect(gitActions(errand({ ...started, status: 'doing', worktree_state: 'ready' }))).toEqual(['push'])
+    expect(gitActions(errand({ ...started, status: 'takeover', worktree_state: 'ready' }))).toEqual(['push'])
+    expect(gitActions(errand({ ...started, status: 'cancelled', worktree_state: 'removed' }))).toEqual(['push'])
   })
 })

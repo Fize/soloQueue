@@ -68,6 +68,11 @@ const (
 	EventEdit     = "edit"
 )
 
+// DoneRejectedPrefix starts the event recorded when report_errand refuses a
+// "done" because the work is not committed. Such a turn never counts as
+// progress.
+const DoneRejectedPrefix = "done rejected: "
+
 // Origin records who created an errand.
 const (
 	OriginUser  = "user"
