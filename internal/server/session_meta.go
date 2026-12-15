@@ -1,12 +1,14 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/agent"
+	"github.com/xiaobaitu/soloqueue/internal/session"
 	"github.com/xiaobaitu/soloqueue/internal/transcript"
 )
 
@@ -54,6 +56,18 @@ func isUserAuthoredPrompt(prompt string) bool {
 
 // rememberRequestPrompt keeps the first prompt of a request for the session
 // title generated when its first reply completes.
+// onRequestInput runs when a session accepts a prompt from any entry point.
+func (h *Hub) onRequestInput(ctx context.Context, sessionID, requestID, prompt string) {
+	h.rememberRequestPrompt(requestID, prompt)
+	// Background continuations (errand work) must not reorder the list.
+	if !session.TouchesActivity(ctx) {
+		return
+	}
+	// Marks activity and titles the session immediately; the transcript
+	// carries the title to clients, so no runtime-state notify is needed.
+	h.observeSessionInput(logicalRuntimeSessionID(sessionID), prompt)
+}
+
 func (h *Hub) rememberRequestPrompt(requestID, prompt string) {
 	if requestID == "" || prompt == "" {
 		return

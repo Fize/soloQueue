@@ -3,6 +3,7 @@
 
 import {
   Clock,
+  ListTodo,
   MessageCircle,
   Send,
   Settings,
@@ -83,6 +84,8 @@ export function describeSource(
     return { sender: t('chat.source.you'), icon: User }
   }
   const name = originName(t, source.origin)
+  // Errand turns are written by the Runner, not by the owner.
+  if (source.origin === 'errand') return { sender: name, icon: ListTodo }
   const shared = source.chat_kind === 'group' || source.chat_kind === 'channel'
   let label = name
   if (shared) {
@@ -106,6 +109,8 @@ function sourceIcon(source: MessageSource): LucideIcon {
       return Terminal
     case 'cron':
       return Clock
+    case 'errand':
+      return ListTodo
     case 'system':
       return Settings
     case 'telegram':

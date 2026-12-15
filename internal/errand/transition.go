@@ -21,14 +21,18 @@ var transitions = map[Status]map[Status][]Actor{
 		StatusCancelled: {ActorUser, ActorSync},
 	},
 	StatusDoing: {
-		StatusBlocked:   {ActorRunner, ActorAgent},
-		StatusDone:      {ActorAgent, ActorUser},
-		StatusTakeover:  {ActorUser},
-		StatusPaused:    {ActorUser},
-		StatusCancelled: {ActorUser},
+		StatusBlocked: {ActorRunner, ActorAgent},
+		// Lost work (the branch is gone) needs the user, not the Dispatcher.
+		StatusWaitingUser: {ActorRunner},
+		StatusDone:        {ActorAgent, ActorUser},
+		StatusTakeover:    {ActorUser},
+		StatusPaused:      {ActorUser},
+		StatusCancelled:   {ActorUser},
 	},
 	StatusBlocked: {
-		StatusDoing:       {ActorDispatcher},
+		// The user may answer a blocked errand directly; the Dispatcher
+		// normally does it first.
+		StatusDoing:       {ActorDispatcher, ActorUser},
 		StatusWaitingUser: {ActorDispatcher},
 		StatusTakeover:    {ActorUser},
 		StatusPaused:      {ActorUser},

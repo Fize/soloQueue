@@ -180,7 +180,7 @@ CREATE INDEX IF NOT EXISTS idx_errand_events_errand ON errand_events(errand_id, 
 | `ExtendLease / ReleaseLease` | 执行期间续租；租约过期视为执行者已消失 |
 | `AppendEvent / ListEvents` | 事件时间线 |
 
-P1 实现了除 `Upsert`、`Reconcile`、`Claim` 和租约方法之外的全部方法，这些方法随执行器（P2）和同步（P5）加入。转入 `todo` 时还会做项目检查（`Directory.CheckProject`）：项目必须存在且是 git 仓库。
+P1 实现了除 `Upsert`、`Reconcile`、`Claim` 和租约方法之外的全部方法。P2 用进程内的运行集合取代了 `Claim` 和租约（见下文「P2 实现说明」），并加入 Runner 使用的 `SetWorktree`、`BindSession`、`SetStallCount`；`Upsert` 和 `Reconcile` 随同步（P5）加入。转入 `todo` 时还会做项目检查（`Directory.CheckProject`）：项目必须存在且是 git 仓库。
 
 ## 6. Runner（`internal/errand/runner.go`）
 
@@ -222,6 +222,16 @@ Runner 是 Go 代码，不调用 LLM 做决策。
 **让步**：会话忙（`ErrQueued` / `ErrSessionBusy`，即用户正在对话）时，Runner 不抢占，等下个 tick 再试。
 
 **重启恢复**：启动时把租约过期的 `doing` 视为可继续执行，在原会话里发送续跑消息。
+
+**P2 实现说明**（与上面的计划不同之处）：
+
+- **不使用租约。** Runner 只在一个进程中运行，所以用内存中的运行集合代替 `Claim` 和租约字段。领取就是 `todo→doing` 这次转移本身，由 store 串行化。启动时所有 `doing` 差事都视为可继续执行。
+- **`report_errand` 自己校验交付。** 只有 worktree 干净、且相对 `base_commit` 有新提交时才接受 `done`；否则工具返回错误，要求 L2 先提交，差事保持 `doing`。`blocked` 记录一条 `question` 事件并转为 `blocked`；`progress` 记录一条 `progress` 事件。只有会话 id 已写入 `errands.session_id` 时，才给 L2 leader 注册这个工具；Runner 会在创建会话之前写入绑定。
+- **工作丢失时交给用户。** worktree 和分支都不在时，Runner 把差事从 `doing` 转为 `waiting_user`（新增的一条 Runner 转移）。其他 worktree 或项目错误转为 `blocked`。
+- **在 Dispatcher（P4）之前**，由用户回答 `blocked` 差事：对有会话的 `blocked` 差事留言会让它回到 `doing`，转移表也允许用户执行 `blocked→doing`。
+- **`worktree_setup` 推迟到 P3。**
+- 因会话忙被拒绝的轮次不记录，一分钟后重试。失败的轮次从 30 秒退避到最多 10 分钟，并计入 `stall_count`。任务简报会更新活跃时间，续跑消息不会。
+- 差事轮次在聊天中以「差事」为发送者，并带有专属图标（来源 `errand`）。
 
 ## 7. Dispatcher L1
 
@@ -300,7 +310,7 @@ WS 事件：`errand_updated`，载荷为 `{id, status, session_id, deleted}`（�
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
 | P1 ✅ | 表、store、转移表、`manage_errands`、REST/WS、差事页、工作时间配置；修复会话 meta 不持久化 `project_id` 的缺陷，`SessionTree` 按 `project_id` 归组 | 在聊天中交代的事项出现在差事页；改状态、改时间都生效，非法转移被拒绝；重启后会话仍在原项目下 |
-| P2 | Runner、worktree 管理（创建、复用、重建、仓库锁、`worktree_setup`）、差事会话的创建（`Create`、预写 meta、`Activate`）与绑定、`OriginErrand` 与前端来源显示、`report_errand`、续跑（`WithRejectBusyQueue`、续跑不更新活跃时间）、显式取消、工作时间、重启恢复、`errand_updated` 触发刷新会话列表 | 手动指定项目和团队后，差事能在独立的 worktree 和可见的 L2 会话中一直跑到 `done`，打开的页面能实时看到过程；两件差事可以在同一项目中并行 |
+| P2 ✅ | Runner、worktree 管理（创建、复用、重建、仓库锁、`worktree_setup`）、差事会话的创建（`Create`、预写 meta、`Activate`）与绑定、`OriginErrand` 与前端来源显示、`report_errand`、续跑（`WithRejectBusyQueue`、续跑不更新活跃时间）、显式取消、工作时间、重启恢复、`errand_updated` 触发刷新会话列表 | 手动指定项目和团队后，差事能在独立的 worktree 和可见的 L2 会话中一直跑到 `done`，打开的页面能实时看到过程；两件差事可以在同一项目中并行 |
 | P3 | `handleChatSend` 中的插话钩子（转为 `takeover`，取消并等待在途轮次）、在差事会话中 Stop 转为 `takeover`、一键恢复、会话状态条、合并 / 推送 / 清理、自动清理 | 插话后自动工作立即停止，用户消息不需要排队；恢复后接着做；合并后 worktree 被自动清理 |
 | P4 | Dispatcher L1：分诊、拆分、处理 `blocked`、上报与通知、无进展兜底 | `inbox` 条目被自动分诊；L2 的问题先由 L1 回答，无法判断时才通知用户 |
 | P5 | `sync_errands`、cron 同步模板、对账 | 用 Google Tasks MCP 同步十次不产生重复；来源端删除按规则处理 |

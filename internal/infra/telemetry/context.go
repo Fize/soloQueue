@@ -21,6 +21,7 @@ const (
 	OriginQQ      = telemetryctx.OriginQQ
 	OriginWechat  = telemetryctx.OriginWechat
 	OriginCron    = telemetryctx.OriginCron
+	OriginErrand  = telemetryctx.OriginErrand
 	OriginSystem  = telemetryctx.OriginSystem
 
 	StatusSuccess   = "success"

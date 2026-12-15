@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/agent"
 	"github.com/xiaobaitu/soloqueue/internal/session"
@@ -34,6 +35,25 @@ func TestObserveSessionInputSetsTitleImmediately(t *testing.T) {
 	}
 	if store.LastActive("s1").IsZero() {
 		t.Fatal("input should mark the session as active")
+	}
+}
+
+func TestRequestInputSkipsActivityForBackgroundTurns(t *testing.T) {
+	h, store := newTitleHub(t, "s1")
+	before := store.LastActive("s1")
+	time.Sleep(2 * time.Millisecond)
+
+	h.onRequestInput(session.WithoutActivityTouch(context.Background()), "l2:s1", "r1", "Continue the errand")
+	if !store.LastActive("s1").Equal(before) || store.GetName("s1") != "" {
+		t.Fatal("a background continuation must not touch activity or title the session")
+	}
+	if got, _ := h.prompts.Load("r1"); got != "Continue the errand" {
+		t.Fatalf("prompt not remembered: %v", got)
+	}
+
+	h.onRequestInput(context.Background(), "l2:s1", "r2", "Fix the login bug")
+	if !store.LastActive("s1").After(before) || store.GetName("s1") != "Fix the login bug" {
+		t.Fatal("ordinary input should touch activity and title the session")
 	}
 }
 

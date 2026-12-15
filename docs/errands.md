@@ -180,7 +180,7 @@ Follows the `cron.DBStore` pattern; writes hold the shared `db.WMu`.
 | `ExtendLease / ReleaseLease` | renewed while running; an expired lease means the executor is gone |
 | `AppendEvent / ListEvents` | event timeline |
 
-P1 implements every method except `Upsert`, `Reconcile`, `Claim` and the lease methods, which arrive with the Runner (P2) and sync (P5). Moving to `todo` also runs a project check (`Directory.CheckProject`): the project must exist and be a git repository.
+P1 implements every method except `Upsert`, `Reconcile`, `Claim` and the lease methods. P2 replaced `Claim` and leases with an in-process running set (see "P2 implementation notes" below) and added the Runner bookkeeping `SetWorktree`, `BindSession` and `SetStallCount`; `Upsert` and `Reconcile` arrive with sync (P5). Moving to `todo` also runs a project check (`Directory.CheckProject`): the project must exist and be a git repository.
 
 ## 6. Runner (`internal/errand/runner.go`)
 
@@ -222,6 +222,16 @@ After each turn:
 **Yielding**: when the session is busy (`ErrQueued` / `ErrSessionBusy`, i.e. the user is chatting), the Runner does not preempt and tries again on the next tick.
 
 **Restart recovery**: on startup, `doing` errands with expired leases are treated as continuable and receive a continuation message in their existing session.
+
+**P2 implementation notes** (where the build differs from the plan above):
+
+- **No leases.** One process runs the Runner, so it keeps an in-memory set of running errands instead of `Claim` and lease columns. Claiming is the `todo→doing` transition itself, which the store serializes. On startup every `doing` errand counts as continuable.
+- **`report_errand` checks delivery itself.** `done` is accepted only when the worktree is clean and has commits beyond `base_commit`; otherwise the tool returns an error asking L2 to commit, and the errand stays `doing`. `blocked` records a `question` event and moves to `blocked`; `progress` records a `progress` event. The tool is registered on the L2 leader only when the session id is bound in `errands.session_id`, which the Runner writes before it creates the session.
+- **Lost work goes to the user.** If the worktree and the branch are both gone, the Runner moves the errand `doing→waiting_user` (an extra Runner transition). Other worktree or project failures move it to `blocked`.
+- **Until the Dispatcher exists (P4)**, the user answers `blocked` errands: a comment on a `blocked` errand with a session moves it back to `doing`, and the transition table allows `blocked→doing` for the user as well.
+- **`worktree_setup` is deferred to P3.**
+- A turn refused because the session is busy is not recorded and is retried after a minute. Failed turns back off from 30 seconds up to 10 minutes and count toward `stall_count`. The brief is sent with `TouchActivity`; continuations are not.
+- Errand turns show the sender "Errand" with their own icon in the chat (origin `errand`).
 
 ## 7. Dispatcher L1
 
@@ -300,7 +310,7 @@ WS events: `errand_updated` with `{id, status, session_id, deleted}` (refreshes 
 | Phase | Content | Acceptance |
 | --- | --- | --- |
 | P1 ✅ | tables, store, transition table, `manage_errands`, REST/WS, errands page, working-hours config; fix session meta not persisting `project_id`; `SessionTree` grouping by `project_id` | items mentioned in chat appear on the errands page; status and hour changes take effect; illegal transitions are rejected; sessions stay under their project after a restart |
-| P2 | Runner, worktree management (create, reuse, recreate, repository lock, `worktree_setup`), errand session creation (`Create`, meta pre-write, `Activate`) and binding, `OriginErrand` and frontend source display, `report_errand`, continuation (`WithRejectBusyQueue`, continuation does not touch activity), explicit cancellation, working hours, restart recovery, `errand_updated` triggering a session list refresh | with project and team set manually, an errand runs to `done` in its own worktree and a visible L2 session, and an open page shows the work live; two errands run in parallel in the same project |
+| P2 ✅ | Runner, worktree management (create, reuse, recreate, repository lock, `worktree_setup`), errand session creation (`Create`, meta pre-write, `Activate`) and binding, `OriginErrand` and frontend source display, `report_errand`, continuation (`WithRejectBusyQueue`, continuation does not touch activity), explicit cancellation, working hours, restart recovery, `errand_updated` triggering a session list refresh | with project and team set manually, an errand runs to `done` in its own worktree and a visible L2 session, and an open page shows the work live; two errands run in parallel in the same project |
 | P3 | interjection hook in `handleChatSend` (move to `takeover`, cancel and wait for the in-flight turn), Stop in an errand session moving to `takeover`, one-click resume, session status bar, merge / push / cleanup, automatic cleanup | automatic work stops as soon as the user interjects and the user's message does not queue; work continues after resume; worktrees are cleaned up after merge |
 | P4 | Dispatcher L1: triage, split, `blocked` handling, escalation and notification, stall guard | `inbox` entries are triaged automatically; L2 questions are answered by L1 first and reach the user only when it cannot decide |
 | P5 | `sync_errands`, cron sync templates, reconciliation | ten syncs from Google Tasks MCP produce no duplicates; source deletions are handled per the rules |

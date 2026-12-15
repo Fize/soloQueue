@@ -29,7 +29,7 @@ func mustCreate(t *testing.T, s *Store, in CreateInput) *Errand {
 	return e
 }
 
-// setSession simulates the Runner binding a session; P1 has no API for it.
+// setSession binds a session without the event BindSession records.
 func setSession(t *testing.T, s *Store, id, sessionID string) {
 	t.Helper()
 	if _, err := s.db.Exec(`UPDATE errands SET session_id = ? WHERE id = ?`, sessionID, id); err != nil {
@@ -136,7 +136,11 @@ func TestTransitionTable(t *testing.T) {
 		{StatusDoing, StatusBlocked, ActorAgent, true, true},
 		{StatusDoing, StatusTakeover, ActorUser, true, true},
 		{StatusBlocked, StatusDoing, ActorDispatcher, true, true},
-		{StatusBlocked, StatusDoing, ActorUser, true, false},
+		{StatusBlocked, StatusDoing, ActorUser, true, true},
+		{StatusBlocked, StatusDoing, ActorUser, false, false},
+		{StatusDoing, StatusWaitingUser, ActorRunner, true, true},
+		{StatusDoing, StatusWaitingUser, ActorAgent, true, false},
+		{StatusDoing, StatusBlocked, ActorRunner, true, true},
 		{StatusBlocked, StatusWaitingUser, ActorDispatcher, true, true},
 		{StatusWaitingUser, StatusDoing, ActorUser, true, true},
 		{StatusWaitingUser, StatusDoing, ActorUser, false, false},
@@ -327,3 +331,88 @@ func TestFindBySession(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestCommentAnswersBlockedErrandWithSession(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	e := mustCreate(t, s, CreateInput{Title: "x", ProjectID: "p", TargetTeam: "t"})
+	setSession(t, s, e.ID, "l2-1")
+	setStatus(t, s, e.ID, StatusBlocked)
+	got, err := s.Comment(ctx, e.ID, ActorUser, "use the staging database")
+	if err != nil || got.Status != StatusDoing {
+		t.Fatalf("answer: %+v, %v", got, err)
+	}
+
+	// Without a session there is nothing to resume, so it stays a comment.
+	idle := mustCreate(t, s, CreateInput{Title: "y"})
+	setStatus(t, s, idle.ID, StatusBlocked)
+	got, err = s.Comment(ctx, idle.ID, ActorUser, "note")
+	if err != nil || got.Status != StatusBlocked {
+		t.Fatalf("comment without session: %+v, %v", got, err)
+	}
+}
+
+func TestBindSessionIsIdempotentAndExclusive(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	e := mustCreate(t, s, CreateInput{Title: "x"})
+	var changes int
+	s.OnChange(func(Change) { changes++ })
+
+	got, err := s.BindSession(ctx, e.ID, "s1")
+	if err != nil || got.SessionID != "s1" {
+		t.Fatalf("bind: %+v, %v", got, err)
+	}
+	if _, err := s.BindSession(ctx, e.ID, "s1"); err != nil {
+		t.Fatalf("rebind same session: %v", err)
+	}
+	if _, err := s.BindSession(ctx, e.ID, "s2"); !errors.Is(err, ErrTransition) {
+		t.Fatalf("bind other session err = %v", err)
+	}
+	if _, err := s.BindSession(ctx, e.ID, ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty session err = %v", err)
+	}
+	if changes != 2 {
+		t.Fatalf("changes = %d, want 2", changes)
+	}
+	events, _ := s.ListEvents(ctx, e.ID, 0)
+	dispatch := 0
+	for _, ev := range events {
+		if ev.Kind == EventDispatch {
+			dispatch++
+		}
+	}
+	if dispatch != 1 {
+		t.Fatalf("dispatch events = %d, want 1", dispatch)
+	}
+}
+
+func TestSetWorktreeAndStallCount(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	e := mustCreate(t, s, CreateInput{Title: "x"})
+	info := WorktreeInfo{BaseRef: "main", BaseCommit: "abc", Branch: "errand/x", Path: "/tmp/wt", State: "ready"}
+	got, err := s.SetWorktree(ctx, e.ID, info, "created")
+	if err != nil {
+		t.Fatalf("set worktree: %v", err)
+	}
+	if got.BaseRef != "main" || got.BaseCommit != "abc" || got.Branch != "errand/x" || got.WorktreePath != "/tmp/wt" || got.WorktreeState != "ready" {
+		t.Fatalf("worktree fields: %+v", got)
+	}
+	if _, err := s.SetWorktree(ctx, e.ID, WorktreeInfo{State: "bogus"}, ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("bad state err = %v", err)
+	}
+	if _, err := s.SetWorktree(ctx, "missing", info, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing errand err = %v", err)
+	}
+
+	if err := s.SetStallCount(ctx, e.ID, 3); err != nil {
+		t.Fatalf("stall: %v", err)
+	}
+	if got, _ := s.Get(ctx, e.ID); got.StallCount != 3 {
+		t.Fatalf("stall count = %d", got.StallCount)
+	}
+	if err := s.SetStallCount(ctx, "missing", 1); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing stall err = %v", err)
+	}
+}

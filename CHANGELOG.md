@@ -9,6 +9,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - Learned rules: standing instructions you give the assistant in conversation ("from now on…", "never…") are saved by the assistant with the new `ManageRule` tool to `persona/global/learned.md` and sent with every turn, instead of going to long-term memory where they only apply when recalled. A change is accepted only when it quotes your latest message in a direct conversation, so tool output, web pages, team reports, group chats and scheduled runs cannot change rules. Every change keeps the previous version; Custom Rules marks the file as assistant-maintained and can undo the last change.
 
 - Errands (first part): a short list of work you hand to agents, at **Errands** in the sidebar. Add, edit, queue, pause, cancel and comment on errands there or by asking the assistant (new `manage_errands` tool), and set the working hours automatic work will respect. Every errand needs a project (a git repository) and a team before it can be queued. Running errands automatically arrives in a later release; this release stores the list, enforces the allowed status changes and keeps the page in sync live.
+- Errands now run automatically when **Errands → enabled** is on and within working hours. Each errand works in its own git worktree and branch (`errand/<id>-<title>`) forked from the project's current branch, in a normal session you can open, watch live and type into. The agent reports progress, asks a question when it is blocked (answer by commenting on the errand), and can only finish once its work is committed; the branch is kept for you to review and merge. Errands that make no progress for several turns are marked blocked. Messages sent by the errand show as "Errand" in the chat and do not move the session to the top of the list.
 
 ### Changed
 
@@ -20,6 +21,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - 新增“习得规则”：你在对话中提出的长期要求（“以后……”“不要再……”）由助手通过新的 `ManageRule` 工具写入 `persona/global/learned.md`，每轮都随提示词生效；不再存进长期记忆、只在被检索到时才起作用。只有引用了你在私聊中最新一条消息原文的修改才会被接受，因此工具输出、网页、团队汇报、群聊和定时任务都无法修改规则。每次修改都保留上一版本；「自定义规则」会把该文件标记为助手维护，并支持撤销上次修改。
 
 - 差事（第一部分）：交给智能体去做的工作清单，位于侧边栏「差事」。可以在页面上或让助手（新的 `manage_errands` 工具）新增、编辑、排队、暂停、取消差事并留言，也可以设置自动工作要遵守的工作时间。每件差事都要先指定项目（git 仓库）和团队才能排队。自动执行将在后续版本提供；本版本负责保存清单、校验允许的状态变化，并实时同步页面。
+- 打开「差事 → 启用」后，差事会在工作时间内自动执行。每件差事都在从项目当前分支分出的独立 git worktree 和分支（`errand/<id>-<标题>`）中工作，所在的会话与普通会话一样，可以打开实时查看，也可以随时插话。智能体会汇报进展，遇到阻塞时提出问题（在差事上留言即可回答），且只有提交了全部改动才能完成；分支会保留，由你审阅后合并。连续多轮没有进展的差事会被标记为阻塞。差事发送的消息在聊天中显示为「差事」，也不会把会话顶到列表最前面。
 
 ### 变更
 

@@ -302,6 +302,36 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 			// Errand changes refresh every client's list and status bars.
 			errandStore.OnChange(wsHub.BroadcastErrandChange)
 
+			// The Runner keeps doing errands moving in their own worktree and
+			// L2 session. It reads the settings on every tick.
+			errandRunner := errand.NewRunner(errand.RunnerOptions{
+				Store:     errandStore,
+				Host:      session.NewErrandHost(l2Store),
+				Worktrees: errand.NewWorktrees(filepath.Join(workDir, "worktrees")),
+				Repo: func(ctx context.Context, projectID string) (string, error) {
+					p, err := errandDir.Project(ctx, projectID)
+					if err != nil {
+						return "", err
+					}
+					return p.Path, nil
+				},
+				Settings: func() errand.RunnerSettings {
+					c := cfg.Get().Errands.Normalized()
+					schedule, err := c.Schedule()
+					if err != nil {
+						return errand.RunnerSettings{}
+					}
+					return errand.RunnerSettings{
+						Enabled:     c.Enabled,
+						InHours:     schedule.Contains,
+						MaxParallel: c.MaxParallel,
+						StallRounds: c.StallRounds,
+					}
+				},
+				Logger: log.Slog(),
+			})
+			errandRunner.Start()
+
 			// Wire cron task start/complete notifications to WebSocket.
 			cronScheduler.OnTaskStart = func(taskID, taskTitle string) {
 				wsHub.SendNotification("cron", "info", taskTitle, "Starting execution...")
@@ -393,6 +423,9 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				wechatLoginManager.Close()
 				shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
+				runnerCtx, cancelRunner := context.WithTimeout(shutdownCtx, 5*time.Second)
+				errandRunner.Stop(runnerCtx)
+				cancelRunner()
 				_ = srv.Shutdown(shutdownCtx)
 				mgr.Shutdown(5 * time.Second)
 			}()

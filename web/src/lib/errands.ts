@@ -77,7 +77,9 @@ export function userActions(e: Errand): ErrandAction[] {
     case 'doing':
       return ['takeover', 'pause', 'done', 'cancel']
     case 'blocked':
-      return ['takeover', 'pause', 'done', 'cancel']
+      // Until the Dispatcher answers blocked errands, the user may resume one
+      // that has a session (usually after commenting with the answer).
+      return [...(started ? (['resume'] as const) : []), 'takeover', 'pause', 'done', 'cancel']
     case 'waiting_user':
       return [
         ...(started ? (['resume'] as const) : (['toInbox'] as const)),

@@ -25,6 +25,7 @@ const (
 	OriginQQ      = "qq"
 	OriginWechat  = "wechat"
 	OriginCron    = "cron"
+	OriginErrand  = "errand"
 	OriginSystem  = "system"
 )
 

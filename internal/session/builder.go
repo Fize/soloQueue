@@ -1010,6 +1010,16 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 			sessLog.Warn(logger.CatActor, "register inspect_agent for L2 failed",
 				"name", leaderTemplate.ID, "err", registerErr.Error())
 		}
+		// An errand session reports on its own errand, and only on it. The
+		// binding is read from the errand table, never from the model.
+		if errands := b.RT.ReadToolsCfg().ErrandStore; errands != nil {
+			if bound, findErr := errands.FindBySession(createCtx, id); findErr == nil {
+				if registerErr := child.RegisterTool(tools.NewReportErrandTool(errands, bound.ID)); registerErr != nil {
+					sessLog.Warn(logger.CatActor, "register report_errand for L2 failed",
+						"errand", bound.ID, "err", registerErr.Error())
+				}
+			}
+		}
 		return child, supervisor, nil
 	}
 	childAgent, sv, err := createGeneration(ctx)

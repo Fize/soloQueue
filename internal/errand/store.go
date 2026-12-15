@@ -551,22 +551,26 @@ func (s *Store) AppendEvent(ctx context.Context, id string, actor Actor, kind, b
 		return nil, fmt.Errorf("%w: event kind is required", ErrInvalid)
 	}
 	var ev Event
+	var cur *Errand
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
-		if _, err := getErrand(ctx, tx, id); err != nil {
+		var err error
+		if cur, err = getErrand(ctx, tx, id); err != nil {
 			return err
 		}
 		now := s.now()
 		if err := insertEvent(ctx, tx, now, id, actor, kind, body, runID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE errands SET updated_at = ? WHERE id = ?`, formatTime(now), id)
+		_, err = tx.ExecContext(ctx, `UPDATE errands SET updated_at = ? WHERE id = ?`, formatTime(now), id)
 		ev = Event{ErrandID: id, At: now, Actor: actor, Kind: kind, Body: body, RunID: runID}
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.publish(Change{ErrandID: id})
+	// Carry the session so a client that has not seen it yet (the Runner
+	// just created it) reloads its session list.
+	s.publish(Change{ErrandID: id, Status: cur.Status, SessionID: cur.SessionID})
 	return &ev, nil
 }
 
@@ -582,7 +586,9 @@ func (s *Store) Comment(ctx context.Context, id string, actor Actor, body string
 	if err != nil {
 		return nil, err
 	}
-	if actor == ActorUser && e.Status == StatusWaitingUser {
+	// A reply to a waiting errand, or an answer to a blocked one that already
+	// has a session, sends it back to work.
+	if actor == ActorUser && (e.Status == StatusWaitingUser || (e.Status == StatusBlocked && e.SessionID != "")) {
 		return s.transition(ctx, id, ReplyTarget(e), actor, "user replied", func(tx *sql.Tx, now time.Time) error {
 			return insertEvent(ctx, tx, now, id, actor, EventComment, body, "")
 		})
@@ -620,4 +626,102 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	}
 	s.publish(Change{ErrandID: id, SessionID: deleted.SessionID, Deleted: true})
 	return nil
+}
+
+// ─── Runner bookkeeping ──────────────────────────────────────────────────
+
+// WorktreeInfo is where an errand's work lives in git.
+type WorktreeInfo struct {
+	BaseRef    string
+	BaseCommit string
+	Branch     string
+	Path       string
+	State      string // none | ready | removed
+}
+
+// SetWorktree records the errand's branch and worktree.
+func (s *Store) SetWorktree(ctx context.Context, id string, w WorktreeInfo, note string) (*Errand, error) {
+	switch w.State {
+	case "none", "ready", "removed":
+	default:
+		return nil, fmt.Errorf("%w: unknown worktree state %q", ErrInvalid, w.State)
+	}
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		if _, err := getErrand(ctx, tx, id); err != nil {
+			return err
+		}
+		now := s.now()
+		_, err := tx.ExecContext(ctx, `UPDATE errands SET base_ref = ?, base_commit = ?, branch = ?,
+			worktree_path = ?, worktree_state = ?, updated_at = ? WHERE id = ?`,
+			w.BaseRef, w.BaseCommit, w.Branch, w.Path, w.State, formatTime(now), id)
+		if err != nil {
+			return fmt.Errorf("errand store: set worktree: %w", err)
+		}
+		if note == "" {
+			return nil
+		}
+		return insertEvent(ctx, tx, now, id, ActorRunner, EventGit, note, "")
+	})
+	if err != nil {
+		return nil, err
+	}
+	e, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	s.publish(Change{ErrandID: e.ID, Status: e.Status, SessionID: e.SessionID})
+	return e, nil
+}
+
+// BindSession records the session an errand works in. An errand keeps one
+// session for its whole life, so a different existing binding is an error.
+func (s *Store) BindSession(ctx context.Context, id, sessionID string) (*Errand, error) {
+	if sessionID == "" {
+		return nil, fmt.Errorf("%w: session id is required", ErrInvalid)
+	}
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		e, err := getErrand(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if e.SessionID == sessionID {
+			return nil
+		}
+		if e.SessionID != "" {
+			return fmt.Errorf("%w: errand already has session %s", ErrTransition, e.SessionID)
+		}
+		now := s.now()
+		if _, err := tx.ExecContext(ctx, `UPDATE errands SET session_id = ?, updated_at = ? WHERE id = ?`,
+			sessionID, formatTime(now), id); err != nil {
+			return fmt.Errorf("errand store: bind session: %w", err)
+		}
+		return insertEvent(ctx, tx, now, id, ActorRunner, EventDispatch, "session created", "")
+	})
+	if err != nil {
+		return nil, err
+	}
+	e, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	// The session does not exist yet: announcing its id now would make
+	// clients load the session list mid-creation and cache a default title.
+	// The first event sent into the session carries the id instead.
+	s.publish(Change{ErrandID: e.ID, Status: e.Status})
+	return e, nil
+}
+
+// SetStallCount records consecutive turns without progress. It is internal
+// bookkeeping and publishes no change.
+func (s *Store) SetStallCount(ctx context.Context, id string, n int) error {
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE errands SET stall_count = ? WHERE id = ?`, n, id)
+		if err != nil {
+			return fmt.Errorf("errand store: set stall count: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }

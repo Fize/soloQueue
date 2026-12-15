@@ -41,6 +41,11 @@ describe('userActions', () => {
     expect(userActions(errand({ status: 'waiting_user', session_id: 's1' }))[0]).toBe('resume')
   })
 
+  it('lets the user resume a blocked errand only once it has a session', () => {
+    expect(userActions(errand({ ...assigned, status: 'blocked', session_id: 's1' }))[0]).toBe('resume')
+    expect(userActions(errand({ ...assigned, status: 'blocked' }))).not.toContain('resume')
+  })
+
   it('lets the user take over running work and reopen finished work', () => {
     expect(userActions(errand({ ...assigned, status: 'doing', session_id: 's1' }))).toContain('takeover')
     expect(userActions(errand({ ...assigned, status: 'takeover', session_id: 's1' }))[0]).toBe('resume')

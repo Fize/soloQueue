@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Clock, Send, User, Users } from 'lucide-react'
+import { Clock, ListTodo, Send, User, Users } from 'lucide-react'
 import { translate } from '@/lib/i18n'
 import type { ChatMessage, MessageSource } from '@/types'
 import { describeSource, sourceLayout } from './messageSource'
@@ -23,6 +23,13 @@ describe('describeSource', () => {
       false
     )
     expect(d).toEqual({ sender: 'Alice', label: 'Telegram 群「产品讨论」', icon: Users })
+  })
+
+  it('shows errand turns as written by the errand, not the owner', () => {
+    expect(describeSource(zh, { origin: 'errand', sender_name: 'Errand' }, true)).toEqual({
+      sender: '差事',
+      icon: ListTodo,
+    })
   })
 
   it('omits an unknown sender in a group but not in a direct chat', () => {
