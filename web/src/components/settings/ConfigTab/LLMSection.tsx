@@ -730,6 +730,9 @@ export function LLMSection({
                 <Input
                   value={modelForm.id || ''}
                   placeholder={t('config.llmModelIdPlaceholder')}
+                  // The id is what agents, routes and sessions refer to; the
+                  // server keeps it fixed, so only a new model can set it.
+                  disabled={!!editingModel}
                   onChange={(e) => setModelForm({ ...modelForm, id: e.target.value })}
                 />
               </div>

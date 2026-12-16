@@ -43,6 +43,16 @@ import { useTranslation } from '@/lib/i18n'
 import { BuiltinTeamInstallerDialog } from './BuiltinTeamInstallerDialog'
 import { useAgentStore } from '@/stores/agentStore'
 
+// modelNameIndex maps an agent's model ref ("provider:model") to the model's
+// display name.
+function modelNameIndex(models: LLMModel[]): Map<string, string> {
+  const names = new Map<string, string>()
+  for (const m of models) {
+    if (m.name) names.set(`${m.providerId}:${m.id}`, m.name)
+  }
+  return names
+}
+
 // ─── MultiSelect Component ──────────────────────────────────────────────────
 
 interface MultiSelectProps {
@@ -824,6 +834,7 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
 export default function TeamsTab() {
   const [teams, setTeams] = useState<TeamResponse[]>([])
   const [agents, setAgents] = useState<AgentResponse[]>([])
+  const [modelNames, setModelNames] = useState<Map<string, string>>(new Map())
   const [loading, setLoading] = useState(true)
   const { t } = useTranslation()
 
@@ -853,6 +864,10 @@ export default function TeamsTab() {
       ])
       setTeams(teamsData)
       setAgents(agentsData)
+      // Display names are cosmetic: without them the list shows model refs.
+      listModels()
+        .then((models) => setModelNames(modelNameIndex(models || [])))
+        .catch(console.error)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('teams.failedToLoad'))
     } finally {
@@ -1095,8 +1110,11 @@ export default function TeamsTab() {
                       </Badge>
                     )}
                     {agent.model ? (
-                      <Badge variant="outline" className="text-[10px] font-mono font-normal">
-                        {agent.reasoning_effort ? `${agent.model} · ${agent.reasoning_effort}` : agent.model}
+                      <Badge variant="outline" className="text-[10px] font-normal" title={agent.model}>
+                        {(() => {
+                          const label = modelNames.get(agent.model) ?? agent.model
+                          return agent.reasoning_effort ? `${label} · ${agent.reasoning_effort}` : label
+                        })()}
                       </Badge>
                     ) : agent.is_leader ? (
                       <Badge variant="warning" className="text-[10px]">
