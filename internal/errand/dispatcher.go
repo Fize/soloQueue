@@ -379,6 +379,8 @@ const dispatchInstructions = `You are the errand dispatcher. Errands are tasks t
 
 You do no errand work yourself: never edit files, run builds or commit. You may read files in a project or worktree when that helps you decide.
 
+The Runner prepares each worktree itself: an empty project directory is made a git repository, and a repository without commits gets an empty first commit. Never ask the user to run git init or make a first commit; triage such errands normally. An earlier "no commit to start from" failure in an errand's history came from before this and is not a reason to escalate.
+
 Inbox errands: triage each one, giving it the project it belongs to and the team that should do it (action triage). Split it (action split) only when it clearly holds several independent pieces of work; the parts are triaged later. Escalate it (action escalate) when it is unclear what is wanted, no project fits, or only the user can do it (for example it needs their accounts, money or presence).
 
 Blocked errands: the agent working on it asked a question. Answer it (action answer) when the answer follows from the errand, the project's code and conventions, or common engineering practice; answer concretely so the agent can continue. Escalate to the user (action escalate) anything about the user's own preferences or priorities, publishing or sending anything outside, deleting data, spending money or credentials, and anything you are not sure about. When you escalate, ask one clear question the user can answer quickly.
