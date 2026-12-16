@@ -257,7 +257,7 @@ describe('reasoning efforts', () => {
     const update = vi.fn().mockResolvedValue(undefined)
     const model = { providerId: 'test', id: 'm', name: 'Test model', apiModel: 'm', contextWindow: 128000, enabled: true, generation: { temperature: 0.7, maxTokens: 4096 }, thinking }
     render(<LLMSection view="conversation" providers={[provider]} models={[model]} providerFilter="test" onProviderFilterChange={vi.fn()} defaultModels={{ general: '', engineering: '', research: '', classifier: '', vision: '', fallback: '' }} classifier={{ engine: 'llm' }} onClassifierChange={vi.fn()} onSaveDefaults={vi.fn()} onDefaultModelsChange={vi.fn()} onCreateProvider={vi.fn()} onUpdateProvider={vi.fn()} onDeleteProvider={vi.fn()} onToggleProviderStatus={vi.fn()} onSetProviderAsDefault={vi.fn()} onCreateModel={vi.fn()} onUpdateModel={update} onDeleteModel={vi.fn()} onToggleModelStatus={vi.fn()} />)
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' }).at(-1)!)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Test model' }))
     return update
   }
 

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Database, Plus, Settings, X, Eye, EyeOff, ChevronDown, Loader2 } from 'lucide-react'
+import { Plus, Settings, Pencil, Trash2, ChevronDown, Loader2 } from 'lucide-react'
 import { useTranslation } from '@/lib/i18n'
 import { getChatGPTStatus, listChatGPTModels, listProviderRemoteModels, logoutChatGPT, startChatGPTLogin } from '@/lib/api/config-api'
 
@@ -57,6 +57,16 @@ import { ModelRoutesEditor } from './ModelRoutesEditor'
 
 /** Closed vocabulary, in the order the session picker renders it. */
 const REASONING_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+
+/** Literal so Tailwind's scanner sees it; shared by the header and every row. */
+const MODEL_GRID = 'md:grid-cols-[minmax(12rem,1.5fr)_minmax(10rem,1.2fr)_5rem_8rem_7.5rem]'
+
+function formatTokens(n?: number): string {
+  if (!n) return '—'
+  if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(1)}M`
+  if (n >= 1_000) return `${Math.round(n / 1_000)}K`
+  return String(n)
+}
 
 function orderEfforts(values: string[]): string[] {
   return REASONING_EFFORTS.filter((value) => values.includes(value))
@@ -122,7 +132,6 @@ export function LLMSection({
   const [useChatGPTSubscription, setUseChatGPTSubscription] = useState(false)
   const [standardProviderDraft, setStandardProviderDraft] = useState<Partial<LLMProvider> | null>(null)
   const [standardHeadersDraft, setStandardHeadersDraft] = useState<string | null>(null)
-  const [showApiKey, setShowApiKey] = useState<Record<string, boolean>>({})
   const [chatGPTConnected, setChatGPTConnected] = useState(false)
   const [chatGPTEmail, setChatGPTEmail] = useState('')
   const [chatGPTError, setChatGPTError] = useState<string | null>(null)
@@ -455,29 +464,50 @@ export function LLMSection({
       </div>}
 
       {/* ─── LLM Providers ─── */}
-      {view !== 'routes' && <div className="grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
-      <div className="space-y-4">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Database className="h-4 w-4 text-primary" />
-              <h3 className="font-semibold text-foreground">{t('config.llmProviders')}</h3>
-            </div>
-            <Button size="sm" variant="outline" className="h-8 gap-1" onClick={startAddProvider}>
-              <Plus className="h-3.5 w-3.5" />
-              {t('config.llmAddProvider')}
-            </Button>
+      {view !== 'routes' && <div className="space-y-5">
+      <div className="space-y-3 min-w-0">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="flex flex-col gap-1">
+            <h3 className="text-sm font-semibold text-foreground">{t('config.llmProviders')}</h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {t('config.llmProvidersDesc')}
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            {t('config.llmProvidersDesc')}
-          </p>
+          <Button size="sm" variant="outline" className="gap-1" onClick={startAddProvider}>
+            <Plus className="h-3.5 w-3.5" />
+            {t('config.llmAddProvider')}
+          </Button>
         </div>
-        {chatGPTError && <p role="alert" className="text-xs text-destructive">{chatGPTError}</p>}
 
-        <div className="lg:hidden"><Select label={t('config.llmProviderLabel')} value={activeProviderId} onChange={onProviderFilterChange} options={providers.map(p => ({ value: p.id, label: p.name }))} /></div>
-        <div className="hidden lg:flex flex-col gap-1" aria-label={t('config.llmProviders')}>
-          {providers.map(p => <button key={p.id} aria-pressed={p.id === activeProviderId} onClick={() => onProviderFilterChange(p.id)} className={`rounded-lg border p-3 text-left min-w-0 ${p.id === activeProviderId ? 'border-primary bg-primary/5' : 'border-transparent hover:bg-muted'}`}><span className="block font-medium truncate">{p.name}</span><span className="text-xs text-muted-foreground">{t(p.enabled ? 'common.enabled' : 'common.disabled')} · {models.filter(m => m.providerId === p.id).length} {t('config.llmModels')}</span></button>)}
-        </div>
+        <nav className="flex flex-wrap gap-2" aria-label={t('config.llmProviders')}>
+          {providers.map(p => {
+            const active = p.id === activeProviderId
+            const count = models.filter(m => m.providerId === p.id).length
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onProviderFilterChange(p.id)}
+                className={`flex items-center gap-2 rounded-md border px-3 py-1.5 text-left transition-colors ${active ? 'border-primary/60 bg-primary/10 text-foreground' : 'bg-card text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+              >
+                <span
+                  aria-hidden
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${p.enabled ? 'bg-[var(--success)]' : 'bg-muted-foreground/40'}`}
+                />
+                <span className={`text-sm whitespace-nowrap ${active ? 'font-semibold' : 'font-medium'}`}>{p.name}</span>
+                <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                  {p.enabled ? '' : `${t('common.disabled')} · `}{t('config.llmModelCount', { count })}
+                </span>
+                {p.isDefault && (
+                  <span className="rounded px-1.5 py-0.5 text-[10px] font-medium text-primary bg-primary/10">
+                    {t('config.llmDefault')}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </nav>
         {/* Provider Form (modal dialog) */}
         <Dialog
           open={isAddingProvider || !!editingProvider}
@@ -615,30 +645,29 @@ export function LLMSection({
           </DialogContent>
         </Dialog>
 
-        {/* Provider List */}
-        <div className="space-y-2">
-          {providers.filter(p => p.id === activeProviderId).map((p) => (
-            <div
-              key={p.id}
-              className="flex flex-col gap-3 p-3 rounded-lg border border-border/80 bg-card/40"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-semibold text-foreground truncate">{p.name}</span>
-                    <span className="text-[10px] font-mono text-muted-foreground">{p.id}</span>
-                    {p.isDefault && (
-                      <span className="text-[9px] font-bold uppercase text-primary bg-primary/10 px-1.5 py-0.5 rounded-full">
-                        {t('config.llmDefault')}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[10px] text-muted-foreground/70 truncate font-mono">
-                    {p.baseUrl}
-                  </p>
+        {providers.length === 0 && !isAddingProvider && (
+          <div className="text-center p-6 border border-dashed rounded-lg text-xs text-muted-foreground">
+            {t('config.llmNoProviders')}
+          </div>
+        )}
+      </div>
+
+      {/* ─── Selected provider + its models ─── */}
+      <div className="space-y-5 min-w-0">
+        {activeProvider && (() => {
+          const p = activeProvider
+          return (
+            <header className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="truncate text-base font-semibold text-foreground">{p.name}</h3>
+                  <span className="font-mono text-xs text-muted-foreground">{p.id}</span>
+                  {p.isDefault && (
+                    <span className="rounded px-1.5 py-0.5 text-[10px] font-medium text-primary bg-primary/10">
+                      {t('config.llmDefault')}
+                    </span>
+                  )}
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
                 {p.id === 'chatgpt' ? (
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground break-all">
                     <span>{chatGPTConnected ? `Connected${chatGPTEmail ? ` · ${chatGPTEmail}` : ''}` : 'Not connected'}</span>
@@ -647,60 +676,52 @@ export function LLMSection({
                     </Button>
                     {chatGPTConnected && <Button size="xs" variant="ghost" onClick={() => void disconnectChatGPT()} disabled={chatGPTBusy}>Sign out</Button>}
                   </div>
-                ) : <button
-                  onClick={() => setShowApiKey((prev) => ({ ...prev, [p.id]: !prev[p.id] }))}
-                  className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                  title={showApiKey[p.id] ? t('config.llmHideApiKey') : t('config.llmShowApiKey')}
-                >
-                  {showApiKey[p.id] ? (
-                    <EyeOff className="h-3.5 w-3.5" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" />
-                  )}
-                </button>}
-                {!p.isDefault && (
-                  <button
-                    onClick={() => onSetProviderAsDefault(p)}
-                    className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors text-[9px] font-bold"
-                    title={t('config.llmSetAsDefault')}
-                  >
-                    ★
-                  </button>
+                ) : (
+                  <p className="truncate font-mono text-xs text-muted-foreground" title={p.baseUrl}>{p.baseUrl}</p>
                 )}
-                <Switch checked={p.enabled} onCheckedChange={() => onToggleProviderStatus(p)} />
-                <Button size="xs" variant="ghost" onClick={() => startEditProvider(p)}>
+                {chatGPTError && <p role="alert" className="text-xs text-destructive">{chatGPTError}</p>}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <label className="flex items-center gap-2 pr-1 text-xs text-muted-foreground">
+                  <Switch checked={p.enabled} onCheckedChange={() => onToggleProviderStatus(p)} />
+                  {t('common.enabled')}
+                </label>
+                {!p.isDefault && (
+                  <Button size="xs" variant="ghost" onClick={() => onSetProviderAsDefault(p)}>
+                    {t('config.llmSetAsDefault')}
+                  </Button>
+                )}
+                <Button size="xs" variant="outline" onClick={() => startEditProvider(p)}>
                   {t('common.edit')}
                 </Button>
-                <Button size="xs" variant="ghost" onClick={() => onDeleteProvider(p.id)}>
-                  <X className="h-3 w-3" />
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-destructive"
+                  aria-label={`${t('common.delete')} ${p.name}`}
+                  title={t('common.delete')}
+                  onClick={() => onDeleteProvider(p.id)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               </div>
-            </div>
-          ))}
-          {providers.length === 0 && !isAddingProvider && (
-            <div className="text-center p-8 border border-dashed rounded-xl text-sm text-muted-foreground">
-              {t('config.llmNoProviders')}
-            </div>
-          )}
-        </div>
-      </div>
+            </header>
+          )
+        })()}
 
-      {/* ─── LLM Models ─── */}
-      <div className="space-y-4 min-w-0">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-semibold text-foreground">
+            {t('config.llmModels')}
+            <span className="ml-1.5 font-normal text-muted-foreground">{visibleModels.length}</span>
+          </h4>
           <div className="flex items-center gap-2">
-            <Database className="h-4 w-4 text-primary" />
-            <h3 className="font-semibold text-foreground">{t('config.llmModels')}</h3>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" className="h-8 gap-1" onClick={startAddModel}>
+            <Input className="w-56" aria-label={t('common.search')} placeholder={t('common.search')} value={search} onChange={e => setSearch(e.target.value)} />
+            <Button size="sm" className="gap-1" onClick={startAddModel} disabled={!activeProvider}>
               <Plus className="h-3.5 w-3.5" />
               {t('config.llmAddModel')}
             </Button>
           </div>
         </div>
-
-        <Input aria-label={t('common.search')} placeholder={t('common.search')} value={search} onChange={e => setSearch(e.target.value)} />
         {/* Model Form (modal dialog) */}
         <Dialog
           open={isAddingModel || !!editingModel}
@@ -991,12 +1012,46 @@ export function LLMSection({
 
         {/* Model List */}
         <div className="rounded-lg border overflow-hidden">
-          <div className="hidden md:grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_4rem_8rem] gap-3 border-b bg-muted/40 px-3 py-2 text-xs text-muted-foreground"><span>{t('common.name')}</span><span>{t('config.llmApiModelName')}</span><span>{t('config.llmContextWindow')}</span><span>{t('config.llmVisionBadge')}</span><span>{t('common.actions')}</span></div>
-          {visibleModels.map(m => <div key={`${m.providerId}:${m.id}`} className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_4rem_8rem] gap-2 md:gap-3 items-center border-b last:border-0 p-3 text-xs">
-            <div className="min-w-0"><p className="font-semibold truncate" title={m.name}>{m.name}</p><p className="text-muted-foreground truncate" title={m.id}>{m.id}</p>{m.thinking?.reasoningEfforts?.some((effort) => effort !== 'off') && <span className="text-purple-500">{t('config.llmThinkingBadge')}</span>}</div>
-            <span className="truncate font-mono text-muted-foreground" title={m.apiModel}>{m.apiModel || m.id}</span><span>{m.contextWindow?.toLocaleString()}</span><span>{m.vision ? t('config.llmVisionBadge') : '—'}</span>
-            <div className="flex items-center gap-1"><label className="flex"><span className="sr-only">{`${t('common.enabled')} ${m.name}`}</span><Switch checked={m.enabled} onCheckedChange={() => onToggleModelStatus(m)} /></label><Button size="xs" variant="ghost" onClick={() => startEditModel(m)}>{t('common.edit')}</Button><Button size="xs" variant="ghost" aria-label={`${t('common.delete')} ${m.name}`} onClick={() => onDeleteModel(m.providerId, m.id)}><X className="h-3 w-3" /></Button></div>
-          </div>)}
+          <div className={`hidden md:grid ${MODEL_GRID} gap-4 border-b bg-muted/30 px-4 py-2 text-[11px] font-medium text-muted-foreground`}>
+            <span>{t('common.name')}</span>
+            <span>{t('config.llmApiModelName')}</span>
+            <span className="text-right">{t('config.llmContextWindow')}</span>
+            <span>{t('config.llmCapabilities')}</span>
+            <span className="sr-only">{t('common.actions')}</span>
+          </div>
+          {visibleModels.map(m => {
+            const thinks = m.thinking?.reasoningEfforts?.some((effort) => effort !== 'off')
+            return (
+              <div
+                key={`${m.providerId}:${m.id}`}
+                className={`grid grid-cols-1 ${MODEL_GRID} gap-2 md:gap-4 items-center border-b last:border-0 px-4 py-3 text-xs transition-colors hover:bg-muted/30`}
+              >
+                <div className={`min-w-0 ${m.enabled ? '' : 'opacity-50'}`}>
+                  <p className="truncate text-sm font-medium text-foreground" title={m.name}>{m.name}</p>
+                  {m.id !== m.name && <p className="truncate font-mono text-[11px] text-muted-foreground" title={m.id}>{m.id}</p>}
+                </div>
+                <span className={`truncate font-mono text-muted-foreground ${m.enabled ? '' : 'opacity-50'}`} title={m.apiModel || m.id}>{m.apiModel || m.id}</span>
+                <span className={`tabular-nums md:text-right text-foreground ${m.enabled ? '' : 'opacity-50'}`} title={m.contextWindow?.toLocaleString()}>{formatTokens(m.contextWindow)}</span>
+                <div className={`flex flex-wrap gap-1 ${m.enabled ? '' : 'opacity-50'}`}>
+                  {thinks && <span className="rounded px-1.5 py-0.5 text-[10px] font-medium bg-primary/10 text-primary">{t('config.llmThinkingBadge')}</span>}
+                  {m.vision && <span className="rounded px-1.5 py-0.5 text-[10px] font-medium bg-muted text-foreground">{t('config.llmVisionBadge')}</span>}
+                  {!thinks && !m.vision && <span className="text-muted-foreground">—</span>}
+                </div>
+                <div className="flex items-center gap-1 md:justify-end">
+                  <label className="mr-1 flex">
+                    <span className="sr-only">{`${t('common.enabled')} ${m.name}`}</span>
+                    <Switch checked={m.enabled} onCheckedChange={() => onToggleModelStatus(m)} />
+                  </label>
+                  <Button size="icon-xs" variant="ghost" className="text-muted-foreground hover:text-foreground" aria-label={`${t('common.edit')} ${m.name}`} title={t('common.edit')} onClick={() => startEditModel(m)}>
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button size="icon-xs" variant="ghost" className="text-muted-foreground hover:text-destructive" aria-label={`${t('common.delete')} ${m.name}`} title={t('common.delete')} onClick={() => onDeleteModel(m.providerId, m.id)}>
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )
+          })}
           {visibleModels.length === 0 && <p className="p-8 text-center text-sm text-muted-foreground">{t('config.llmNoModels')}</p>}
         </div>
       </div>

@@ -222,6 +222,18 @@
   --error-text: var(--color-destructive);
 }
 
+/* Tailwind v4 makes a bare `border` use currentColor; route it to the theme
+   border token so tables, inputs and dividers stay hairline instead of white.
+   In the base layer so any explicit border-* utility still wins. */
+@layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: var(--color-border);
+  }
+}
+
 /* ─── Global Browser Shell Rules ───────────────────────────────────── */
 * {
   box-sizing: border-box;
