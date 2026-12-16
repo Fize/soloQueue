@@ -18,6 +18,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 - Chat sessions remember the project they were started in, so they stay under that project in the session list after a restart even when their working directory differs from the project path.
 - The assistant no longer saves standing instructions about its own behaviour with `Remember`; long-term memory keeps events, facts, decisions and reusable solutions.
+- A new, empty project directory can now take errands: it is turned into a git repository with an empty first commit when its first errand starts, and a repository without commits gets the same empty first commit. Your files and staged changes are never committed. A non-empty folder that is not a git repository is still refused.
 - A relative `working_directory` passed to the `Bash` tool is now resolved against the session's working directory instead of the server's own directory, so a command such as `git commit` with `working_directory: "."` stays in the project (or the errand's worktree).
 
 ### 新增
@@ -34,6 +35,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 - 聊天会话会记住创建时所属的项目，即使工作目录与项目路径不同，重启后也仍显示在该项目下。
 - 助手不再用 `Remember` 保存关于自身行为的长期要求；长期记忆只保存事件、事实、决策和可复用的解决方案。
+- 新建的空项目目录现在可以直接承接差事：首件差事开工时会自动 `git init` 并创建一个空的初始提交；还没有任何提交的仓库也会补上同样的空提交。你的文件和暂存内容不会被提交。不是 git 仓库且非空的目录仍会被拒绝。
 - `Bash` 工具的相对 `working_directory` 现在相对于会话的工作目录解析，而不是服务进程自己的目录；因此 `working_directory: "."` 的 `git commit` 等命令会留在项目（或差事的 worktree）中。
 
 ## [0.5.0] - 2026-12-11

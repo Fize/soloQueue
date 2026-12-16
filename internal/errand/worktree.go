@@ -82,6 +82,9 @@ func (w *Worktrees) Prepare(ctx context.Context, e *Errand, repoDir string) (Wor
 	defer unlock()
 
 	if e.Branch == "" {
+		if err := bootstrapRepo(ctx, repoDir); err != nil {
+			return WorktreeInfo{}, false, err
+		}
 		info, err := w.fork(ctx, e, repoDir)
 		return info, err == nil, err
 	}
@@ -104,6 +107,65 @@ func (w *Worktrees) Prepare(ctx context.Context, e *Errand, repoDir string) (Wor
 		return WorktreeInfo{}, false, err
 	}
 	return info, true, nil
+}
+
+// bootstrapRepo readies a new project for worktrees: an empty directory
+// becomes a repository, and a repository without commits gets an empty first
+// commit. The commit is built from the empty tree, so the user's files and
+// index are never staged or committed. A non-empty directory outside any
+// repository is left alone and rejected.
+func bootstrapRepo(ctx context.Context, dir string) error {
+	if !insideWorkTree(ctx, dir) {
+		empty, err := isEmptyDir(dir)
+		if err != nil {
+			return fmt.Errorf("%w: project directory: %v", ErrInvalid, err)
+		}
+		if !empty {
+			return fmt.Errorf("%w: project directory %s is not a git repository and is not empty", ErrInvalid, dir)
+		}
+		if _, err := git(ctx, dir, "init", "-q"); err != nil {
+			return err
+		}
+	}
+	if _, err := git(ctx, dir, "rev-parse", "--verify", "-q", "HEAD^{commit}"); err == nil {
+		return nil
+	}
+	// mktree reads an empty stdin, giving the empty tree for the repository's
+	// hash algorithm.
+	tree, err := git(ctx, dir, "mktree")
+	if err != nil {
+		return err
+	}
+	commit, err := git(ctx, dir, "commit-tree", tree, "-m", "Initial commit")
+	if err != nil {
+		return fmt.Errorf("create initial commit: %w", err)
+	}
+	// The empty old value makes this fail rather than overwrite a branch
+	// someone created meanwhile.
+	if _, err := git(ctx, dir, "update-ref", "-m", "soloqueue: initial commit", "HEAD", commit, ""); err != nil {
+		return fmt.Errorf("create initial commit: %w", err)
+	}
+	return nil
+}
+
+func insideWorkTree(ctx context.Context, dir string) bool {
+	out, err := git(ctx, dir, "rev-parse", "--is-inside-work-tree")
+	return err == nil && out == "true"
+}
+
+// isEmptyDir reports whether dir exists and holds nothing but Finder
+// metadata.
+func isEmptyDir(dir string) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
+	for _, e := range entries {
+		if e.Name() != ".DS_Store" {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (w *Worktrees) fork(ctx context.Context, e *Errand, repoDir string) (WorktreeInfo, error) {

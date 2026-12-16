@@ -48,7 +48,7 @@ flowchart LR
 
 ## 3. Invariants
 
-1. **No project, no work.** An errand enters `todo` only when `project_id` and `target_team` are set and the project is a git repository.
+1. **No project, no work.** An errand enters `todo` only when `project_id` and `target_team` are set and the project is a git repository or an empty directory (initialized automatically when the first errand starts).
 2. **One worktree, one branch, one L2 session per errand**, even when it is the project's only errand. Rework, continuation, and resume reuse them.
 3. **A project may run several errands in parallel**; concurrency is bounded only by the global `max_parallel`. `git worktree add/remove/prune` on the same repository is serialized by a per-repository lock.
 4. **Completion confirms itself.** When L2 reports `done` the errand is `done`, provided the worktree is clean and the changes are committed.
@@ -180,7 +180,7 @@ Follows the `cron.DBStore` pattern; writes hold the shared `db.WMu`.
 | `ExtendLease / ReleaseLease` | renewed while running; an expired lease means the executor is gone |
 | `AppendEvent / ListEvents` | event timeline |
 
-P1 implements every method except `Upsert`, `Reconcile`, `Claim` and the lease methods. P2 replaced `Claim` and leases with an in-process running set (see "P2 implementation notes" below) and added the Runner bookkeeping `SetWorktree`, `BindSession` and `SetStallCount`; `Upsert` and `Reconcile` arrive with sync (P5). Moving to `todo` also runs a project check (`Directory.CheckProject`): the project must exist and be a git repository.
+P1 implements every method except `Upsert`, `Reconcile`, `Claim` and the lease methods. P2 replaced `Claim` and leases with an in-process running set (see "P2 implementation notes" below) and added the Runner bookkeeping `SetWorktree`, `BindSession` and `SetStallCount`; `Upsert` and `Reconcile` arrive with sync (P5). Moving to `todo` also runs a project check (`Directory.CheckProject`): the project must exist and be a git repository or an empty directory.
 
 ## 6. Runner (`internal/errand/runner.go`)
 
@@ -190,7 +190,7 @@ The Runner is Go code and never asks an LLM to make decisions.
 
 **Starting** (first run)
 
-1. Verify that the project exists and its directory is a git repository.
+1. Verify that the project exists and its directory is a git repository. A new project is initialized first: an empty directory gets `git init`, and a repository without commits gets an empty first commit built from the empty tree, so no user file or index entry is committed. A non-empty directory outside any repository is rejected.
 2. Under the repository lock, run `git worktree add -b errand/<short-id>-<slug> <worktree_path> <base>`. `base` is the branch at the project directory's current HEAD, recorded in `base_ref` and `base_commit`; with a detached HEAD, `base_ref` stays empty and only the commit is recorded. The path is `${SOLOQUEUE_WORK_DIR}/worktrees/<project_id>/<errand_id>/`.
 3. If the project defines `worktree_setup` (for example `pnpm install`), run it in the worktree. On failure, move to `blocked` with the output attached.
 4. Call `L2SessionStore.Create(newID, target_team, project_id, worktree_path)`, then `Activate`. `Create` only registers the session in memory, so it must be activated immediately. Activation attaches the transcript registry (`Activate` in `l2_store.go`); **do not use `BuildL2ForCron`**, which builds a headless session with no transcript. Between `Create` and activation, pre-write meta with `MergeAndSave`: group, work_dir, `git_base_ref = base_commit`, project_id. `BuildL2` also captures the worktree HEAD as the baseline on first activation, and at that point HEAD is the fork point; the pre-write guarantees the baseline equals `base_commit` in every case.
@@ -359,7 +359,7 @@ Each phase can be merged and used on its own. Each phase also updates this docum
 ## 14. Testing
 
 - `internal/errand`: full transition-table coverage (legal and illegal), `Upsert` idempotency, every `Reconcile` branch, concurrent `Claim` with exactly one winner, lease-expiry recovery.
-- Worktrees, in temporary git repositories: create, reuse, recreate when missing, `waiting_user` when the branch is gone, serialized concurrent adds on one repository, merged detection and cleanup; non-git projects are rejected.
+- Worktrees, in temporary git repositories: create, reuse, recreate when missing, `waiting_user` when the branch is gone, serialized concurrent adds on one repository, merged detection and cleanup; empty directories and repositories without commits are initialized, non-empty non-git projects are rejected.
 - Runner, with `FakeLLM` scripts: done (clean and dirty), blocked, stall guard, continuation after failure, working-hour boundaries, `paused` cancelling the in-flight turn, yielding on `ErrSessionBusy`.
 - Tools: permission boundaries of all four tools — for example `report_errand` cannot touch other ids, `sync_errands` cannot change status, `dispatch_errands` cannot set `done`.
 - Server handler tests; Vitest for the errands page, the status bar, and `SessionTree` grouping by `project_id`.

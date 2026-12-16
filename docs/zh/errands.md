@@ -48,7 +48,7 @@ flowchart LR
 
 ## 3. 不变量
 
-1. **没有项目不开工。** 只有 `project_id` 与 `target_team` 都已设置、且项目是 git 仓库时，差事才能进入 `todo`。
+1. **没有项目不开工。** 只有 `project_id` 与 `target_team` 都已设置、且项目是 git 仓库或空目录（首件差事开工时自动初始化）时，差事才能进入 `todo`。
 2. **每件差事一个 worktree、一个分支、一个 L2 会话**，即使项目中只有这一件差事。返工、续跑、恢复都复用它们。
 3. **同一项目可以并行多件差事**；并发只受全局 `max_parallel` 限制。同一仓库的 `git worktree add/remove/prune` 由按仓库的互斥锁串行化。
 4. **完成自动确认。** L2 报告 `done` 即为 `done`，前提是 worktree 干净且改动已提交。
@@ -180,7 +180,7 @@ CREATE INDEX IF NOT EXISTS idx_errand_events_errand ON errand_events(errand_id, 
 | `ExtendLease / ReleaseLease` | 执行期间续租；租约过期视为执行者已消失 |
 | `AppendEvent / ListEvents` | 事件时间线 |
 
-P1 实现了除 `Upsert`、`Reconcile`、`Claim` 和租约方法之外的全部方法。P2 用进程内的运行集合取代了 `Claim` 和租约（见下文「P2 实现说明」），并加入 Runner 使用的 `SetWorktree`、`BindSession`、`SetStallCount`；`Upsert` 和 `Reconcile` 随同步（P5）加入。转入 `todo` 时还会做项目检查（`Directory.CheckProject`）：项目必须存在且是 git 仓库。
+P1 实现了除 `Upsert`、`Reconcile`、`Claim` 和租约方法之外的全部方法。P2 用进程内的运行集合取代了 `Claim` 和租约（见下文「P2 实现说明」），并加入 Runner 使用的 `SetWorktree`、`BindSession`、`SetStallCount`；`Upsert` 和 `Reconcile` 随同步（P5）加入。转入 `todo` 时还会做项目检查（`Directory.CheckProject`）：项目必须存在，且是 git 仓库或空目录。
 
 ## 6. Runner（`internal/errand/runner.go`）
 
@@ -190,7 +190,7 @@ Runner 是 Go 代码，不调用 LLM 做决策。
 
 **开工准备**（首次开工时）
 
-1. 校验项目存在，且其目录是 git 仓库。
+1. 校验项目存在，且其目录是 git 仓库。新项目会先初始化：空目录执行 `git init`；没有提交的仓库补一个基于空树的初始提交，不会提交用户的任何文件或暂存内容。不在任何仓库内且非空的目录会被拒绝。
 2. 在仓库锁内执行 `git worktree add -b errand/<短id>-<slug> <worktree_path> <base>`。`base` 取项目目录当前 HEAD 所在的分支，记录到 `base_ref` 和 `base_commit`；HEAD 处于分离状态时，`base_ref` 为空，只记录 commit。路径为 `${SOLOQUEUE_WORK_DIR}/worktrees/<project_id>/<errand_id>/`。
 3. 如果项目配置了 `worktree_setup`（例如 `pnpm install`），在 worktree 中执行。失败时置为 `blocked`，并附上输出。
 4. 依次执行 `L2SessionStore.Create(newID, target_team, project_id, worktree_path)` 和 `Activate`。`Create` 只在内存中登记，必须立即激活。激活时会挂上 transcript registry（`l2_store.go` 的 `Activate`），**不能使用 `BuildL2ForCron`**，那是没有 transcript 的无头会话。`Create` 之后、激活之前，先用 `MergeAndSave` 预写 meta：group、work_dir、`git_base_ref = base_commit`、project_id。`BuildL2` 首次激活时也会抓取 worktree 的 HEAD 作为基线，此时 HEAD 就是分叉点；预写是为了在任何情况下基线都等于 `base_commit`。
@@ -359,7 +359,7 @@ WS 事件：`errand_updated`，载荷为 `{id, status, session_id, deleted}`（�
 ## 14. 测试
 
 - `internal/errand`：转移表全覆盖（合法与非法）、`Upsert` 幂等、`Reconcile` 各分支、并发 `Claim` 只有一个成功、租约过期恢复。
-- worktree：在临时 git 仓库中测试创建、复用、缺失重建、分支缺失转 `waiting_user`、同仓库并发 add 串行化、已合并检测与清理；非 git 项目被拒绝。
+- worktree：在临时 git 仓库中测试创建、复用、缺失重建、分支缺失转 `waiting_user`、同仓库并发 add 串行化、已合并检测与清理；空目录和无提交仓库会被初始化，非空的非 git 项目被拒绝。
 - Runner：用 `FakeLLM` 脚本覆盖 done（干净与不干净）、blocked、无进展兜底、执行失败续跑、工作时间边界、`paused` 取消在途执行、`ErrSessionBusy` 让步。
 - 工具：四个工具的权限边界，例如 `report_errand` 不能操作其他 id，`sync_errands` 不能改状态，`dispatch_errands` 不能置为 `done`。
 - server handler 测试；Web 端为差事页、状态条、`SessionTree` 按 `project_id` 归组编写 Vitest。

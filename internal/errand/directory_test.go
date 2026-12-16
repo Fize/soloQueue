@@ -3,6 +3,7 @@ package errand
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -12,7 +13,8 @@ import (
 )
 
 // newTestDirectory builds a catalog with team "Dev" (with a leader), team
-// "Solo" (without one), a git project "repo" and a plain project "plain".
+// "Solo" (without one), a git project "repo", a non-empty plain project
+// "plain" and an empty project "empty".
 func newTestDirectory(t *testing.T) *Directory {
 	t.Helper()
 	d, err := db.Open(filepath.Join(t.TempDir(), "catalog.db"))
@@ -34,9 +36,14 @@ func newTestDirectory(t *testing.T) *Directory {
 	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
 		t.Skipf("git unavailable: %v %s", err, out)
 	}
+	plain := t.TempDir()
+	if err := os.WriteFile(filepath.Join(plain, "notes.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, p := range []store.Project{
 		{ID: "repo", Name: "Repo", Path: repo},
-		{ID: "plain", Name: "Plain", Path: t.TempDir()},
+		{ID: "plain", Name: "Plain", Path: plain},
+		{ID: "empty", Name: "Empty", Path: t.TempDir()},
 	} {
 		cp := p
 		if err := teams.CreateProject(ctx, &cp); err != nil {
@@ -69,6 +76,9 @@ func TestDirectoryCheckProjectRequiresGit(t *testing.T) {
 	}
 	if err := dir.CheckProject(ctx, "Plain"); err == nil {
 		t.Fatal("plain project accepted")
+	}
+	if err := dir.CheckProject(ctx, "empty"); err != nil {
+		t.Fatalf("empty project: %v", err)
 	}
 	if err := dir.CheckProject(ctx, "nope"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unknown project err = %v", err)

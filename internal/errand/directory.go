@@ -114,7 +114,8 @@ func (d *Directory) Catalog(ctx context.Context) (Catalog, error) {
 
 // CheckProject is the store's ProjectChecker: the project must exist and its
 // directory must be inside a git work tree, because every errand runs in its
-// own worktree.
+// own worktree. An empty directory also passes; the Runner initializes it
+// when the first errand starts (bootstrapRepo).
 func (d *Directory) CheckProject(ctx context.Context, projectID string) error {
 	p, err := d.Project(ctx, projectID)
 	if err != nil {
@@ -125,12 +126,15 @@ func (d *Directory) CheckProject(ctx context.Context, projectID string) error {
 		check = gitWorkTree
 	}
 	if err := check(ctx, p.Path); err != nil {
-		return fmt.Errorf("project %q is not a git repository (%s)", p.Name, p.Path)
+		return fmt.Errorf("project %q is not a git repository and is not empty (%s)", p.Name, p.Path)
 	}
 	return nil
 }
 
 func gitWorkTree(ctx context.Context, dir string) error {
+	if empty, err := isEmptyDir(dir); err == nil && empty {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree").Output()

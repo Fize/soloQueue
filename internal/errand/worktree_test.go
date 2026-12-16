@@ -139,13 +139,56 @@ func TestPrepareAvoidsExistingBranchAndHandlesDetachedHead(t *testing.T) {
 	}
 }
 
-func TestPrepareRejectsRepoWithoutCommits(t *testing.T) {
+func TestPrepareInitializesEmptyDirectory(t *testing.T) {
 	gitEnv(t)
 	repo := t.TempDir()
-	mustGit(t, repo, "init", "-q")
-	_, _, err := NewWorktrees(t.TempDir()).Prepare(context.Background(), &Errand{ID: "e1", ProjectID: "p", Title: "x"}, repo)
+	info, created, err := NewWorktrees(t.TempDir()).Prepare(context.Background(), &Errand{ID: "e1", ProjectID: "p", Title: "x"}, repo)
+	if err != nil || !created {
+		t.Fatalf("Prepare = %v, created %v", err, created)
+	}
+	if info.BaseCommit == "" || info.BaseRef == "" {
+		t.Fatalf("base = %+v", info)
+	}
+	if got := mustGit(t, repo, "rev-parse", "HEAD"); got != info.BaseCommit {
+		t.Fatalf("HEAD = %s, base %s", got, info.BaseCommit)
+	}
+}
+
+func TestPrepareAddsEmptyFirstCommitWithoutTouchingFiles(t *testing.T) {
+	gitEnv(t)
+	repo := t.TempDir()
+	mustGit(t, repo, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repo, "draft.txt"), []byte("draft\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, repo, "add", "draft.txt")
+	info, _, err := NewWorktrees(t.TempDir()).Prepare(context.Background(), &Errand{ID: "e1", ProjectID: "p", Title: "x"}, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.BaseRef != "main" {
+		t.Fatalf("base ref = %q", info.BaseRef)
+	}
+	if files := mustGit(t, repo, "ls-tree", "-r", "--name-only", "HEAD"); files != "" {
+		t.Fatalf("initial commit has files: %q", files)
+	}
+	if staged := mustGit(t, repo, "diff", "--cached", "--name-only"); staged != "draft.txt" {
+		t.Fatalf("staged = %q", staged)
+	}
+}
+
+func TestPrepareRejectsNonEmptyPlainDirectory(t *testing.T) {
+	gitEnv(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := NewWorktrees(t.TempDir()).Prepare(context.Background(), &Errand{ID: "e1", ProjectID: "p", Title: "x"}, dir)
 	if !errors.Is(err, ErrInvalid) {
 		t.Fatalf("err = %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, ".git")); !os.IsNotExist(statErr) {
+		t.Fatalf("non-empty directory was initialized: %v", statErr)
 	}
 }
 
