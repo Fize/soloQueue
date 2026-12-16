@@ -86,6 +86,10 @@ function pad(n: number) {
   return String(n).padStart(2, '0')
 }
 
+/** 24-hour pickers; values are unpadded numbers to match RecurringRule. */
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => ({ value: String(i), label: pad(i) }))
+const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, i) => ({ value: String(i), label: pad(i) }))
+
 /** Rounds up to the next whole minute so quick picks never land in the past. */
 function ceilMinute(d: Date): Date {
   const r = new Date(d)
@@ -208,11 +212,6 @@ export function CronTaskDialog({
       ...r,
       weekdays: r.weekdays.includes(d) ? r.weekdays.filter((x) => x !== d) : [...r.weekdays, d],
     }))
-  }
-
-  function handleTimeInput(value: string) {
-    const [h, m] = value.split(':').map(Number)
-    if (Number.isInteger(h) && Number.isInteger(m)) patchRule({ hour: h, minute: m })
   }
 
   async function handleSave() {
@@ -415,32 +414,35 @@ export function CronTaskDialog({
                       </label>
                     )}
                     {rule.freq === 'hourly' ? (
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         {t('cron.atMinute')}
-                        <input
-                          type="number"
-                          min={0}
-                          max={59}
+                        <Select
                           aria-label={t('cron.atMinute')}
-                          value={rule.minute}
-                          onChange={(e) => {
-                            const v = Number(e.target.value)
-                            if (Number.isInteger(v) && v >= 0 && v <= 59) patchRule({ minute: v })
-                          }}
-                          className={cn(inputClass, 'w-20 font-mono')}
+                          className="w-20 font-mono"
+                          options={MINUTE_OPTIONS}
+                          value={String(rule.minute)}
+                          onChange={(v) => patchRule({ minute: Number(v) })}
                         />
-                      </label>
+                      </div>
                     ) : (
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         {t('cron.atTime')}
-                        <input
-                          type="time"
-                          aria-label={t('cron.atTime')}
-                          value={`${pad(rule.hour)}:${pad(rule.minute)}`}
-                          onChange={(e) => handleTimeInput(e.target.value)}
-                          className={cn(inputClass, 'w-28 font-mono [color-scheme:light] dark:[color-scheme:dark]')}
+                        <Select
+                          aria-label={t('cron.hourLabel')}
+                          className="w-20 font-mono"
+                          options={HOUR_OPTIONS}
+                          value={String(rule.hour)}
+                          onChange={(v) => patchRule({ hour: Number(v) })}
                         />
-                      </label>
+                        <span className="font-mono text-sm text-foreground">:</span>
+                        <Select
+                          aria-label={t('cron.minuteLabel')}
+                          className="w-20 font-mono"
+                          options={MINUTE_OPTIONS}
+                          value={String(rule.minute)}
+                          onChange={(v) => patchRule({ minute: Number(v) })}
+                        />
+                      </div>
                     )}
                   </div>
                 )}
