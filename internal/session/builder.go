@@ -1022,6 +1022,13 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 					sessLog.Warn(logger.CatActor, "register report_errand for L2 failed",
 						"errand", bound.ID, "err", registerErr.Error())
 				}
+				projectPath := ""
+				if b.RT.TeamStore != nil {
+					if p, pErr := b.RT.TeamStore.GetProject(createCtx, bound.ProjectID); pErr == nil {
+						projectPath = p.Path
+					}
+				}
+				child.SetSystemPrompt(child.Def.SystemPrompt + "\n\n" + errandWorkspacePrompt(bound, workDir, projectPath))
 			}
 		}
 		return child, supervisor, nil
