@@ -158,6 +158,14 @@ type Config struct {
 	ErrandDirectory *errand.Directory
 	ErrandSettings  ErrandSettings
 
+	// ── Previews ─────────────────────────────────────────────────────
+	// Previews registers the Preview tool when non-nil. Scheduled L1 runs
+	// leave it nil; the tool also refuses to start inside any cron run.
+	Previews PreviewService
+	// PreviewConsolePort is the console's local port, used to build the
+	// http://p-<id>.localhost:<port>/ address. Zero omits it.
+	PreviewConsolePort int
+
 	// ── Image generation ─────────────────────────────────────
 	// ImageModels lists image generation/editing models. If any model has Enabled set, ImageTool is registered.
 	ImageModels []ImgModelCfg
@@ -220,6 +228,9 @@ func BuildBase(cfg Config) []Tool {
 	}
 	if cfg.TeamStore != nil {
 		tools = append(tools, newResolveProjectTool(cfg))
+	}
+	if cfg.Previews != nil {
+		tools = append(tools, newPreviewTool(cfg))
 	}
 
 	if cfg.ManageCron && cfg.CronStore != nil && cfg.CronScheduler != nil {

@@ -234,6 +234,10 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 	// Only the interactive L1 session manages scheduled tasks. A scheduled run
 	// must never create, modify, or delete scheduled tasks, including itself.
 	sessionToolsCfg.ManageCron = !isCronBuild
+	// A scheduled run has nobody to open or stop a dev server.
+	if isCronBuild {
+		sessionToolsCfg.Previews = nil
+	}
 	baseTools := tools.BuildBase(sessionToolsCfg)
 	if b.RT.MemoryEngine != nil {
 		baseTools = append(baseTools, tools.BuildMemory(sessionToolsCfg, b.RT.MemoryEngine.BindL1())...)

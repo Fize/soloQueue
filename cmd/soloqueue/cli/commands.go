@@ -191,6 +191,8 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 			}
 			defer previews.Shutdown()
 			errandWorktrees.SetBeforeRemove(previews.StopUnder)
+			toolsCfg.Previews = previews
+			toolsCfg.PreviewConsolePort = port
 			toolsCfg.ErrandStore = errandStore
 			toolsCfg.ErrandDirectory = errandDir
 			toolsCfg.ErrandSettings = cfg
