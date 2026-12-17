@@ -95,6 +95,7 @@ Other subcommands: `version`.
 - Task level persistence: `logs/timelines/l2-<id>/level` — stores last routing level so restarted sessions preserve task context (prevents "这个功能做完了吗" being misclassified as L0)
 - Shared SQLite: `~/.soloqueue/soloqueue.db`
 - Errands: tables `errands` / `errand_events` in the shared SQLite; `errands` section of `settings.yaml` (enabled, work hours/days, dispatch interval, parallelism). Every status change goes through `errand.CanTransition`. When `errands.enabled` is on, the Runner (`internal/errand/runner.go`, started by `serve`) works each `doing` errand in its own git worktree under `${SOLOQUEUE_WORK_DIR}/worktrees/<project_id>/<errand_id>/` and its own L2 session (through `session.ErrandHost`); L2 reports back with `report_errand`, registered only on sessions bound in `errands.session_id`. A user message or Stop in an errand session moves it to `takeover` before cancelling the Runner's turn (`interjectErrand` / `takeOverErrand` in `internal/server/errand_handlers.go`). Merge / push / worktree removal are `POST /api/errands/{id}/merge`, `POST .../push`, `DELETE .../worktree` (`internal/errand/delivery.go`); the Runner removes merged and expired-cancelled worktrees every 10 minutes. Projects have an optional `worktree_setup` command (schema 29) whose outputs must be gitignored. The Dispatcher (`internal/errand/dispatcher.go`, started by `serve`) triages `inbox` and answers or escalates `blocked` errands in a headless session per pass (`session.BuildErrandDispatcher`: read-only tools plus `dispatch_errands`; logs in `logs/errands/dispatcher/<run_id>/`); it notifies the user whenever an errand enters `waiting_user`. Scheduled-task sessions get `sync_errands` (`Store.Upsert` / `Reconcile` in `internal/errand/sync.go`) to import external todos keyed by source and external id; see [docs/errands.md](docs/errands.md)
+- Previews: `p-<id>.<any domain>` hostnames are proxied to local ports by `internal/preview` (`Mux.ServeHTTP` routes them before chi; only the leftmost label is read). Agents start dev servers with the `Preview` tool (not in cron runs; `$PORT` exported, own process group, logs in `logs/previews/`); manual port mappings live in table `previews` (schema 30). Previews never stop on their own: only an explicit stop, removal of their errand worktree (`Worktrees.SetBeforeRemove`) or SoloQueue exit ends them; see [docs/preview.md](docs/preview.md)
 - Config loading order (low→high priority): compiled defaults → `settings.yaml`
 - Ignored by git: `.soloqueue/`, `.codebuddy/`, `.envsoloqueue`, `logs/`
 
@@ -159,6 +160,7 @@ internal/memory/conversation/ short-term memory: LLM-driven conversation summari
 internal/memory/ctxwin/       context window (tiktoken, dual-waterline compaction)
 internal/memory/engine/       long-term memory: BM25 (FTS5) + KG + optional vector
 internal/memory/timeline/     append-only JSONL event sourcing
+internal/preview/       p-<id> hostname → local port proxy, managed dev server processes (docs/preview.md)
 internal/prompt/        prompt assembly, templates, team management
 internal/router/        task classification & model routing (TaskType: general/engineering/research)
 internal/router/laya/   local ONNX decision engine (classifier.engine: laya) + manager lifecycle
@@ -202,6 +204,7 @@ LLM-driven conversation summaries triggered on context window compaction. `Manag
 3. **`inFlight atomic.Int32` CAS lock** in Session ensures only one concurrent Ask per session. Returns `ErrSessionBusy`.
 4. **`runJob` goroutine catches panics** via `defer/recover`. Agent's `RunCommand` with `Cancel` not nil must use `exec.CommandContext`.
 5. **HTTP boundary** — production commands bind only to `127.0.0.1`; external authentication, TLS, CORS, and public access belong to a user-managed ingress.
+6. **Preview hosts never reach the console.** Any `p-*` Host is answered by `internal/preview`, registered or not; the console rejects state-changing requests from other origins (`sameOriginWriteGuard`) because previews share its site and login cookie.
 
 ## Key patterns
 

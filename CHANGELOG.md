@@ -13,9 +13,12 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - Stepping into an errand: sending a message in an errand's session, or pressing Stop, pauses automatic work at once and hands the session to you; a bar above the chat shows what the errand is doing and resumes automatic work in one click, restating the task so the agent picks it up again. From the errand's details you can merge its branch into the base branch, push it, or remove its worktree (the branch is kept). Worktrees are removed automatically once their branch is merged, and seven days after an errand is cancelled. Projects gain an optional worktree setup command (for example `pnpm install`) run in each new errand worktree; its output files must be gitignored. Errands that keep repeating the same progress or claim to be done with uncommitted work are now marked blocked instead of running on.
 - A dispatcher now looks after errands in the background while automatic work is on: it assigns new inbox errands to a project and team (or splits a large one into parts), answers questions the working agent gets stuck on, and asks you only when it cannot decide or the question is yours to answer (publishing, deleting data, spending money, your preferences). You get a notification and, when configured, a message on the assistant's notification channel whenever an errand needs you; reply by commenting on the errand. The dispatcher can only read project files and decide errands, never change code.
 - Sync todos from other lists into errands: scheduled tasks get a `sync_errands` tool, so a task that reads your list with a skill or MCP server can import it into the errand inbox without duplicates and close errands that have not started when their todo is completed or deleted there. Errands already in progress are never interrupted. A prompt template is in docs/errands.md. Synced errands show their source and link.
+- Previews: open a dev server an agent runs, from any browser, at the console's address with its first label replaced by `p-<id>` (for example `p-abcd2345.example.com`). Agents get a `Preview` tool that runs the server on a free `$PORT` in its own process group and returns once it is up; the new **Previews** page and the chat inspector's Previews tab list previews with their logs, stop them, and map a port you started yourself. Previews keep running until stopped, their errand worktree is removed or SoloQueue exits. Exposing them through a tunnel needs one wildcard route and DNS record; see docs/preview.md.
 
 ### Changed
 
+- The default server port is 57647 again (it was 57689). Update a saved remote backend URL or tunnel target that used 57689.
+- The console now rejects state-changing requests sent from another website, including from preview pages on the same domain. Requests without an `Origin` header (scripts, curl) and from loopback development servers are unaffected.
 - Chat sessions remember the project they were started in, so they stay under that project in the session list after a restart even when their working directory differs from the project path.
 - The assistant no longer saves standing instructions about its own behaviour with `Remember`; long-term memory keeps events, facts, decisions and reusable solutions.
 - A new, empty project directory can now take errands: it is turned into a git repository with an empty first commit when its first errand starts, and a repository without commits gets the same empty first commit. Your files and staged changes are never committed. A non-empty folder that is not a git repository is still refused.
@@ -35,9 +38,12 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - 介入差事：在差事的会话中发消息或按下 Stop，会立即暂停自动工作，把会话交给你；聊天上方的状态条显示差事在做什么，一键即可恢复自动工作，恢复时会重述任务，让智能体接着完成。在差事详情中可以把分支合并进基础分支、推送分支或删除 worktree（分支保留）。分支被合并后，以及差事取消七天后，worktree 会被自动删除。项目新增可选的 worktree 初始化命令（例如 `pnpm install`），在每个新建的差事 worktree 中执行；它生成的文件必须被 gitignore。反复报告同样进展、或在有未提交改动时声称完成的差事，现在会被标记为阻塞，而不是一直运行下去。
 - 开启自动工作后，调度员会在后台照看差事：把新进入 inbox 的差事分配给项目和团队（或把大的差事拆成几部分），回答执行中的智能体卡住的问题，只有在它无法判断、或问题需要你本人决定（发布、删除数据、花钱、个人偏好）时才询问你。每当有差事需要你，你会收到通知；配置了通知渠道时，助手的通知渠道也会收到消息。在差事上留言即可回复。调度员只能读取项目文件和处理差事，不会修改代码。
 - 把其他清单的待办同步为差事：定时任务新增 `sync_errands` 工具，用 skill 或 MCP 读取你的清单后，可以无重复地导入差事 inbox；条目在来源完成或删除时，尚未开始的差事会被关闭，进行中的差事不会被打断。提示词模板见 docs/errands.md。同步来的差事会显示来源和链接。
+- 预览：在任何浏览器中打开 agent 运行的 dev server，地址是把控制台地址的第一段换成 `p-<id>`（例如 `p-abcd2345.example.com`）。Agent 新增 `Preview` 工具，在空闲的 `$PORT` 上以独立进程组运行服务，启动完成后返回；新的「预览」页和聊天右侧面板的「预览」标签列出预览及其日志，可以停止，也可以登记你自己启动的端口。预览会一直运行，直到被停止、所在的差事 worktree 被删除或 SoloQueue 退出。经隧道对外访问只需一条通配路由和 DNS 记录，见 docs/zh/preview.md。
 
 ### 变更
 
+- 服务默认端口恢复为 57647（原为 57689）。如果保存的远程后端地址或隧道目标使用了 57689，请相应修改。
+- 控制台现在会拒绝来自其他网站的修改类请求，包括同一域名下的预览页面。不带 `Origin` 头的请求（脚本、curl）和本机开发服务器不受影响。
 - 聊天会话会记住创建时所属的项目，即使工作目录与项目路径不同，重启后也仍显示在该项目下。
 - 助手不再用 `Remember` 保存关于自身行为的长期要求；长期记忆只保存事件、事实、决策和可复用的解决方案。
 - 新建的空项目目录现在可以直接承接差事：首件差事开工时会自动 `git init` 并创建一个空的初始提交；还没有任何提交的仓库也会补上同样的空提交。你的文件和暂存内容不会被提交。不是 git 仓库且非空的目录仍会被拒绝。
