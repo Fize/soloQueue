@@ -145,6 +145,12 @@ func (w *Worktrees) Remove(ctx context.Context, e *Errand, repoDir string, force
 		_, _ = git(ctx, repoDir, "worktree", "prune")
 		return nil
 	}
+	w.mu.Lock()
+	before := w.beforeRemove
+	w.mu.Unlock()
+	if before != nil {
+		before(path)
+	}
 	args := []string{"worktree", "remove"}
 	if force {
 		args = append(args, "--force")

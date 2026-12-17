@@ -79,6 +79,11 @@ func (h *Hub) BroadcastErrandChange(c errand.Change) {
 	h.BroadcastMessage(&WSMessage{Type: "errand_updated", Errand: &c})
 }
 
+// BroadcastPreviewsChanged tells every client to reload the preview list.
+func (h *Hub) BroadcastPreviewsChanged() {
+	h.BroadcastMessage(&WSMessage{Type: "previews_updated"})
+}
+
 type ClientMessage struct {
 	Type             string           `json:"type"`
 	RequestID        string           `json:"request_id,omitempty"`

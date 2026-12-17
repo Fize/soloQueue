@@ -19,7 +19,7 @@ import (
 
 // schemaVersion is written to PRAGMA user_version as a marker that the
 // snapshot migration has completed.
-const schemaVersion = 29
+const schemaVersion = 30
 
 // DB wraps a shared *sql.DB together with a write mutex used to serialize
 // writes across all logical stores that share the same underlying SQLite
@@ -449,6 +449,16 @@ CREATE TABLE IF NOT EXISTS errand_events (
 	run_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_errand_events_errand ON errand_events(errand_id, at);
+
+-- previews: local ports the user mapped to p-<id> hostnames by hand
+-- (internal/preview). Previews started by agents own a process and are not
+-- stored: the process ends with SoloQueue.
+CREATE TABLE IF NOT EXISTS previews (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	port INTEGER NOT NULL CHECK(port BETWEEN 1 AND 65535),
+	created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `
 
 // migrate applies the schema snapshot on every startup.

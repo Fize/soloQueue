@@ -26,6 +26,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/errand"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/memory/engine"
+	"github.com/xiaobaitu/soloqueue/internal/preview"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
 	"github.com/xiaobaitu/soloqueue/internal/runtime"
 	"github.com/xiaobaitu/soloqueue/internal/server"
@@ -177,6 +178,19 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 			// One instance serializes git work per repository for both the
 			// Runner and the merge / push / cleanup endpoints.
 			errandWorktrees := errand.NewWorktrees(filepath.Join(workDir, "worktrees"))
+
+			// Previews map p-<id> hostnames to local dev servers. Processes
+			// started by agents end with SoloQueue; manual mappings persist.
+			previews, err := preview.NewManager(context.Background(), preview.Options{
+				LogDir: filepath.Join(workDir, "logs", "previews"),
+				Store:  preview.NewSQLStore(rt.SharedDB),
+				Logger: log.Slog(),
+			})
+			if err != nil {
+				return fmt.Errorf("start previews: %w", err)
+			}
+			defer previews.Shutdown()
+			errandWorktrees.SetBeforeRemove(previews.StopUnder)
 			toolsCfg.ErrandStore = errandStore
 			toolsCfg.ErrandDirectory = errandDir
 			toolsCfg.ErrandSettings = cfg
@@ -273,6 +287,7 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				server.WithSharedDB(rt.SharedDB),
 				server.WithErrands(errandStore, errandDir),
 				server.WithErrandWorktrees(errandWorktrees),
+				server.WithPreviews(previews),
 				server.WithEmbeddingManager(rt.Embedding),
 				server.WithClassifierManager(rt.Classifier),
 				server.WithPersonaRefresh(mgr.ReflectNow),
@@ -306,6 +321,7 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 
 			// Errand changes refresh every client's list and status bars.
 			errandStore.OnChange(wsHub.BroadcastErrandChange)
+			previews.SetOnChange(wsHub.BroadcastPreviewsChanged)
 
 			// The Runner keeps doing errands moving in their own worktree and
 			// L2 session. It reads the settings on every tick.

@@ -139,6 +139,13 @@ func TestRemoveKeepsDirtyWorktreeUnlessForced(t *testing.T) {
 	ctx := context.Background()
 	w := NewWorktrees(t.TempDir())
 	e := startedErrand(t, w, repo)
+	var notified []string
+	w.SetBeforeRemove(func(path string) {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("hook ran after the directory was removed: %v", err)
+		}
+		notified = append(notified, path)
+	})
 	if err := os.WriteFile(filepath.Join(e.WorktreePath, "scratch.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -155,6 +162,9 @@ func TestRemoveKeepsDirtyWorktreeUnlessForced(t *testing.T) {
 	// Removing a worktree that is already gone is fine.
 	if err := w.Remove(ctx, e, repo, false); err != nil {
 		t.Fatalf("second remove: %v", err)
+	}
+	if len(notified) != 2 || notified[0] != e.WorktreePath {
+		t.Fatalf("before-remove hook calls = %v", notified)
 	}
 }
 

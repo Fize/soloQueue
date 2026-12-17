@@ -115,10 +115,11 @@ type entry struct {
 
 // Manager owns the id → port table and the managed processes.
 type Manager struct {
-	opts    Options
-	mu      sync.Mutex
-	entries map[string]*entry
-	closed  bool
+	opts     Options
+	mu       sync.Mutex
+	entries  map[string]*entry
+	closed   bool
+	onChange func()
 }
 
 // NewManager loads persisted manual previews and returns a Manager.
@@ -129,7 +130,7 @@ func NewManager(ctx context.Context, opts Options) (*Manager, error) {
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	m := &Manager{opts: opts, entries: map[string]*entry{}}
+	m := &Manager{opts: opts, entries: map[string]*entry{}, onChange: opts.OnChange}
 	if opts.Store != nil {
 		manual, err := opts.Store.ListManual(ctx)
 		if err != nil {
@@ -464,9 +465,19 @@ func (m *Manager) lookup(id string) (*entry, Status, bool) {
 	return e, e.Status, true
 }
 
+// SetOnChange replaces the change callback (for wiring built after the Manager).
+func (m *Manager) SetOnChange(fn func()) {
+	m.mu.Lock()
+	m.onChange = fn
+	m.mu.Unlock()
+}
+
 func (m *Manager) changed() {
-	if m.opts.OnChange != nil {
-		m.opts.OnChange()
+	m.mu.Lock()
+	fn := m.onChange
+	m.mu.Unlock()
+	if fn != nil {
+		fn()
 	}
 }
 

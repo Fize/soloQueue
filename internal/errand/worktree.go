@@ -29,8 +29,18 @@ type Worktrees struct {
 	// Root holds the worktrees: <Root>/<project_id>/<errand_id>.
 	Root string
 
-	mu    sync.Mutex
-	locks map[string]*sync.Mutex
+	mu           sync.Mutex
+	locks        map[string]*sync.Mutex
+	beforeRemove func(path string)
+}
+
+// SetBeforeRemove registers fn to run before a worktree directory is
+// removed, so processes working in it (dev server previews) can be stopped
+// first; on Windows a running process would keep the directory locked.
+func (w *Worktrees) SetBeforeRemove(fn func(path string)) {
+	w.mu.Lock()
+	w.beforeRemove = fn
+	w.mu.Unlock()
 }
 
 // NewWorktrees returns a manager that places worktrees under root.

@@ -55,6 +55,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/llm/chatgpt"
 	"github.com/xiaobaitu/soloqueue/internal/memory/engine"
+	"github.com/xiaobaitu/soloqueue/internal/preview"
 	"github.com/xiaobaitu/soloqueue/internal/router/laya"
 	"github.com/xiaobaitu/soloqueue/internal/session"
 	"github.com/xiaobaitu/soloqueue/internal/team/store"
@@ -106,6 +107,7 @@ type Mux struct {
 	errands           *errand.Store     // errand list; nil when not configured
 	errandDir         *errand.Directory // project/team resolution for errands
 	errandWorktrees   *errand.Worktrees // merge / push / cleanup; shared with the Runner for repository locks
+	previews          *preview.Manager  // p-<id> hostnames → local ports; nil disables previews
 }
 
 // FrontendMode controls which browser bundle is exposed by the API mux.
@@ -268,6 +270,12 @@ func WithErrandWorktrees(w *errand.Worktrees) MuxOption {
 	return func(m *Mux) { m.errandWorktrees = w }
 }
 
+// WithPreviews serves p-<id> hostnames from the preview manager and enables
+// /api/previews.
+func WithPreviews(p *preview.Manager) MuxOption {
+	return func(m *Mux) { m.previews = p }
+}
+
 // WithWebFS overrides the embedded Web Console filesystem.
 func WithWebFS(fsys fs.FS) MuxOption { return func(m *Mux) { m.webFS = fsys } }
 
@@ -299,6 +307,7 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(m.corsMiddleware)
+	r.Use(sameOriginWriteGuard)
 
 	r.Use(middleware.Recoverer)
 
@@ -454,6 +463,8 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 	r.Get("/api/teams/{name}", m.handleGetTeam)
 	r.Put("/api/teams/{name}", m.handleUpdateTeam)
 	r.Delete("/api/teams/{name}", m.handleDeleteTeam)
+
+	m.registerPreviewRoutes(r)
 
 	// Projects CRUD (DB-backed)
 	r.Route("/api/projects", func(r chi.Router) {
@@ -688,8 +699,17 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 	return m
 }
 
-// ServeHTTP implements http.Handler.
+// ServeHTTP implements http.Handler. Preview hostnames (p-<id>.*) never
+// reach the console routes: they are proxied, or answered with a status page.
 func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if id, ok := preview.ParseHost(r.Host); ok {
+		if m.previews == nil {
+			http.NotFound(w, r)
+			return
+		}
+		m.previews.ServePreview(w, r, id)
+		return
+	}
 	m.mux.ServeHTTP(w, r)
 }
 
@@ -771,6 +791,33 @@ func isLoopbackOrigin(origin string) bool {
 	}
 	host := strings.ToLower(u.Hostname())
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+// sameOriginWriteGuard rejects state-changing requests sent by a page on
+// another origin. CORS keeps such pages from reading responses, but a simple
+// request (a form post, text/plain fetch) is still delivered with the
+// browser's cookies. Preview hostnames share the console's site, so a page
+// served there would otherwise be able to drive the console through the
+// ingress login cookie. Requests without Origin (curl, server-side clients)
+// and from the same host or loopback pass.
+func sameOriginWriteGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			next.ServeHTTP(w, r)
+			return
+		}
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		if origin == "" || isLoopbackOrigin(origin) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if u, err := url.Parse(origin); err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+	})
 }
 
 // maxBodyMiddleware limits the request body size to maxBytes.
