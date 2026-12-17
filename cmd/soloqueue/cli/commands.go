@@ -496,7 +496,7 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 	}
 
 	cmd.Flags().StringVar(&host, "host", "127.0.0.1", "HTTP server host")
-	cmd.Flags().IntVarP(&port, "port", "p", 57689, "HTTP server port (57689 = default, 0 = random)")
+	cmd.Flags().IntVarP(&port, "port", "p", 57647, "HTTP server port (57647 = default, 0 = random)")
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "print logs to console (stderr)")
 	return cmd
 }
@@ -531,7 +531,7 @@ func WebCmd(version string) *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVarP(&port, "port", "p", 57648, "Web server port (0 = random)")
-	cmd.Flags().StringVar(&backendURL, "backend", "http://127.0.0.1:57689", "Backend URL used by the browser")
+	cmd.Flags().StringVar(&backendURL, "backend", "http://127.0.0.1:57647", "Backend URL used by the browser")
 	_ = version // retained for command registration symmetry and future banner use
 	return cmd
 }

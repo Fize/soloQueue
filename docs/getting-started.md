@@ -27,7 +27,7 @@ export DEEPSEEK_API_KEY="your-api-key"
 ./soloqueue start
 ```
 
-Open `http://127.0.0.1:57689` in a browser. On initial launch, SoloQueue automatically creates the work directory at `~/.soloqueue/` and populates `settings.yaml`.
+Open `http://127.0.0.1:57647` in a browser. On initial launch, SoloQueue automatically creates the work directory at `~/.soloqueue/` and populates `settings.yaml`.
 
 > **Note**: Run `make build-assets` before building a distributable Go binary so both browser bundles are embedded.
 
@@ -56,9 +56,9 @@ The Vite dev server proxies `/api` and `/ws` requests to `http://localhost:8765`
 
 You can keep the Web Console on your computer and connect it to a Core running elsewhere. Start the standalone local Web Console (`soloqueue web`; default address: `http://127.0.0.1:57648`), then go to **Settings → Connection**, select **Remote**, enter a browser-reachable Core URL (for example, `https://core.example.com`), and save. The connection choice is stored in this browser. The Core must already be running and reachable from the browser.
 
-For a Core reachable only on the remote machine's loopback interface, use an SSH tunnel, then enter `http://127.0.0.1:57689` as the Remote URL. For a Core behind a reverse proxy, use its HTTPS URL and configure the proxy to forward `/api` and WebSocket traffic at `/ws`.
+For a Core reachable only on the remote machine's loopback interface, use an SSH tunnel, then enter `http://127.0.0.1:57647` as the Remote URL. For a Core behind a reverse proxy, use its HTTPS URL and configure the proxy to forward `/api` and WebSocket traffic at `/ws`.
 
-The Core has no built-in authentication. Do not expose it directly to the public internet; use an SSH tunnel or a secured reverse proxy with TLS and authentication. If you need to create the SSH tunnel manually, forward local port `57689` to `127.0.0.1:57689` on the Core host.
+The Core has no built-in authentication. Do not expose it directly to the public internet; use an SSH tunnel or a secured reverse proxy with TLS and authentication. If you need to create the SSH tunnel manually, forward local port `57647` to `127.0.0.1:57647` on the Core host.
 
 ### 4. Build Targets
 
@@ -128,4 +128,4 @@ Set `MY_PROVIDER_API_KEY` in the environment before starting SoloQueue. Prefer e
 
 Native `serve` and `start` commands bind to `127.0.0.1` by default. Use
 `--host` to select another listening address. The Docker image passes
-`--host 0.0.0.0` so Docker can publish its default port `57689`.
+`--host 0.0.0.0` so Docker can publish its default port `57647`.

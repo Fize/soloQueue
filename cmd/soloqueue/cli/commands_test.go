@@ -27,11 +27,11 @@ func TestCommandDefaultFlags(t *testing.T) {
 		want    string
 	}{
 		{name: "serve host", command: ServeCmd, flag: "host", want: "127.0.0.1"},
-		{name: "serve port", command: ServeCmd, flag: "port", want: "57689"},
+		{name: "serve port", command: ServeCmd, flag: "port", want: "57647"},
 		{name: "start host", command: StartCmd, flag: "host", want: "127.0.0.1"},
-		{name: "start port", command: StartCmd, flag: "port", want: "57689"},
+		{name: "start port", command: StartCmd, flag: "port", want: "57647"},
 		{name: "web port", command: WebCmd, flag: "port", want: "57648"},
-		{name: "web backend", command: WebCmd, flag: "backend", want: "http://127.0.0.1:57689"},
+		{name: "web backend", command: WebCmd, flag: "backend", want: "http://127.0.0.1:57647"},
 	}
 
 	for _, tt := range tests {

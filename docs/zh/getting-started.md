@@ -27,7 +27,7 @@ export DEEPSEEK_API_KEY="your-api-key"
 ./soloqueue start
 ```
 
-打开 `http://127.0.0.1:57689`。首次启动时，SoloQueue 会自动在 `~/.soloqueue/` 下创建工作目录并生成初始 `settings.yaml`。
+打开 `http://127.0.0.1:57647`。首次启动时，SoloQueue 会自动在 `~/.soloqueue/` 下创建工作目录并生成初始 `settings.yaml`。
 
 > **提示**：构建用于分发的 Go 二进制前运行 `make build-assets`，以嵌入 Web Console 和状态页。
 
@@ -55,9 +55,9 @@ Vite 开发服务器会自动把 `/api` 与 `/ws` 转发至 `http://localhost:87
 
 你可以在本机使用 Web Console，连接运行在另一台机器上的 Core。先启动本机独立 Web Console（`soloqueue web`，默认地址为 `http://127.0.0.1:57648`），再进入 **Settings → Connection**，选择 **Remote**，填写浏览器可访问的 Core 地址（如 `https://core.example.com`）并保存。连接选择保存在当前浏览器中；Core 必须已启动，且浏览器能够访问该地址。
 
-如果远程 Core 只监听远程主机的回环地址，请先建立 SSH 隧道，再将 `http://127.0.0.1:57689` 填入 Remote URL。如果 Core 位于反向代理之后，请使用代理的 HTTPS 地址，并确保代理转发 `/api` 请求和 `/ws` WebSocket 流量。
+如果远程 Core 只监听远程主机的回环地址，请先建立 SSH 隧道，再将 `http://127.0.0.1:57647` 填入 Remote URL。如果 Core 位于反向代理之后，请使用代理的 HTTPS 地址，并确保代理转发 `/api` 请求和 `/ws` WebSocket 流量。
 
-Core 本身不提供身份认证。不要将其直接暴露到公网；请使用 SSH 隧道，或配置启用了 TLS 和身份认证的安全反向代理。手动建立 SSH 隧道时，将本机 `57689` 端口转发到 Core 主机的 `127.0.0.1:57689`。
+Core 本身不提供身份认证。不要将其直接暴露到公网；请使用 SSH 隧道，或配置启用了 TLS 和身份认证的安全反向代理。手动建立 SSH 隧道时，将本机 `57647` 端口转发到 Core 主机的 `127.0.0.1:57647`。
 
 ### 4. 构建目标说明
 
@@ -127,4 +127,4 @@ model_routes:
 
 原生 `serve` 和 `start` 命令默认绑定 `127.0.0.1`。可使用 `--host`
 指定其他监听地址。Docker 镜像传入 `--host 0.0.0.0`，以便 Docker 发布
-默认端口 `57689`。
+默认端口 `57647`。

@@ -60,13 +60,13 @@ describe('connectionStore', () => {
       'fetch',
       vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ backend_url: 'http://127.0.0.1:57689/' }),
+        json: async () => ({ backend_url: 'http://127.0.0.1:57647/' }),
       })
     )
 
     await useConnectionStore.getState().loadConfig()
 
-    expect(useConnectionStore.getState().getEffectiveBaseUrl()).toBe('http://127.0.0.1:57689')
+    expect(useConnectionStore.getState().getEffectiveBaseUrl()).toBe('http://127.0.0.1:57647')
   })
 
   describe('getEffectiveWsUrl', () => {

@@ -12,13 +12,13 @@ with its Git tag, such as `vMAJOR.MINOR.PATCH`.
 docker pull ghcr.io/fize/soloqueue:latest
 docker volume create soloqueue-data
 docker run -d --name soloqueue \
-  -p 127.0.0.1:57689:57689 \
+  -p 127.0.0.1:57647:57647 \
   -e DEEPSEEK_API_KEY="your-api-key" \
   -v soloqueue-data:/root/.soloqueue \
   ghcr.io/fize/soloqueue:latest
 ```
 
-Open <http://127.0.0.1:57689>.
+Open <http://127.0.0.1:57647>.
 
 ## Build from source (optional)
 

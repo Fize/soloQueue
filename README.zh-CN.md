@@ -41,7 +41,7 @@ Windows x64 可在安装 Go、Node.js 和 pnpm，并将 MinGW-w64 C 编译器加
 .\soloqueue.exe start
 ```
 
-打开 <http://127.0.0.1:57689>，配置一个可用模型并添加项目目录，即可开始对话和处理任务。
+打开 <http://127.0.0.1:57647>，配置一个可用模型并添加项目目录，即可开始对话和处理任务。
 
 其他模型、Docker 部署与故障排查请阅读[快速入门](docs/zh/getting-started.md)。
 

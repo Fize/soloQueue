@@ -13,7 +13,7 @@ func TestNewWebHandlerReturns404ForMissingAssetsAndFallbackForNavigation(t *test
 		"index.html":    &fstest.MapFile{Data: []byte("<html>app</html>")},
 		"assets/app.js": &fstest.MapFile{Data: []byte("console.log('ok')")},
 	}
-	h := NewWebHandler(webFS, "http://127.0.0.1:57689")
+	h := NewWebHandler(webFS, "http://127.0.0.1:57647")
 
 	for _, test := range []struct {
 		name string

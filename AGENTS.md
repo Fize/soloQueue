@@ -79,7 +79,7 @@ Open the Web Console Vite dev server at `http://localhost:5173`; it proxies `/ap
 
 `github.com/xiaobaitu/soloqueue`. The Go version is pinned by `go.mod` (`go 1.27.3`); CI reads it via `go-version-file: go.mod`.
 
-`soloqueue start` is the combined browser mode. `serve` defaults to port 57689 and `web` to 57648. All bind `127.0.0.1` by default.
+`soloqueue start` is the combined browser mode. `serve` defaults to port 57647 and `web` to 57648. All bind `127.0.0.1` by default.
 Other subcommands: `version`.
 `serve` flags: `--host`, `--port` / `-p`, and `--verbose` / `-v` (logs to stderr).
 

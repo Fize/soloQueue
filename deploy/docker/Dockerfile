@@ -124,6 +124,6 @@ COPY internal/infra/localonnx/LAYA_NOTICE.md /usr/local/share/licenses/soloqueue
 ENV HOME=/root \
     PATH=/root/.cargo/bin:/usr/local/go/bin:$PATH
 WORKDIR /root
-EXPOSE 57689
+EXPOSE 57647
 ENTRYPOINT ["/usr/local/bin/soloqueue"]
 CMD ["start", "--host", "0.0.0.0"]

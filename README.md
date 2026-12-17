@@ -41,7 +41,7 @@ On Windows x64, build from PowerShell with Go, a MinGW-w64 C compiler on `PATH`,
 .\soloqueue.exe start
 ```
 
-Open <http://127.0.0.1:57689>, configure a model, and add a project directory to get started. You can enter the provider API key in the Web Console.
+Open <http://127.0.0.1:57647>, configure a model, and add a project directory to get started. You can enter the provider API key in the Web Console.
 
 For other model providers, Docker deployment, and troubleshooting, see the [Getting Started guide](docs/getting-started.md).
 
