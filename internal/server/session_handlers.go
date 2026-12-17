@@ -262,6 +262,9 @@ func (m *Mux) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		AgentInstanceID string `json:"agent_instance_id,omitempty"`
 		ProjectID       string `json:"project_id,omitempty"`
 		ProjectPath     string `json:"project_path,omitempty"`
+		// CheckoutPath is the project's main checkout for an errand session
+		// whose worktree exists; the file panel offers it next to ProjectPath.
+		CheckoutPath string `json:"checkout_path,omitempty"`
 		// DesignDir is the absolute path to the design assets directory for this
 		// session. For project sessions: <project_path>/.soloqueue/design/.
 		// For no-project sessions: <workDir>/design/.
@@ -360,6 +363,7 @@ func (m *Mux) handleListSessions(w http.ResponseWriter, r *http.Request) {
 			if name == "" {
 				name = fmt.Sprintf("New session (%s)", info.Group)
 			}
+			projectPath, checkoutPath := m.sessionPaths(r.Context(), info.WorkDir, info.ProjectID)
 			sessions = append(sessions, sessionInfo{
 				ID:              "l2:" + info.ID,
 				Type:            "l2",
@@ -368,8 +372,9 @@ func (m *Mux) handleListSessions(w http.ResponseWriter, r *http.Request) {
 				AgentName:       m.leaderAgentName(r.Context(), info.Group),
 				AgentInstanceID: info.AgentInstanceID,
 				ProjectID:       info.ProjectID,
-				ProjectPath:     info.WorkDir,
-				DesignDir:       resolveDesignDir(info.WorkDir, info.Group),
+				ProjectPath:     projectPath,
+				CheckoutPath:    checkoutPath,
+				DesignDir:       resolveDesignDir(projectPath, info.Group),
 				CreatedAt:       info.CreatedAt,
 				LastActiveAt:    info.LastActiveAt,
 				CtxwinUsed:      ctxwinUsed,
@@ -407,7 +412,7 @@ func (m *Mux) handleListSessions(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			group := loaded.Group
-			projectPath := loaded.WorkDir
+			projectPath, checkoutPath := m.sessionPaths(r.Context(), loaded.WorkDir, loaded.ProjectID)
 			name := loaded.Name
 			var plans []string
 			if len(loaded.Plans) > 0 {
@@ -458,7 +463,7 @@ func (m *Mux) handleListSessions(w http.ResponseWriter, r *http.Request) {
 				name = fmt.Sprintf("Past session (%s)", group)
 			}
 
-			ctxwinUsed, ctxwinLimit := resolveL2ContextUsage(id, group, projectPath, 0, 0)
+			ctxwinUsed, ctxwinLimit := resolveL2ContextUsage(id, group, loaded.WorkDir, 0, 0)
 
 			sessions = append(sessions, sessionInfo{
 				ID:           "l2:" + id,
@@ -468,6 +473,7 @@ func (m *Mux) handleListSessions(w http.ResponseWriter, r *http.Request) {
 				AgentName:    m.leaderAgentName(r.Context(), group),
 				ProjectID:    loaded.ProjectID,
 				ProjectPath:  projectPath,
+				CheckoutPath: checkoutPath,
 				DesignDir:    resolveDesignDir(projectPath, group),
 				CreatedAt:    createdAt,
 				LastActiveAt: lastActiveAt,
@@ -906,4 +912,51 @@ func isBinary(data []byte) bool {
 		}
 	}
 	return false
+}
+
+// sessionPaths returns the directories the session's file panel can show.
+// projectPath is the default: an errand session's worktree, or the project's
+// checkout once that worktree is removed (after a merge or cleanup), where the
+// merged work now lives. checkoutPath is set only while an errand session's
+// worktree exists, so the panel can switch to the project checkout as well.
+func (m *Mux) sessionPaths(ctx context.Context, workDir, projectID string) (projectPath, checkoutPath string) {
+	if workDir == "" || projectID == "" || m.teamstore == nil {
+		return workDir, ""
+	}
+	dir := filepath.Clean(expandTilde(workDir))
+	if !pathUnder(m.worktreesRoot(), dir) {
+		return workDir, ""
+	}
+	p, err := m.teamstore.GetProject(ctx, projectID)
+	if err != nil || strings.TrimSpace(p.Path) == "" {
+		return workDir, ""
+	}
+	if _, err := os.Stat(dir); err != nil {
+		return p.Path, ""
+	}
+	return workDir, p.Path
+}
+
+// pathUnder reports whether path lies strictly inside root. Both are compared
+// as given and with symlinks resolved, so /tmp and /private/tmp (or a removed
+// path under a symlinked parent) still match.
+func pathUnder(root, path string) bool {
+	inside := func(r, p string) bool {
+		rel, err := filepath.Rel(r, p)
+		return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	if inside(root, path) {
+		return true
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	resolvedPath := path
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		resolvedPath = r
+	} else if parent, perr := filepath.EvalSymlinks(filepath.Dir(path)); perr == nil {
+		resolvedPath = filepath.Join(parent, filepath.Base(path))
+	}
+	return inside(resolvedRoot, resolvedPath)
 }

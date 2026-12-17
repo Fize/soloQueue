@@ -104,6 +104,10 @@ func (m *Mux) allowedRoots() []string {
 	// Fallback: also allow workDir/design for edge cases.
 	roots = append(roots, filepath.Join(m.workDir, "design"))
 
+	// Errand worktrees: errand sessions work in <worktrees>/<project>/<errand>/,
+	// which lies outside the project's own directory.
+	roots = append(roots, m.worktreesRoot())
+
 	if m.teamstore != nil {
 		projects, err := m.teamstore.ListProjects(context.Background())
 		if err == nil {
@@ -118,6 +122,14 @@ func (m *Mux) allowedRoots() []string {
 	}
 
 	return roots
+}
+
+// worktreesRoot is the directory holding errand worktrees.
+func (m *Mux) worktreesRoot() string {
+	if m.errandWorktrees != nil && m.errandWorktrees.Root != "" {
+		return filepath.Clean(m.errandWorktrees.Root)
+	}
+	return filepath.Join(m.workDir, "worktrees")
 }
 
 // validatePath resolves and validates that the requested path is under an allowed root.

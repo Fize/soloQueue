@@ -122,6 +122,8 @@ export interface ChatSession {
   agent_name?: string;
   agent_instance_id?: string;
   project_path?: string;
+  /** Project checkout of an errand session whose worktree exists; the file panel can switch to it. */
+  checkout_path?: string;
   /** Registered project the session belongs to; the path is the fallback. */
   project_id?: string;
   design_dir?: string;
