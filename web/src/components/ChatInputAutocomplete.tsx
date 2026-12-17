@@ -4,6 +4,8 @@ import { listFiles } from '@/lib/api'
 import type { FileInfo } from '@/types'
 import { useTranslation } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { getSlashCommands, loadSlashCommands } from '@/lib/slashCommands'
+import type { SlashCommandInfo } from '@/lib/api'
 
 // ─── Autocomplete types ──────────────────────────────────────────────────────
 
@@ -13,16 +15,25 @@ export interface AutocompleteItem {
   type: 'command' | 'skill'
 }
 
-// Built-in slash commands with descriptions
-export const BUILTIN_SLASH_COMMANDS: AutocompleteItem[] = [
-  // ── Session control ──────────────────────────────────────────────────────
-  { label: 'compact',   description: 'chat.slashCompact', type: 'command' },
-  { label: 'clear',     description: 'chat.slashClear',                 type: 'command' },
-  { label: 'cancel',    description: 'chat.slashCancel',                    type: 'command' },
-  { label: 'init',      description: 'chat.slashInit',                type: 'command' },
-  { label: 'help',      description: 'chat.slashHelp',                type: 'command' },
-  { label: 'version',   description: 'chat.slashVersion',                    type: 'command' },
-]
+// i18n keys for built-in command descriptions; commands without one show the
+// backend summary text.
+const COMMAND_I18N: Record<string, string> = {
+  compact: 'chat.slashCompact',
+  clear: 'chat.slashClear',
+  cancel: 'chat.slashCancel',
+  init: 'chat.slashInit',
+  help: 'chat.slashHelp',
+  version: 'chat.slashVersion',
+  model: 'chat.slashModel',
+}
+
+function builtinItems(commands: SlashCommandInfo[]): AutocompleteItem[] {
+  return commands.map((c) => ({
+    label: c.name,
+    description: COMMAND_I18N[c.name] ?? c.summary,
+    type: 'command' as const,
+  }))
+}
 
 // ─── Component types ─────────────────────────────────────────────────────────
 
@@ -60,6 +71,18 @@ export const ChatInputAutocomplete = forwardRef<ChatInputAutocompleteHandle, Cha
     const [atIndex, setAtIndex] = useState(0)
     const [atLoading, setAtLoading] = useState(false)
 
+    // Built-in commands come from the backend registry (/api/commands).
+    const [commands, setCommands] = useState<SlashCommandInfo[]>(getSlashCommands)
+    useEffect(() => {
+      let active = true
+      void loadSlashCommands().then((list) => {
+        if (active) setCommands(list)
+      })
+      return () => {
+        active = false
+      }
+    }, [])
+
     // Build autocomplete item list from current query
     const allAcItems = useMemo<AutocompleteItem[]>(() => {
       const skillItems: AutocompleteItem[] = skillNames.map((n) => ({
@@ -67,8 +90,8 @@ export const ChatInputAutocomplete = forwardRef<ChatInputAutocompleteHandle, Cha
         description: 'chat.slashSkill',
         type: 'skill',
       }))
-      return [...BUILTIN_SLASH_COMMANDS, ...skillItems]
-    }, [skillNames])
+      return [...builtinItems(commands), ...skillItems]
+    }, [skillNames, commands])
 
     const acItems = useMemo<AutocompleteItem[]>(() => {
       if (acQuery === null) return []

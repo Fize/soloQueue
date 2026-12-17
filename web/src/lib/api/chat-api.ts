@@ -293,3 +293,17 @@ export async function getClassifierStats(
   if (toDate) query.append('to', toDate)
   return request<ClassifierStat[]>(`/stats/classifier?${query.toString()}`)
 }
+
+// ─── Slash commands ─────────────────────────────────────────────────────────────
+
+export interface SlashCommandInfo {
+  name: string
+  aliases?: string[]
+  usage: string
+  summary: string
+}
+
+export async function listSlashCommands(channel = 'web'): Promise<SlashCommandInfo[]> {
+  const res = await request<{ commands: SlashCommandInfo[] }>(`/commands?channel=${encodeURIComponent(channel)}`)
+  return res.commands ?? []
+}

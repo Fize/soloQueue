@@ -4,6 +4,7 @@ import "github.com/xiaobaitu/soloqueue/internal/testfixtures"
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -487,5 +488,54 @@ func TestResponseTimeoutAndCompletion(t *testing.T) {
 				t.Fatalf("timeout sent a stale reply after final delivery: %+v", <-frames)
 			}
 		})
+	}
+}
+
+func TestWhitelistLetsOnlyMyIDThroughForUnlistedUser(t *testing.T) {
+	upgrader := websocket.Upgrader{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		var auth Frame
+		if conn.ReadJSON(&auth) != nil {
+			return
+		}
+		_ = conn.WriteJSON(Frame{Headers: auth.Headers, ErrCode: intPtr(0)})
+		for i, text := range []string{"/help", "hello", "/myid"} {
+			id := fmt.Sprintf("m%d", i)
+			body, _ := json.Marshal(map[string]any{"msgid": id, "aibotid": "bot", "chattype": "single", "from": map[string]string{"userid": "stranger"}, "msgtype": "text", "text": map[string]string{"content": text}})
+			_ = conn.WriteJSON(Frame{Cmd: "aibot_msg_callback", Headers: Headers{id}, Body: body})
+		}
+		for {
+			var frame Frame
+			if conn.ReadJSON(&frame) != nil {
+				return
+			}
+		}
+	}))
+	defer server.Close()
+	c := NewClient(Config{BotID: "bot", Secret: "fake", URL: "ws" + strings.TrimPrefix(server.URL, "http"), WhitelistEnabled: true, Whitelist: []string{"allowed"}}, nil)
+	got := make(chan string, 4)
+	c.SetHandler(channel.HandlerFunc(func(_ context.Context, msg channel.Message) { got <- msg.Text }))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx) }()
+	defer func() { c.Close(); <-done }()
+	select {
+	case text := <-got:
+		if text != "/myid" {
+			t.Fatalf("unlisted user's %q reached the handler", text)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("/myid from an unlisted user was dropped")
+	}
+	select {
+	case text := <-got:
+		t.Fatalf("unlisted user's %q reached the handler", text)
+	case <-time.After(100 * time.Millisecond):
 	}
 }

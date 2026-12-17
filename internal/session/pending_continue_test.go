@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -338,7 +339,7 @@ func TestPendingContinuationFailureAllowsNextRequest(t *testing.T) {
 	}
 }
 
-func TestPendingControlCommandDoesNotRepeatCompletedTurn(t *testing.T) {
+func TestBusyControlIsRejectedNotQueued(t *testing.T) {
 	for _, command := range []string{"/compact", "/clear"} {
 		t.Run(command, func(t *testing.T) {
 			started, release := make(chan struct{}), make(chan struct{})
@@ -362,8 +363,9 @@ func TestPendingControlCommandDoesNotRepeatCompletedTurn(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("model did not start")
 			}
-			if _, err := s.AskStream(context.Background(), command); !errors.Is(err, ErrQueued) {
-				t.Fatalf("queued command: %v", err)
+			op := slashcmd.ControlOp(strings.TrimPrefix(command, "/"))
+			if _, err := s.AskStream(WithControl(context.Background(), op), command); !errors.Is(err, ErrSessionBusy) {
+				t.Fatalf("busy control: %v", err)
 			}
 			unblock()
 			for range out {

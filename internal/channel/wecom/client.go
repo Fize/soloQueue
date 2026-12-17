@@ -342,7 +342,8 @@ func (c *Client) dispatch(ctx context.Context, conn *websocket.Conn, frame Frame
 	if in.ChatType != "single" && in.ChatType != "group" {
 		return
 	}
-	if !c.allowed(in.From.UserID) {
+	// /myid is let through so the bridge can tell a user the ID to allow.
+	if !c.allowed(in.From.UserID) && !(in.MsgType == "text" && channel.IsMyIDCommand(in.Text.Content, false)) {
 		return
 	}
 	destination := in.From.UserID

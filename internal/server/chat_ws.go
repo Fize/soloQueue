@@ -20,6 +20,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
 	"github.com/xiaobaitu/soloqueue/internal/runwatch"
 	"github.com/xiaobaitu/soloqueue/internal/session"
+	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 )
 
 // ─── Chat Request Handling ──────────────────────────────────────────────────
@@ -96,77 +97,37 @@ func (h *Hub) handleChatSend(client *Client, msg *ClientMessage) {
 		finalPrompt = fmt.Sprintf("%s\n\n[Uploaded files:\n%s\n]", msg.Prompt, strings.Join(blocks, "\n"))
 	}
 
-	// ── Pre-AskStream slash command interceptor (bypass LLM) ──
-	trimmed := strings.TrimSpace(finalPrompt)
-	lowerTrimmed := strings.ToLower(trimmed)
-	switch {
-	case lowerTrimmed == "/cancel":
-		// Cancel the request-owned roots through the same registry used by the
-		// stop button. This keeps concurrent L1 requests isolated.
-		for _, active := range h.requests.GetBySessionAll(sessionID) {
-			if _, owner, cancelErr := h.requests.CancelAndWaitOwned(context.Background(), sessionID, active.RequestID, client.ownerID); owner && cancelErr == nil {
-				h.refreshRequestWatchdog(sessionID, active.RequestID, runwatch.CodeCancelledByUser)
-				h.finalizeRequest(sessionID, active.RequestID)
-			}
+	// ── Slash commands (internal/slashcmd decides; see docs/zh/slash-commands.md) ──
+	var control slashcmd.ControlOp
+	cmd := slashcmd.Handle(context.Background(), slashcmd.Request{
+		Channel:        slashcmd.ChannelWeb,
+		Text:           msg.Prompt,
+		HasAttachments: len(msg.Files) > 0,
+		Scope:          sessionID + "\x00" + client.ownerID,
+		Target:         h.webSlashTarget(client, sessionID, sess),
+	})
+	switch cmd.Kind {
+	case slashcmd.Reply:
+		if cmd.Command == "model" {
+			h.NextSessionRevision(sessionID)
+			h.Notify()
 		}
-		client.sendCommandResult(msg.RequestID, sessionID, "Task cancelled.")
+		client.sendCommandResult(msg.RequestID, sessionID, cmd.Text)
 		return
-
-	case lowerTrimmed == "/help" || lowerTrimmed == "/?":
-		text := "Available commands:\n" +
-			"- `/help` or `/?` — View available commands\n" +
-			"- `/cancel` — Cancel current task\n" +
-			"- `/clear` — Clear dialogue history\n" +
-			"- `/compact` — Compact context window (no memory save)\n" +
-			"- `/init` — Create/update AGENTS.md in the project directory (L2 sessions only)\n" +
-			"- `/version` — View version number\n" +
-			"- `/l0` — Lock routing level to L0 (conversational)\n" +
-			"- `/l1` — Lock routing level to L1 (single file modification)\n" +
-			"- `/l2` — Lock routing level to L2 (multi-file modification)\n" +
-			"- `/l3` — Lock routing level to L3 (complex architecture refactoring)"
-		client.sendCommandResult(msg.RequestID, sessionID, text)
-		return
-
-	// Note: /clear and /compact are handled by session.AskStream's pre-inFlight
-	// interceptor, which properly serializes access via inFlight CAS.
-	// Processing them here bypasses inFlight and causes CW corruption.
-
-	case lowerTrimmed == "/version":
-		v := session.Version
-		if v == "" {
-			v = "SoloQueue"
-		} else {
-			v = "SoloQueue " + v
-		}
-		client.sendCommandResult(msg.RequestID, sessionID, v)
-		return
-
-	case lowerTrimmed == "/init":
-		// /init is only available in L2 sessions with a project workDir.
-		// Resolve workDir and build an LLM prompt for project initialization.
-		// The prompt is then sent through AskStream so the agent can explore
-		// the project with tools and produce a context-aware AGENTS.md.
-		workDir := ""
-		if strings.HasPrefix(msg.SessionID, "l2:") {
-			id := strings.TrimPrefix(msg.SessionID, "l2:")
-			if h.mux.l2Store != nil {
-				if entry := h.mux.l2Store.GetEntry(id); entry != nil {
-					if entry.WorkDir != "" {
-						workDir = filepath.Clean(expandTilde(entry.WorkDir))
-					}
-				}
-			}
-		}
-		if workDir == "" {
-			errMsg := "/init is only available in L2 sessions with a project directory. Create an L2 session first."
-			client.sendCommandResult(msg.RequestID, sessionID, errMsg)
-			return
-		}
-		// Build the LLM prompt and let it fall through to AskStream.
-		finalPrompt = session.BuildInitPrompt(workDir)
+	case slashcmd.Control:
+		control = cmd.Control
+		// The control runs through AskStream so it keeps the request
+		// lifecycle and transcript; design-mode additions do not apply.
+		msg.DesignMode = false
+	case slashcmd.Substitute:
+		finalPrompt = cmd.Text
 		// Skip DesignMode additions — they would corrupt the init prompt.
 		msg.DesignMode = false
-
+	default:
+		if cmd.Text != msg.Prompt {
+			// Escaped command: finalPrompt starts with msg.Prompt.
+			finalPrompt = cmd.Text + strings.TrimPrefix(finalPrompt, msg.Prompt)
+		}
 	}
 
 	if msg.DesignMode {
@@ -220,6 +181,9 @@ func (h *Hub) handleChatSend(client *Client, msg *ClientMessage) {
 		Origin:    telemetry.OriginDesktop,
 		OwnerID:   client.ownerID,
 	})
+	if control != "" {
+		reqCtx = session.WithControl(reqCtx, control)
+	}
 	reqCtx, generationCapture := withRequestGenerationCapture(reqCtx)
 	if len(images) > 0 {
 		reqCtx = context.WithValue(reqCtx, ctxwin.ImageContextKey, images)

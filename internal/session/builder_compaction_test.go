@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 	"os"
 	"path/filepath"
 	"strings"
@@ -201,7 +202,7 @@ func TestBuildL2DoesNotCompactIdleConversation(t *testing.T) {
 	if got := compactor.calls.Load(); got != 0 {
 		t.Fatalf("idle L2 compacted %d times, want 0", got)
 	}
-	stream, err = s.AskStream(t.Context(), "/compact")
+	stream, err = s.AskStream(WithControl(t.Context(), slashcmd.ControlCompact), "/compact")
 	if err != nil {
 		t.Fatal(err)
 	}

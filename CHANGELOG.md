@@ -21,6 +21,10 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - A new, empty project directory can now take errands: it is turned into a git repository with an empty first commit when its first errand starts, and a repository without commits gets the same empty first commit. Your files and staged changes are never committed. A non-empty folder that is not a git repository is still refused.
 - The agent list under Teams shows each agent's model by its display name (hover for the provider and model id). A model's id can no longer be edited after it is created, because agents, routes and sessions refer to it; before, an edited id was silently ignored and the next save failed.
 - A relative `working_directory` passed to the `Bash` tool is now resolved against the session's working directory instead of the server's own directory, so a command such as `git commit` with `working_directory: "."` stays in the project (or the errand's worktree).
+- Slash commands now work the same way in the Web Console, QQ, WeChat, WeCom and Telegram. A single-line message without attachments that starts with a known command is answered by the system and never reaches the model; anything else, including `/skill-name`, goes to the model unchanged, and `//name` sends a command name to the model as text. `/help` lists only the commands enabled on that channel, `/model` now also works in the Web Console and QQ, `/init` works on every channel, and the `/l0`–`/l3` entries, which had no effect, are gone. See docs/slash-commands.md.
+- `/cancel` now lists your running conversations and the delegations under them, numbered; `/cancel <number>` or `/cancel <id>` cancels one of them (a delegation stops without stopping its siblings or the conversation), and `/cancel all` cancels everything you started. Tasks started from another browser tab or channel are counted, not listed. The Stop button is unchanged.
+- `/myid` now answers users who are not on the allowlist in WeChat, WeCom and Telegram too, as it already did in QQ, so they can find the ID to send to an administrator. Their other messages are still ignored.
+- Scheduled task, errand and delegation prompts are no longer treated as commands: a scheduled task whose prompt is `/compact` used to compact the session. `/clear` and `/compact` sent while the session is busy are now refused instead of queued.
 
 ### 新增
 
@@ -39,6 +43,10 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - 新建的空项目目录现在可以直接承接差事：首件差事开工时会自动 `git init` 并创建一个空的初始提交；还没有任何提交的仓库也会补上同样的空提交。你的文件和暂存内容不会被提交。不是 git 仓库且非空的目录仍会被拒绝。
 - 团队中的智能体列表改为显示模型的显示名称（悬停可查看供应商和模型 ID）。模型创建后不能再修改 ID，因为智能体、路由和会话都通过它引用模型；此前修改的 ID 会被悄悄忽略，下一次保存还会失败。
 - `Bash` 工具的相对 `working_directory` 现在相对于会话的工作目录解析，而不是服务进程自己的目录；因此 `working_directory: "."` 的 `git commit` 等命令会留在项目（或差事的 worktree）中。
+- 斜杠命令在 Web 控制台、QQ、微信、企业微信和 Telegram 中行为一致：单行、不带附件、以已知命令开头的消息由系统直接回复，不会发给模型；其他消息（包括 `/skill-name`）原样发给模型，`//命令名` 可把命令名作为普通文本发给模型。`/help` 只列出当前渠道启用的命令；`/model` 现在也可以在 Web 控制台和 QQ 中使用，`/init` 在所有渠道可用；早已无效的 `/l0`–`/l3` 已移除。详见 docs/zh/slash-commands.md。
+- `/cancel` 现在会编号列出你发起的运行中对话及其下属委派；`/cancel <编号>` 或 `/cancel <ID>` 取消其中一项（取消委派不会影响同级委派和所在对话），`/cancel all` 取消你发起的全部任务。其他浏览器标签页或渠道发起的任务只计数、不列出。停止按钮的行为不变。
+- 微信、企业微信和 Telegram 中，不在白名单里的用户现在也能用 `/myid` 查到自己的 ID（QQ 原本就支持），以便交给管理员添加；他们的其他消息仍会被忽略。
+- 定时任务、差事和委派的提示词不再被当作命令：此前提示词为 `/compact` 的定时任务会压缩会话。会话忙时发送的 `/clear`、`/compact` 现在会被拒绝，而不是进入排队。
 
 ## [0.5.0] - 2026-12-11
 

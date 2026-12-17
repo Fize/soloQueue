@@ -72,29 +72,18 @@ func (q *PendingQueue) HasPending() bool {
 	return len(q.msgs) > 0
 }
 
-// hasContinuationInput drops the same stale control command that the model
-// boundary would discard. Such a queue must not start an empty follow-up turn.
+// hasContinuationInput reports whether queued input should start a follow-up
+// turn. Slash commands never reach the queue: ingresses intercept them.
 func (q *PendingQueue) hasContinuationInput() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	contents := make([]string, len(q.msgs))
-	for i, msg := range q.msgs {
-		contents[i] = msg.Prompt
+	for _, msg := range q.msgs {
+		if strings.TrimSpace(msg.Prompt) != "" {
+			return true
+		}
 	}
-	content := strings.TrimSpace(strings.Join(contents, "\n\n"))
-	if content == "" || isPendingControlCommand(content) {
-		q.msgs = nil
-	}
-	return len(q.msgs) > 0
-}
-
-func isPendingControlCommand(content string) bool {
-	switch strings.ToLower(strings.TrimSpace(content)) {
-	case "/cancel", "/compact", "/help", "/?", "/clear", "/version":
-		return true
-	default:
-		return false
-	}
+	q.msgs = nil
+	return false
 }
 
 // Len returns the number of queued messages.

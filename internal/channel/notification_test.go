@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +60,33 @@ func TestWecomNotificationRouteOmitsEphemeralReplyAndContent(t *testing.T) {
 	}
 	if route.ReplyToken != "" || route.Text != "" || route.AccountIdentity != "bot" || route.ConversationID != "group" {
 		t.Fatalf("route=%+v", route)
+	}
+}
+
+func TestMyIDAnsweredBeforeWhitelistWithoutSessionAccess(t *testing.T) {
+	log, _ := logger.New(t.TempDir(), logger.WithConsole(false), logger.WithFile(false))
+	defer log.Close()
+	sess := &notificationSession{}
+	sender := &fakeSender{}
+	bridge := NewTextBridge(sess, sender, log, "test", true, []string{"allowed"})
+
+	bridge.OnMessage(context.Background(), Message{Channel: "telegram", UserID: "stranger", Text: "/MYID"})
+	if !strings.Contains(sender.text, "stranger") {
+		t.Fatalf("reply = %q", sender.text)
+	}
+	if sess.registrations != 0 {
+		t.Fatal("/myid from an unlisted user registered a notification route")
+	}
+
+	sender.text = ""
+	for _, msg := range []Message{
+		{Channel: "telegram", UserID: "stranger", Text: "/help"},
+		{Channel: "telegram", UserID: "stranger", Text: "/myid", Attachments: []Attachment{{LocalPath: "x"}}},
+		{Channel: "telegram", UserID: "stranger", Text: "//myid"},
+	} {
+		bridge.OnMessage(context.Background(), msg)
+		if sender.text != "" || sess.registrations != 0 {
+			t.Fatalf("%q from an unlisted user was answered: %q", msg.Text, sender.text)
+		}
 	}
 }

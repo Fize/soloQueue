@@ -18,6 +18,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/llm"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
+	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 )
 
 const (
@@ -54,6 +55,13 @@ func NewTextBridge(sess SessionProvider, sender TextSender, log *logger.Logger, 
 func (b *TextBridge) OnMessage(ctx context.Context, msg Message) {
 	if b.whitelistEnabled {
 		if _, ok := b.whitelist[msg.UserID]; !ok {
+			// /myid exists so a user can learn the ID an administrator must
+			// allow, so it is answered before the allowlist. Nothing else is:
+			// no session access and no notification route registration.
+			if IsMyIDCommand(msg.Text, len(msg.Attachments) > 0) {
+				b.answerMyID(ctx, msg)
+				return
+			}
 			b.log.InfoContext(ctx, logger.CatApp, "channel message ignored: user not in whitelist", "channel", msg.Channel, "user_ref", channelUserRef(msg.UserID))
 			return
 		}
@@ -134,7 +142,7 @@ func (b *TextBridge) OnMessage(ctx context.Context, msg Message) {
 		}
 	}
 
-	if b.handleCommand(ctx, msg) {
+	if b.handleCommand(ctx, &msg) {
 		return
 	}
 	prompt, ctx := b.preparePrompt(ctx, msg)
@@ -295,64 +303,92 @@ func channelUserRef(userID string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-func (b *TextBridge) handleCommand(ctx context.Context, msg Message) bool {
-	// /model takes an argument, so it cannot use the exact-match switch below.
-	if arg, ok := modelCommandArg(msg.Text); ok {
-		commander, ok := b.sess.(interface{ ModelCommand(string) string })
-		if !ok {
-			b.send(ctx, msg, "Model switching is not available on this channel.")
-			return true
-		}
-		b.send(ctx, msg, commander.ModelCommand(arg))
-		return true
-	}
-
-	switch strings.ToLower(strings.TrimSpace(msg.Text)) {
-	case "/myid", "/openid":
-		b.send(ctx, msg, fmt.Sprintf("Your User ID is:\n%s", msg.UserID))
-	case "/help":
-		b.send(ctx, msg, "Available commands: /help /cancel /clear /compact /version /myid /model")
-	case "/version":
-		b.send(ctx, msg, "SoloQueue "+b.version)
-	case "/cancel":
-		if err := b.sess.CancelCurrent("user requested cancellation"); err != nil {
-			b.log.WarnContext(ctx, logger.CatApp, "channel cancel failed", "channel", msg.Channel, "err", err.Error())
-			b.send(ctx, msg, errorReply+UserFacingError(err))
-		} else {
-			b.send(ctx, msg, "Current task cancelled.")
-		}
-	case "/clear":
-		if err := b.sess.Clear(ctx); err != nil {
-			b.log.WarnContext(ctx, logger.CatApp, "channel clear failed", "channel", msg.Channel, "err", err.Error())
-			b.send(ctx, msg, errorReply+UserFacingError(err))
-		} else {
-			b.send(ctx, msg, "Context cleared.")
-		}
-	case "/compact":
-		if err := b.sess.Compact(ctx); err != nil {
-			b.log.WarnContext(ctx, logger.CatApp, "channel compact failed", "channel", msg.Channel, "err", err.Error())
-			b.send(ctx, msg, errorReply+UserFacingError(err))
-		} else {
-			b.send(ctx, msg, "Context compressed.")
-		}
-	default:
-		return false
-	}
-	return true
+// SlashTargeter is implemented by session providers that expose the full
+// slash command capability set (targeted /cancel, /init, /model).
+type SlashTargeter interface {
+	SlashTarget(ctx context.Context) slashcmd.Target
 }
 
-// modelCommandArg extracts the /model argument. ok=false means the message is
-// not a /model command.
-func modelCommandArg(text string) (string, bool) {
-	trimmed := strings.TrimSpace(text)
-	lower := strings.ToLower(trimmed)
-	if lower == "/model" {
-		return "", true
+// SlashTarget returns the slash command capabilities of sess for the caller in
+// ctx, falling back to the basic SessionProvider operations.
+func SlashTarget(ctx context.Context, sess SessionProvider, version string) slashcmd.Target {
+	var t slashcmd.Target
+	if st, ok := sess.(SlashTargeter); ok {
+		t = st.SlashTarget(ctx)
+	} else {
+		t = slashcmd.Target{
+			Clear: func(ctx context.Context) (string, error) {
+				return "Conversation history cleared.", sess.Clear(ctx)
+			},
+			Compact: func(ctx context.Context) (string, error) {
+				return "Context window compacted (history summarized, no memory save).", sess.Compact(ctx)
+			},
+			CancelCurrent: func() error { return sess.CancelCurrent("user requested cancellation") },
+		}
+		if m, ok := sess.(interface{ ModelCommand(string) string }); ok {
+			t.Model = m.ModelCommand
+		}
 	}
-	if !strings.HasPrefix(lower, "/model ") {
-		return "", false
+	t.Version = version
+	return t
+}
+
+// IsMyIDCommand reports whether text is a /myid (or /openid) command, which
+// channels answer before their allowlist check.
+func IsMyIDCommand(text string, hasAttachments bool) bool {
+	name, ok := slashcmd.Name(text)
+	return ok && !hasAttachments && name == "myid"
+}
+
+// answerMyID replies to /myid from a user outside the allowlist. It uses an
+// empty Target so the session is never touched.
+func (b *TextBridge) answerMyID(ctx context.Context, msg Message) {
+	if lifecycle, ok := b.sender.(ResponseLifecycle); ok {
+		if err := lifecycle.BeginResponse(ctx, msg); err != nil {
+			b.log.WarnContext(ctx, logger.CatApp, "channel response start failed", "channel", msg.Channel, "err", err.Error())
+			return
+		}
+		defer func() {
+			if err := lifecycle.FinishResponse(ctx, msg, "Done."); err != nil {
+				b.log.WarnContext(ctx, logger.CatApp, "channel response finish failed", "channel", msg.Channel, "err", err.Error())
+			}
+		}()
 	}
-	return strings.TrimSpace(trimmed[len("/model"):]), true
+	res := slashcmd.Handle(ctx, slashcmd.Request{Channel: slashcmd.Channel(msg.Channel), Text: msg.Text, UserID: msg.UserID})
+	if res.Kind == slashcmd.Reply {
+		b.send(ctx, msg, res.Text)
+	}
+	b.log.InfoContext(ctx, logger.CatApp, "channel /myid answered for user outside whitelist", "channel", msg.Channel, "user_ref", channelUserRef(msg.UserID))
+}
+
+// CommandScope identifies one channel caller for /cancel numbering.
+func CommandScope(channel, accountID, conversationID, userID string) string {
+	return strings.Join([]string{channel, accountID, conversationID, userID}, "\x00")
+}
+
+// handleCommand runs the shared slash command dispatcher. It reports whether
+// the message was answered; otherwise msg carries the text for the LLM (an
+// escaped command loses one slash, /init becomes the init prompt).
+func (b *TextBridge) handleCommand(ctx context.Context, msg *Message) bool {
+	res := slashcmd.Handle(ctx, slashcmd.Request{
+		Channel:        slashcmd.Channel(msg.Channel),
+		Text:           msg.Text,
+		HasAttachments: len(msg.Attachments) > 0,
+		UserID:         msg.UserID,
+		Scope:          CommandScope(msg.Channel, msg.AccountID, msg.ConversationID, msg.UserID),
+		Target:         SlashTarget(ctx, b.sess, b.version),
+	})
+	switch res.Kind {
+	case slashcmd.Reply:
+		b.send(ctx, *msg, res.Text)
+		return true
+	case slashcmd.Control:
+		b.send(ctx, *msg, "/"+string(res.Control)+" is not available on this channel.")
+		return true
+	default:
+		msg.Text = res.Text
+		return false
+	}
 }
 
 func (b *TextBridge) send(ctx context.Context, msg Message, text string) {

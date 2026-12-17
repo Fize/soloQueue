@@ -27,6 +27,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
 	"github.com/xiaobaitu/soloqueue/internal/memory/timeline"
 	"github.com/xiaobaitu/soloqueue/internal/runwatch"
+	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 	"github.com/xiaobaitu/soloqueue/internal/transcript"
 )
 
@@ -1016,7 +1017,7 @@ func TestSession_CompactRegistersExactCancelableRun(t *testing.T) {
 	s := NewSession("s1", "t1", a, cw, nil, nil)
 	s.SetRunWatch(watchdog)
 	ctx := telemetry.WithTelemetryMetadata(context.Background(), telemetry.Metadata{RequestID: "req-compact"})
-	stream, err := s.AskStream(ctx, "/compact")
+	stream, err := s.AskStream(WithControl(ctx, slashcmd.ControlCompact), "/compact")
 	if err != nil {
 		t.Fatalf("AskStream(/compact): %v", err)
 	}
@@ -2655,7 +2656,7 @@ func TestSessionClearRunsRequestLifecycle(t *testing.T) {
 		OnFinish: func(_, requestID, _, _ string) { finished <- requestID },
 	})
 	ctx := telemetry.WithTelemetryMetadata(context.Background(), telemetry.Metadata{RequestID: "req-clear"})
-	ch, err := s.AskStream(ctx, "/clear")
+	ch, err := s.AskStream(WithControl(ctx, slashcmd.ControlClear), "/clear")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2679,50 +2680,13 @@ func TestSessionClearRunsRequestLifecycle(t *testing.T) {
 	}
 }
 
-func TestSession_AskStream_InterceptsSlashCommands(t *testing.T) {
+func TestSession_AskStream_ControlOperations(t *testing.T) {
 	fake := &agenttest.FakeLLM{}
 	a := startAgent(t, fake)
 	s := NewSession("s1", "t1", a, ctxwin.NewContextWindow(1048576, 2000, 0, ctxwin.NewTokenizer()), nil, nil)
-	Version = "0.2.0-test"
-
-	t.Run("help", func(t *testing.T) {
-		ch, err := s.AskStream(context.Background(), "/help")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		var events []iface.AgentEvent
-		for ev := range ch {
-			events = append(events, ev)
-		}
-		if len(events) < 2 {
-			t.Fatalf("expected at least 2 events, got %d", len(events))
-		}
-		delta, ok := events[0].(agent.ContentDeltaEvent)
-		if !ok || !strings.Contains(delta.Delta, "Available commands:") {
-			t.Errorf("unexpected event content: %+v", events[0])
-		}
-	})
-
-	t.Run("version", func(t *testing.T) {
-		ch, err := s.AskStream(context.Background(), "/version")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		var events []iface.AgentEvent
-		for ev := range ch {
-			events = append(events, ev)
-		}
-		if len(events) < 2 {
-			t.Fatalf("expected at least 2 events, got %d", len(events))
-		}
-		delta, ok := events[0].(agent.ContentDeltaEvent)
-		if !ok || !strings.Contains(delta.Delta, "SoloQueue 0.2.0-test") {
-			t.Errorf("unexpected event content: %+v", events[0])
-		}
-	})
 
 	t.Run("clear", func(t *testing.T) {
-		ch, err := s.AskStream(context.Background(), "/clear")
+		ch, err := s.AskStream(WithControl(context.Background(), slashcmd.ControlClear), "/clear")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -2740,7 +2704,7 @@ func TestSession_AskStream_InterceptsSlashCommands(t *testing.T) {
 	})
 
 	t.Run("compact", func(t *testing.T) {
-		ch, err := s.AskStream(context.Background(), "/compact")
+		ch, err := s.AskStream(WithControl(context.Background(), slashcmd.ControlCompact), "/compact")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

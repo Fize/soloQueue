@@ -3,6 +3,7 @@ package channel
 import (
 	"context"
 	"errors"
+	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 	"strings"
 	"testing"
 
@@ -401,10 +402,58 @@ func TestTextBridgeModelCommandWithoutSupport(t *testing.T) {
 	bridge := NewTextBridge(sess, sender, log, "1.0.0", false, nil)
 
 	bridge.OnMessage(context.Background(), Message{Channel: "test", UserID: "u1", Text: "/model auto"})
-	if sender.text != "Model switching is not available on this channel." {
+	if sender.text != "Model switching is not available for this session." {
 		t.Fatalf("reply = %q", sender.text)
 	}
 	if sess.prompt != "" {
 		t.Fatalf("command reached the LLM prompt: %q", sess.prompt)
+	}
+}
+
+type slashSession struct {
+	fakeSession
+	target slashcmd.Target
+}
+
+func (s *slashSession) SlashTarget(context.Context) slashcmd.Target { return s.target }
+
+func TestTextBridgeSlashCommandRules(t *testing.T) {
+	log, _ := logger.New(t.TempDir(), logger.WithConsole(false), logger.WithFile(false))
+	defer log.Close()
+	for _, tc := range []struct{ text, wantPrompt string }{
+		{"//clear what does it do?", "/clear what does it do?"},
+		{"/clear\nand then answer", "/clear\nand then answer"},
+		{"please /clear", "please /clear"},
+		{"/some-skill run it", "/some-skill run it"},
+	} {
+		sess := &fakeSession{}
+		bridge := NewTextBridge(sess, &fakeSender{}, log, "1.0.0", false, nil)
+		bridge.OnMessage(context.Background(), Message{Channel: "telegram", UserID: "u", Text: tc.text})
+		if sess.prompt != tc.wantPrompt {
+			t.Fatalf("%q reached the LLM as %q, want %q", tc.text, sess.prompt, tc.wantPrompt)
+		}
+	}
+
+	var cancelled []string
+	sess := &slashSession{target: slashcmd.Target{
+		Work: func() slashcmd.Work {
+			return slashcmd.Work{Items: []slashcmd.WorkItem{{Kind: slashcmd.WorkRun, ID: "run-1234"}, {Kind: slashcmd.WorkDelegate, ID: "dlg_9999", Depth: 1, Executor: "team", TaskName: "job"}}}
+		},
+		Cancel: func(_ context.Context, item slashcmd.WorkItem) error {
+			cancelled = append(cancelled, item.ID)
+			return nil
+		},
+	}}
+	sender := &fakeSender{}
+	bridge := NewTextBridge(sess, sender, log, "1.0.0", false, nil)
+	msg := Message{Channel: "wechat", AccountID: "a", ConversationID: "c", UserID: "u", Text: "/cancel"}
+	bridge.OnMessage(context.Background(), msg)
+	if !strings.Contains(sender.text, "2. [d-dlg_99] Delegate → team") || len(cancelled) != 0 {
+		t.Fatalf("listing=%q cancelled=%v", sender.text, cancelled)
+	}
+	msg.Text = "/cancel 2"
+	bridge.OnMessage(context.Background(), msg)
+	if len(cancelled) != 1 || cancelled[0] != "dlg_9999" || sess.prompt != "" {
+		t.Fatalf("cancelled=%v prompt=%q", cancelled, sess.prompt)
 	}
 }

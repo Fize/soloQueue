@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 	"strings"
 	"sync"
 	"time"
@@ -99,13 +100,10 @@ func messageRouteHash(msg channel.Message) string {
 	return hex.EncodeToString(sum[:6])
 }
 
+// isBuiltInCommand keeps slash commands immediate: they bypass buffering so a
+// command is never merged with neighbouring text.
 func isBuiltInCommand(text string) bool {
-	switch strings.ToLower(strings.TrimSpace(text)) {
-	case "/myid", "/openid", "/help", "/version", "/cancel", "/clear", "/compact":
-		return true
-	default:
-		return false
-	}
+	return slashcmd.IsCommand(text)
 }
 
 func (b *messageBuffer) flush(key string, entry *bufferedMessage) {

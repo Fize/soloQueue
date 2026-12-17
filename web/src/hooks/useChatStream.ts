@@ -5,19 +5,18 @@ import { useTranscriptStore } from '@/stores/transcriptStore'
 import { useRuntimeStore } from '@/stores/runtimeStore'
 import { wsManager } from '@/lib/websocket'
 import { cancelSession } from '@/lib/api'
+import { slashCommandName } from '@/lib/slashCommands'
 
 function generateRequestId(): string {
   return `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
-
-const SYSTEM_SLASH_COMMANDS = new Set(['/clear', '/compact', '/cancel', '/help', '/version', '/init'])
 
 const MAX_CHAT_PROMPT_BYTES = 4 << 20
 const MAX_CHAT_ENVELOPE_BYTES = 8 << 20
 const ACK_TIMEOUT_MS = 10_000
 
 export function isSystemSlashCommand(prompt: string): boolean {
-  return SYSTEM_SLASH_COMMANDS.has(prompt.trim().toLowerCase())
+  return slashCommandName(prompt) !== null
 }
 
 /**

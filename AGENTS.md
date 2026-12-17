@@ -166,6 +166,7 @@ internal/infra/onnxruntime/ pinned ONNX Runtime provisioning (1.24.2 embedding, 
 internal/runtime/       shared dependency container (Stack, built once)
 internal/server/        REST + WebSocket HTTP router (chi/v5)
 internal/session/       session manager (single active, inFlight atomic CAS)
+internal/slashcmd/      single slash command registry, per-channel enable table, /cancel (docs/slash-commands.md)
 internal/team/          auto-reload for LLM-written agent/group files
 internal/team/store/    filesystem-backed team & agent persistence
 internal/infra/localonnx/ Go ONNX inference for embedding and local classification
@@ -211,6 +212,7 @@ LLM-driven conversation summaries triggered on context window compaction. `Manag
 - **FakeLLM** (`internal/agent/agenttest/fakellm.go`): scripted LLM stub for testing — use instead of mocking across packages.
 - **RunCommand**: `run_command.go` executes `/bin/sh -c` and uses process-group cancellation on supported Unix-like platforms.
 - **Environment info in prompts**: `internal/prompt/environment.go` injects `<environment>` into system prompts with OS, arch, shell, working directory, explore directory.
+- **Slash commands** are registered only in `internal/slashcmd`; ingresses call `slashcmd.Handle` and never parse commands. `Session.AskStream` does not parse prompt text — clear/compact run only when the ingress marks the context with `session.WithControl`. Per-channel availability lives in `internal/slashcmd/policy.go` (absent = enabled). See [docs/slash-commands.md](docs/slash-commands.md).
 - **QQ returns `expires_in` as a string** — do not parse as integer.
 - **Test conventions**: no `TestMain` or shared fixtures. Self-contained per package.
 - **Package manager**: `pnpm` (NOT npm). Lockfiles are per package: `web/pnpm-lock.yaml`, `status-ui/pnpm-lock.yaml` (no root lockfile).

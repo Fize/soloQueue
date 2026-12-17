@@ -18,6 +18,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/llm"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
+	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 )
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -133,10 +134,10 @@ func NewSessionBridge(sess SessionProvider, api *APIClient, log *logger.Logger, 
 func (b *SessionBridge) OnQQMessage(ctx context.Context, msg QQMessage) {
 	msg.Content = normalizeFaces(msg.Content)
 
-	// 1. Intercept /myid or /openid query commands locally
-	trimmed := strings.ToLower(strings.TrimSpace(msg.Content))
-	if trimmed == "/myid" || trimmed == "/openid" {
-		b.sendReply(ctx, msg, MsgTypeText, fmt.Sprintf("Your OpenID is:\n%s", msg.OpenID))
+	// 1. /myid answers before the allowlist check so a user can learn the ID
+	//    an administrator must add.
+	if name, ok := slashcmd.Name(msg.Content); ok && name == "myid" {
+		b.handleSlashCommand(ctx, &msg)
 		return
 	}
 
@@ -202,7 +203,7 @@ func (b *SessionBridge) OnQQMessage(ctx context.Context, msg QQMessage) {
 	// Handle slash commands locally.
 	// Known builtins are handled here; unrecognized slash commands and skills
 	// are forwarded to the LLM as normal input.
-	if b.handleSlashCommand(ctx, msg) {
+	if b.handleSlashCommand(ctx, &msg) {
 		return
 	}
 
@@ -362,68 +363,27 @@ func (b *SessionBridge) OnQQMessage(ctx context.Context, msg QQMessage) {
 
 // ─── Slash Command Handling ──────────────────────────────────────────────────
 
-// isSlashCommandInput checks if the message is a single-line slash command.
-func isSlashCommandInput(input string) bool {
-	trimmed := strings.TrimSpace(input)
-	return !strings.Contains(trimmed, "\n") && strings.HasPrefix(trimmed, "/")
-}
-
-// handleSlashCommand processes slash commands locally.
-// Returns true if the command was handled (caller should not forward to LLM).
-// Unrecognized slash commands return false so they are forwarded to LLM as normal input.
-func (b *SessionBridge) handleSlashCommand(ctx context.Context, msg QQMessage) bool {
-	content := strings.TrimSpace(msg.Content)
-	if !isSlashCommandInput(content) {
-		return false
-	}
-
-	name := strings.ToLower(content)
-
-	switch name {
-	case "/help", "/?":
-		text := "/help — View available commands\n/cancel — Cancel current task\n/clear — Clear dialogue history\n/compact — Compact context window (no memory save)\n/init — Create/update AGENTS.md in project directory (L2 only)\n/version — View version number"
-		b.sendReply(ctx, msg, MsgTypeText, text)
+// handleSlashCommand runs the shared slash command dispatcher. It reports
+// whether the message was answered; otherwise msg.Content holds the text for
+// the LLM (an escaped command loses one slash, /init becomes the init prompt).
+func (b *SessionBridge) handleSlashCommand(ctx context.Context, msg *QQMessage) bool {
+	res := slashcmd.Handle(ctx, slashcmd.Request{
+		Channel:        slashcmd.ChannelQQ,
+		Text:           msg.Content,
+		HasAttachments: len(msg.Files) > 0 || msg.AudioURL != "",
+		UserID:         msg.OpenID,
+		Scope:          channel.CommandScope("qq", msg.AccountID, msg.ChatID, msg.OpenID),
+		Target:         channel.SlashTarget(ctx, b.sess, b.version),
+	})
+	switch res.Kind {
+	case slashcmd.Reply:
+		b.sendReply(ctx, *msg, MsgTypeText, res.Text)
 		return true
-
-	case "/cancel":
-		if err := b.sess.CancelCurrent("user requested cancellation"); err != nil {
-			b.log.WarnContext(ctx, logger.CatApp, "qqbot cancellation failed", "err", err.Error())
-			b.sendReply(ctx, msg, MsgTypeText, "Cancellation failed: "+channel.UserFacingError(err))
-		} else {
-			b.sendReply(ctx, msg, MsgTypeText, "Current task cancelled")
-		}
+	case slashcmd.Control:
+		b.sendReply(ctx, *msg, MsgTypeText, "/"+string(res.Control)+" is not available on this channel.")
 		return true
-
-	case "/clear":
-		if err := b.sess.Clear(ctx); err != nil {
-			b.log.WarnContext(ctx, logger.CatApp, "qqbot clear failed", "err", err.Error())
-			b.sendReply(ctx, msg, MsgTypeText, "Clear failed: "+channel.UserFacingError(err))
-		} else {
-			b.sendReply(ctx, msg, MsgTypeText, "Conversation history cleared")
-		}
-		return true
-
-	case "/compact":
-		if err := b.sess.Compact(ctx); err != nil {
-			b.log.WarnContext(ctx, logger.CatApp, "qqbot compact failed", "err", err.Error())
-			b.sendReply(ctx, msg, MsgTypeText, "Compact failed: "+channel.UserFacingError(err))
-		} else {
-			b.sendReply(ctx, msg, MsgTypeText, "Context window compacted (history summarized, no memory save)")
-		}
-		return true
-
-	case "/version":
-		v := b.version
-		if v == "" {
-			v = "SoloQueue"
-		} else {
-			v = "SoloQueue " + v
-		}
-		b.sendReply(ctx, msg, MsgTypeText, v)
-		return true
-
 	default:
-		// Unknown slash command: forward to LLM as normal input.
+		msg.Content = res.Text
 		return false
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -364,7 +365,7 @@ func TestTranscriptClearResetsHistory(t *testing.T) {
 	drain(t, out)
 	h.waitRequestsEnded("r1")
 	head := h.journal.Head()
-	out, err = h.session.AskStream(requestCtx("r2"), "/clear")
+	out, err = h.session.AskStream(WithControl(requestCtx("r2"), slashcmd.ControlClear), "/clear")
 	if err != nil {
 		t.Fatal(err)
 	}

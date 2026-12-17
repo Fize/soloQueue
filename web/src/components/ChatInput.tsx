@@ -10,7 +10,8 @@ import { cn, pathsMatch } from '@/lib/utils'
 import { useRuntimeStore } from '@/stores/runtimeStore'
 import { useChatStore } from '@/stores/chatStore'
 import { useWorkspaceCapabilities } from '@/hooks/useWorkspaceCapabilities'
-import { ChatInputAutocomplete, BUILTIN_SLASH_COMMANDS, type ChatInputAutocompleteHandle } from './ChatInputAutocomplete'
+import { ChatInputAutocomplete, type ChatInputAutocompleteHandle } from './ChatInputAutocomplete'
+import { isSlashCommandName, slashCommandName } from '@/lib/slashCommands'
 import { ModelPicker, type ComposerTier } from './chat/ModelPicker'
 import { CacheLossDialog } from './chat/CacheLossDialog'
 import { NEEDS_CONFIRMATION } from '@/hooks/useSessionModel'
@@ -185,7 +186,7 @@ export function ChatInput({
   const [cwPos, setCwPos] = useState<{ bottom: number; left: number } | null>(null)
 
   // Sets for O(1) token-type lookup (used by backdrop highlight)
-  const commandSet = useMemo(() => new Set(BUILTIN_SLASH_COMMANDS.map(c => c.label)), [])
+  const commandSet = useMemo(() => ({ has: (word: string) => isSlashCommandName(word) }), [])
   const skillSet   = useMemo(() => new Set(skillNames), [skillNames])
 
   // Build highlighted HTML for backdrop rendering
@@ -564,27 +565,12 @@ export function ChatInput({
       }
     }
 
-    // Intercept /cancel immediately while streaming — don't queue
-    if (rawText.toLowerCase() === '/cancel' && (streaming || processing)) {
-      onCancel()
-      if (inputRef.current) inputRef.current.value = ''
-      setInputValue('')
-      clearChatDraft(draftKey)
-      mentionsRef.current = new Map()
-      setAtMentions(new Map())
-      attachments.forEach((att) => URL.revokeObjectURL(att.previewUrl))
-      setAttachments([])
-      if (inputRef.current) inputRef.current.style.height = 'auto'
-      return
-    }
-
     // Management commands mutate session state and must not be queued behind
     // an active request. Ordinary text follows the session's queue semantics.
-    const normalizedText = rawText.toLowerCase()
-    if (
-      (streaming || processing) &&
-      (normalizedText === '/clear' || normalizedText === '/compact')
-    ) {
+    // /cancel is still sent while streaming: the backend lists the running
+    // work, and /cancel <n> or /cancel all stops it.
+    const command = attachments.length === 0 ? slashCommandName(rawText) : null
+    if ((streaming || processing) && (command === 'clear' || command === 'compact')) {
       return
     }
 
@@ -647,7 +633,7 @@ export function ChatInput({
     // Clear and revoke attachments
     attachments.forEach((att) => URL.revokeObjectURL(att.previewUrl))
     setAttachments([])
-  }, [activeSessionId, disabled, draftKey, groupsError, groupsLoading, onSend, onCancel, processing, selectedGroup, selectedProjectPath, selectedTarget, showL2Selectors, streaming, t, attachments, atMentions])
+  }, [activeSessionId, disabled, draftKey, groupsError, groupsLoading, onSend, processing, selectedGroup, selectedProjectPath, selectedTarget, showL2Selectors, streaming, t, attachments, atMentions])
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return

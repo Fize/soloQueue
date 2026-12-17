@@ -38,6 +38,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/msgsource"
 	"github.com/xiaobaitu/soloqueue/internal/observability"
 	"github.com/xiaobaitu/soloqueue/internal/runwatch"
+	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 	"github.com/xiaobaitu/soloqueue/internal/transcript"
 	"gopkg.in/yaml.v3"
 )
@@ -86,6 +87,21 @@ func WithRejectBusyQueue(ctx context.Context) context.Context {
 func rejectsBusyQueue(ctx context.Context) bool {
 	v, _ := ctx.Value(rejectBusyQueueKey{}).(bool)
 	return v
+}
+
+type controlKey struct{}
+
+// WithControl marks a request as a session control operation that an
+// ingress has already recognised as a user slash command (internal/slashcmd).
+// AskStream never parses prompts itself, so cron, errand and delegation text
+// cannot trigger control operations; only this marker does.
+func WithControl(ctx context.Context, op slashcmd.ControlOp) context.Context {
+	return context.WithValue(ctx, controlKey{}, op)
+}
+
+func controlFromContext(ctx context.Context) slashcmd.ControlOp {
+	op, _ := ctx.Value(controlKey{}).(slashcmd.ControlOp)
+	return op
 }
 
 func withTemporalExposure(ctx context.Context, receivedAt time.Time) context.Context {
@@ -519,16 +535,6 @@ func NewSession(id, teamID string, a *agent.Agent, cw *ctxwin.ContextWindow, tl 
 		cw.SetPendingDrainer(func() ctxwin.PendingInput {
 			pending := s.pending.Drain()
 			if pending.Content == "" {
-				return ctxwin.PendingInput{}
-			}
-			trimmed := strings.TrimSpace(pending.Content)
-			lower := strings.ToLower(trimmed)
-			if isPendingControlCommand(lower) {
-				s.logger.WarnContext(context.Background(), logger.CatApp, "pending drain: dropping stale slash command",
-					"target_id", s.TargetID,
-					"command", lower,
-				)
-				s.publishInputDropped("stale_command", pending.RequestIDs...)
 				return ctxwin.PendingInput{}
 			}
 			parts := make([]ctxwin.TemporalPart, len(pending.Parts))
@@ -1507,6 +1513,7 @@ func (s *Session) AskIsolated(ctx context.Context, prompt string) (result <-chan
 		return nil, err
 	}
 	cancelID := s.registerActiveCancel(runID, lifecycleCancel(runHandle, askCancel))
+	s.describeActiveRun(ctx, runID, prompt)
 	askCtx = iface.ContextWithIsQBot(askCtx, s.IsQBot())
 	askCtx = iface.ContextWithMediaDelivery(askCtx, s.HasNotifyChannel())
 	a := s.CurrentAgent()
@@ -2221,8 +2228,7 @@ func (s *Session) AskStream(ctx context.Context, prompt string) (result <-chan i
 		return nil, s.dispatchInitErr
 	}
 
-	trimmed := strings.TrimSpace(prompt)
-	lowerTrimmed := strings.ToLower(trimmed)
+	control := controlFromContext(ctx)
 
 	// Inject telemetry context
 	ctx = telemetry.WithTelemetryContext(ctx, s.TeamID, telemetry.UsageChat)
@@ -2280,19 +2286,18 @@ func (s *Session) AskStream(ctx context.Context, prompt string) (result <-chan i
 		}
 	}
 
-	// ── Pre-inFlight slash command intercept (always immediate, never queued) ──
-	switch lowerTrimmed {
-	case "/compact":
+	// ── Control operations (recognised by internal/slashcmd at the ingress) ──
+	// They run immediately or not at all: a busy session rejects them instead
+	// of queueing, because a queued control would act on a later state.
+	switch control {
+	case slashcmd.ControlCompact:
 		// Acquire inFlight to serialize with forwarder goroutine.
 		// Compact modifies CW state and must not run concurrently with AskStream.
 		if !s.inFlight.CompareAndSwap(0, 1) {
-			s.logger.InfoContext(ctx, logger.CatApp, "compact rejected: session busy, message queued",
+			s.logger.InfoContext(ctx, logger.CatApp, "compact rejected: session busy",
 				"target_id", s.TargetID,
 			)
-			if !rejectsBusyQueue(ctx) {
-				s.enqueuePending(ctx, prompt)
-			}
-			return nil, ErrQueued
+			return nil, ErrSessionBusy
 		}
 		if requestID != "" && hooks.OnStart != nil {
 			if err := hooks.OnStart(ctx, s.TargetID, requestID); err != nil {
@@ -2314,6 +2319,7 @@ func (s *Session) AskStream(ctx context.Context, prompt string) (result <-chan i
 			return nil, watchErr
 		}
 		cancelID := s.registerActiveCancel(runID, lifecycleCancel(runHandle, compactCancel))
+		s.describeActiveRun(ctx, runID, prompt)
 		if requestID != "" && hooks.OnBind != nil {
 			if err := hooks.OnBind(s.TargetID, requestID, func() error {
 				return s.CancelRun(runID, "runtime request cancelled")
@@ -2371,38 +2377,14 @@ func (s *Session) AskStream(ctx context.Context, prompt string) (result <-chan i
 		}()
 		return out, nil
 
-	case "/help", "/?":
-		out := make(chan iface.AgentEvent, 2)
-		go func() {
-			defer close(out)
-			defer finishLifecycle("completed")
-			text := "Available commands:\n" +
-				"- `/help` or `/?` — View available commands\n" +
-				"- `/cancel` — Cancel current task\n" +
-				"- `/clear` — Clear dialogue history\n" +
-				"- `/compact` — Compact context window (no memory save)\n" +
-				"- `/init` — Create/update AGENTS.md in the project directory (L2 sessions only)\n" +
-				"- `/version` — View version number\n" +
-				"- `/l0` — Lock routing level to L0 (conversational)\n" +
-				"- `/l1` — Lock routing level to L1 (single file modification)\n" +
-				"- `/l2` — Lock routing level to L2 (multi-file modification)\n" +
-				"- `/l3` — Lock routing level to L3 (complex architecture refactoring)"
-			out <- agent.ContentDeltaEvent{Delta: text}
-			out <- agent.DoneEvent{Content: text}
-		}()
-		return out, nil
-
-	case "/clear":
+	case slashcmd.ControlClear:
 		// Acquire inFlight to serialize with forwarder goroutine.
 		// Clear modifies CW state and must not run concurrently with AskStream.
 		if !s.inFlight.CompareAndSwap(0, 1) {
-			s.logger.InfoContext(ctx, logger.CatApp, "clear rejected: session busy, message queued",
+			s.logger.InfoContext(ctx, logger.CatApp, "clear rejected: session busy",
 				"target_id", s.TargetID,
 			)
-			if !rejectsBusyQueue(ctx) {
-				s.enqueuePending(ctx, prompt)
-			}
-			return nil, ErrQueued
+			return nil, ErrSessionBusy
 		}
 		if requestID != "" && hooks.OnStart != nil {
 			if err := hooks.OnStart(ctx, s.TargetID, requestID); err != nil {
@@ -2433,39 +2415,6 @@ func (s *Session) AskStream(ctx context.Context, prompt string) (result <-chan i
 			}
 		}()
 		return out, nil
-
-	case "/version":
-		out := make(chan iface.AgentEvent, 2)
-		go func() {
-			defer close(out)
-			defer finishLifecycle("completed")
-			v := Version
-			if v == "" {
-				v = "SoloQueue"
-			} else {
-				v = "SoloQueue " + v
-			}
-			out <- agent.ContentDeltaEvent{Delta: v}
-			out <- agent.DoneEvent{Content: v}
-		}()
-		return out, nil
-
-	case "/init":
-		initAgent := s.CurrentAgent()
-		if initAgent == nil || initAgent.WorkDir == "" {
-			out := make(chan iface.AgentEvent, 1)
-			go func() {
-				defer close(out)
-				msg := "Init failed: no project directory set — /init is only available in L2 sessions with a project workDir"
-				out <- agent.ContentDeltaEvent{Delta: msg}
-				out <- agent.DoneEvent{Content: msg}
-			}()
-			return out, nil
-		}
-		// Replace prompt with LLM init instructions; fall through to normal processing.
-		// The agent will explore the project and create/update AGENTS.md using tools.
-		prompt = BuildInitPrompt(initAgent.WorkDir)
-		// Intentionally no return — let it reach the LLM agent below.
 
 	}
 
@@ -2528,6 +2477,7 @@ func (s *Session) AskStream(ctx context.Context, prompt string) (result <-chan i
 		return nil, watchErr
 	}
 	cancelID := s.registerActiveCancel(runID, lifecycleCancel(runHandle, askCancel))
+	s.describeActiveRun(ctx, runID, prompt)
 	if requestID != "" && hooks.OnBind != nil {
 		if err := hooks.OnBind(s.TargetID, requestID, func() error {
 			return s.CancelRun(runID, "runtime request cancelled")
@@ -3399,6 +3349,7 @@ func (s *Session) LastActive() time.Time {
 type activeTurnCancel struct {
 	cancel context.CancelCauseFunc
 	done   chan struct{}
+	info   runInfo
 }
 
 func lifecycleCancel(handle *runwatch.Handle, cancel context.CancelCauseFunc) context.CancelCauseFunc {

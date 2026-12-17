@@ -409,6 +409,7 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 	r.Get("/healthz", m.handleHealth)
 	r.Get("/auth/callback", m.handleChatGPTCallback)
 	r.Get("/api/runtime-config", m.handleRuntimeConfig)
+	r.Get("/api/commands", m.handleListCommands)
 
 	// Live agents status endpoint
 	r.Get("/api/agents/live", m.handleGetLiveAgents)

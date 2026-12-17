@@ -5,6 +5,7 @@ import { ChatInput } from './ChatInput'
 import { getProjectBranches, getSessionModel, uploadFile } from '@/lib/api'
 
 vi.mock('@/lib/api', () => ({
+  listSlashCommands: vi.fn().mockResolvedValue([]),
   getProjectBranches: vi.fn().mockResolvedValue(['main']),
   uploadFile: vi.fn(),
   getSessionModel: vi.fn().mockResolvedValue({
