@@ -2,6 +2,7 @@ package preview
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -189,5 +190,21 @@ func TestManualPreviewsPersist(t *testing.T) {
 	}
 	if _, err := m.Register(context.Background(), "x", 0); err == nil {
 		t.Fatal("port 0 accepted")
+	}
+}
+
+func TestReservedPortsAreRefused(t *testing.T) {
+	m, err := NewManager(context.Background(), Options{LogDir: t.TempDir(), ReservedPorts: []int{57647}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Register(context.Background(), "console", 57647); !errors.Is(err, ErrPortReserved) {
+		t.Fatalf("register console port = %v", err)
+	}
+	if _, err := m.Start(context.Background(), StartRequest{Command: "true", WorkDir: t.TempDir(), Port: 57647}); !errors.Is(err, ErrPortReserved) {
+		t.Fatalf("start on console port = %v", err)
+	}
+	if len(m.List()) != 0 {
+		t.Fatal("refused preview was listed")
 	}
 }

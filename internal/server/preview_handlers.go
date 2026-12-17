@@ -33,7 +33,7 @@ func (m *Mux) writePreviewError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, preview.ErrNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, preview.ErrInvalid):
+	case errors.Is(err, preview.ErrInvalid), errors.Is(err, preview.ErrPortReserved):
 		status = http.StatusBadRequest
 	case errors.Is(err, preview.ErrPortInUse):
 		status = http.StatusConflict

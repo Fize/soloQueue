@@ -182,9 +182,10 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 			// Previews map p-<id> hostnames to local dev servers. Processes
 			// started by agents end with SoloQueue; manual mappings persist.
 			previews, err := preview.NewManager(context.Background(), preview.Options{
-				LogDir: filepath.Join(workDir, "logs", "previews"),
-				Store:  preview.NewSQLStore(rt.SharedDB),
-				Logger: log.Slog(),
+				LogDir:        filepath.Join(workDir, "logs", "previews"),
+				Store:         preview.NewSQLStore(rt.SharedDB),
+				ReservedPorts: []int{port},
+				Logger:        log.Slog(),
 			})
 			if err != nil {
 				return fmt.Errorf("start previews: %w", err)

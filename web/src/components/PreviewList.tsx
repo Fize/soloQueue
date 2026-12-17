@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { ExternalLink, ScrollText, Square } from 'lucide-react'
+import { CircleStop, ExternalLink, ScrollText } from 'lucide-react'
 import { getPreviewLogs, stopPreview, type Preview } from '@/lib/api'
 import { previewHostLabel, previewURL } from '@/lib/preview'
 import { useConnectionStore } from '@/stores/connectionStore'
@@ -74,7 +74,7 @@ export function PreviewList({ previews, compact = false }: { previews: Preview[]
           const url = previewURL(p.id, origin)
           return (
             <li key={p.id} className="rounded-lg border border-border bg-card p-3">
-              <div className="flex items-start justify-between gap-2">
+              <div className={cn('flex gap-2', compact ? 'flex-col' : 'items-start justify-between')}>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium">{p.name}</span>
@@ -92,7 +92,7 @@ export function PreviewList({ previews, compact = false }: { previews: Preview[]
                     </div>
                   )}
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className={cn('flex shrink-0 items-center gap-1', compact && '-ml-1')}>
                   {url && p.status !== 'exited' && (
                     <a
                       href={url}
@@ -116,8 +116,14 @@ export function PreviewList({ previews, compact = false }: { previews: Preview[]
                       <ScrollText />
                     </Button>
                   )}
-                  <Button variant="ghost" size="icon-xs" title={t('preview.stop')} onClick={() => setConfirmStop(p)}>
-                    <Square />
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    title={t('preview.stop')}
+                    className="hover:text-destructive"
+                    onClick={() => setConfirmStop(p)}
+                  >
+                    <CircleStop />
                   </Button>
                 </div>
               </div>

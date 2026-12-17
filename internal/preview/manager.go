@@ -42,12 +42,13 @@ const (
 
 // Errors returned by Manager.
 var (
-	ErrNotFound    = errors.New("preview: not found")
-	ErrInvalid     = errors.New("preview: invalid request")
-	ErrExited      = errors.New("preview: process exited before its port accepted connections")
-	ErrClosed      = errors.New("preview: manager is shut down")
-	ErrPortInUse   = errors.New("preview: port is already used by another preview")
-	ErrUnavailable = errors.New("preview: manager unavailable")
+	ErrNotFound     = errors.New("preview: not found")
+	ErrInvalid      = errors.New("preview: invalid request")
+	ErrExited       = errors.New("preview: process exited before its port accepted connections")
+	ErrClosed       = errors.New("preview: manager is shut down")
+	ErrPortInUse    = errors.New("preview: port is already used by another preview")
+	ErrPortReserved = errors.New("preview: port is reserved for SoloQueue itself")
+	ErrUnavailable  = errors.New("preview: manager unavailable")
 )
 
 // Preview is the public view of one preview.
@@ -89,6 +90,9 @@ type Options struct {
 	// ReadyTimeout bounds how long Start waits for the port (default 60s).
 	// A slower server keeps starting in the background.
 	ReadyTimeout time.Duration
+	// ReservedPorts cannot be previewed: SoloQueue's own port would expose the
+	// console on a preview origin, where its writes are rejected.
+	ReservedPorts []int
 	// OnChange is called after any preview is added, removed or changes state.
 	OnChange func()
 	Logger   *slog.Logger
@@ -427,6 +431,11 @@ func (m *Manager) add(e *entry) error {
 	defer m.mu.Unlock()
 	if m.closed {
 		return ErrClosed
+	}
+	for _, p := range m.opts.ReservedPorts {
+		if p == e.Port {
+			return fmt.Errorf("%w: %d", ErrPortReserved, e.Port)
+		}
 	}
 	for _, other := range m.entries {
 		if other.Port == e.Port && other.Status != StatusExited {
