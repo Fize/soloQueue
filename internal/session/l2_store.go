@@ -88,6 +88,17 @@ type L2SessionStore struct {
 	metaStore   ChannelMetadataStore
 	workDir     string
 	transcripts *transcript.Registry
+	// reviveWorkDir recreates a session's missing working directory (an
+	// errand worktree removed after merge). Nil leaves the error as is.
+	reviveWorkDir func(ctx context.Context, id string) error
+}
+
+// SetWorkDirReviver installs the hook Activate calls when a session's working
+// directory no longer exists. It is set once at startup.
+func (s *L2SessionStore) SetWorkDirReviver(fn func(ctx context.Context, id string) error) {
+	s.mu.Lock()
+	s.reviveWorkDir = fn
+	s.mu.Unlock()
 }
 
 // NewL2SessionStore creates a new L2SessionStore.
@@ -439,6 +450,7 @@ func (s *L2SessionStore) Activate(ctx context.Context, id string) (*Session, err
 		entry.activationStop = cancel
 		group := entry.Group
 		workDir := entry.WorkDir
+		revive := s.reviveWorkDir
 		s.mu.Unlock()
 
 		// Build session outside store lock
@@ -453,10 +465,19 @@ func (s *L2SessionStore) Activate(ctx context.Context, id string) (*Session, err
 				}
 			}()
 			if workDir != "" {
-				workDir, err = workdirutil.NormalizeExistingDir(workDir)
-				if err != nil {
+				normalized, nerr := workdirutil.NormalizeExistingDir(workDir)
+				if nerr != nil && revive != nil {
+					if rerr := revive(buildCtx, id); rerr != nil {
+						err = fmt.Errorf("%w; recreating it failed: %v", nerr, rerr)
+						return
+					}
+					normalized, nerr = workdirutil.NormalizeExistingDir(workDir)
+				}
+				if nerr != nil {
+					err = nerr
 					return
 				}
+				workDir = normalized
 			}
 			if s.buildL2 == nil {
 				err = errors.New("L2 session builder is unavailable")

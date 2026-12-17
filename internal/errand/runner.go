@@ -43,6 +43,9 @@ type RunnerOptions struct {
 	Repo      RepoResolver
 	Settings  func() RunnerSettings
 	Logger    *slog.Logger
+	// SessionInUse reports whether the user is still working in a session;
+	// housekeeping keeps such a session's worktree. Nil means never.
+	SessionInUse func(sessionID string) bool
 	// Tick is the polling interval; store changes wake the Runner earlier.
 	Tick time.Duration
 	Now  func() time.Time
@@ -231,6 +234,11 @@ func (r *Runner) Housekeep(ctx context.Context) {
 	for i := range list {
 		e := &list[i]
 		if e.WorktreeState != "ready" || e.Branch == "" {
+			continue
+		}
+		// A follow-up in a delivered errand's session recreates its worktree;
+		// removing it under a live conversation would break the next turn.
+		if e.SessionID != "" && r.opts.SessionInUse != nil && r.opts.SessionInUse(e.SessionID) {
 			continue
 		}
 		project, err := r.opts.Repo(ctx, e.ProjectID)

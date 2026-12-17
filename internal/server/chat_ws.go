@@ -473,7 +473,9 @@ func (h *Hub) resolveSession(sessionID string) (*session.Session, error) {
 		id := strings.TrimPrefix(sessionID, "l2:")
 		sess, err := h.mux.l2Store.Get(context.Background(), id)
 		if err != nil {
-			return nil, fmt.Errorf("L2 session not found: %s", id)
+			// Get says "not found" itself when the session is unknown; any other
+			// error (a missing working directory, a failed build) is passed on.
+			return nil, err
 		}
 		if h.mux != nil {
 			h.configureRequestLifecycle()

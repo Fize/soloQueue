@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -308,16 +309,30 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 
 			// The Runner keeps doing errands moving in their own worktree and
 			// L2 session. It reads the settings on every tick.
+			errandRepo := func(ctx context.Context, projectID string) (errand.ProjectInfo, error) {
+				p, err := errandDir.Project(ctx, projectID)
+				if err != nil {
+					return errand.ProjectInfo{}, err
+				}
+				return errand.ProjectInfo{Path: p.Path, Setup: p.WorktreeSetup}, nil
+			}
+			// A follow-up in an errand session whose worktree was removed
+			// (merged, cleaned up) rebuilds it from the kept branch.
+			l2Store.SetWorkDirReviver(func(ctx context.Context, id string) error {
+				_, err := errand.ReviveSessionWorktree(ctx, errandStore, errandWorktrees, errandRepo, id)
+				if errors.Is(err, errand.ErrNotFound) {
+					return nil // not an errand session: report the missing directory
+				}
+				return err
+			})
 			errandRunner := errand.NewRunner(errand.RunnerOptions{
 				Store:     errandStore,
 				Host:      session.NewErrandHost(l2Store),
 				Worktrees: errandWorktrees,
-				Repo: func(ctx context.Context, projectID string) (errand.ProjectInfo, error) {
-					p, err := errandDir.Project(ctx, projectID)
-					if err != nil {
-						return errand.ProjectInfo{}, err
-					}
-					return errand.ProjectInfo{Path: p.Path, Setup: p.WorktreeSetup}, nil
+				Repo:      errandRepo,
+				SessionInUse: func(id string) bool {
+					last := l2Store.LastActive(id)
+					return !last.IsZero() && time.Since(last) < time.Hour
 				},
 				Settings: func() errand.RunnerSettings {
 					c := cfg.Get().Errands.Normalized()
