@@ -57,6 +57,11 @@ export interface WSErrandUpdated {
   errand: ErrandChange;
 }
 
+/** A preview was added, removed or changed state; the client refetches the list. */
+export interface WSPreviewsUpdated {
+  type: "previews_updated";
+}
+
 export interface CompactionStatus {
   id: string;
   status: "running" | "completed" | "failed" | "interrupted";
@@ -84,6 +89,7 @@ export type WSMessage =
   | WSStateMessage
   | WSNotificationMessage
   | WSErrandUpdated
+  | WSPreviewsUpdated
   | WSConnected
   | WSPong;
 

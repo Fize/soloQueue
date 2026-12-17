@@ -13,6 +13,7 @@ import { useAgentStore } from '@/stores/agentStore'
 import { useConnectionStore } from '@/stores/connectionStore'
 import { useChatStore } from '@/stores/chatStore'
 import { useErrandStore } from '@/stores/errandStore'
+import { usePreviewStore } from '@/stores/previewStore'
 import {
   isTranscriptLive,
   setTranscriptTransport,
@@ -251,6 +252,10 @@ class WebSocketManager {
       case 'notification': {
         const { notification } = msg
         if (notification) this.handlers.notification.forEach((h) => h(notification))
+        return
+      }
+      case 'previews_updated': {
+        usePreviewStore.getState().applyChange()
         return
       }
       case 'errand_updated': {

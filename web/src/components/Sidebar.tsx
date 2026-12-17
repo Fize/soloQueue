@@ -8,6 +8,7 @@ import {
   Sparkles,
   Clock,
   ListTodo,
+  Globe,
   Sun,
   Moon,
   MessageSquare,
@@ -28,6 +29,7 @@ import { useTranslation } from '@/lib/i18n'
 const mainNav = [
   { to: '/cron', icon: Clock, key: 'sidebar.scheduledTasks' as const },
   { to: '/errands', icon: ListTodo, key: 'sidebar.errands' as const },
+  { to: '/previews', icon: Globe, key: 'sidebar.previews' as const },
   { to: '/stats', icon: BarChart2, key: 'sidebar.usageStats' as const },
 ]
 

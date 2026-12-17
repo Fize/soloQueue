@@ -28,6 +28,7 @@ const AgentDetailPage = lazy(() =>
 )
 const CronPage = lazy(() => import('@/components/CronPage').then((m) => ({ default: m.CronPage })))
 const ErrandsPage = lazy(() => import('@/components/ErrandsPage').then((m) => ({ default: m.ErrandsPage })))
+const PreviewsPage = lazy(() => import('@/components/PreviewsPage').then((m) => ({ default: m.PreviewsPage })))
 const SettingsLayout = lazy(() =>
   import('@/components/SettingsLayout').then((m) => ({ default: m.SettingsLayout }))
 )
@@ -359,6 +360,7 @@ function App() {
                   <Route path="/agents/:id" element={<AgentDetailPage />} />
                   <Route path="/cron" element={<CronPage />} />
                   <Route path="/errands" element={<ErrandsPage />} />
+                  <Route path="/previews" element={<PreviewsPage />} />
                   <Route
                     path="/stats"
                     element={

@@ -8,7 +8,7 @@ export const INSPECTOR_RELATIVE_PATH_MAX_LENGTH = 1024
 export const INSPECTOR_PANEL_MIN_WIDTH = 200
 export const INSPECTOR_PANEL_MAX_WIDTH = 1200
 
-export type InspectorTab = 'files' | 'changes' | 'plan'
+export type InspectorTab = 'files' | 'changes' | 'plan' | 'previews'
 
 export interface InspectorSessionState {
   open: boolean
@@ -82,7 +82,7 @@ function sanitizeInspectorSessionState(value: unknown): InspectorSessionState | 
   const snapshot = value as Record<string, unknown>
   if (
     typeof snapshot.open !== 'boolean' ||
-    (snapshot.tab !== 'files' && snapshot.tab !== 'changes' && snapshot.tab !== 'plan') ||
+    (snapshot.tab !== 'files' && snapshot.tab !== 'changes' && snapshot.tab !== 'plan' && snapshot.tab !== 'previews') ||
     typeof snapshot.selectedPlan !== 'string' ||
     typeof snapshot.panelWidth !== 'number' ||
     !Number.isFinite(snapshot.panelWidth) ||

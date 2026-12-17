@@ -1,6 +1,8 @@
 import { SessionFilePanel } from '@/components/SessionFilePanel'
 import { SessionPlanPanel } from '@/components/SessionPlanPanel'
 import { SessionChangesPanel } from '@/components/SessionChangesPanel'
+import { SessionPreviewPanel } from '@/components/SessionPreviewPanel'
+import type { InspectorTab } from '@/stores/inspectorStateStore'
 import { useTranslation } from '@/lib/i18n'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
@@ -14,7 +16,7 @@ export function SessionInspectorPanel({
   onSelectedPlanChange,
 }: {
   activeSession: any
-  inspectorTab: 'files' | 'changes' | 'plan'
+  inspectorTab: InspectorTab
   panelWidth: number
   projectPathFallback?: string
   selectedPlan?: string
@@ -95,6 +97,8 @@ export function SessionInspectorPanel({
             selectedPlan={selectedPlan}
             onSelectedPlanChange={onSelectedPlanChange}
           />
+        ) : inspectorTab === 'previews' ? (
+          <SessionPreviewPanel key={activeSession.id} sessionId={activeSession.id} />
         ) : (
           <SessionChangesPanel sessionId={activeSession.id} />
         )}

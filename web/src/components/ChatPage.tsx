@@ -19,6 +19,7 @@ import {
   Layers,
   Palette,
   FileText,
+  Globe,
 } from "lucide-react";
 import { useAgentStore } from "@/stores/agentStore";
 import { runtimeSessionId, useRuntimeStore } from "@/stores/runtimeStore";
@@ -825,6 +826,18 @@ export function ChatPage() {
                   >
                     <Layers className="h-3.5 w-3.5" />
                     Changes
+                  </button>
+                  <button
+                    onClick={() => updateInspectorSnapshot({ tab: "previews" })}
+                    className={cn(
+                      "flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                      inspectorTab === "previews"
+                        ? "bg-primary/10 text-primary"
+                        : "text-muted-foreground hover:text-foreground hover:bg-foreground/5",
+                    )}
+                  >
+                    <Globe className="h-3.5 w-3.5" />
+                    {t("preview.tab")}
                   </button>
                   {activeSession?.plans && activeSession.plans.length > 0 && (
                     <button
