@@ -32,7 +32,7 @@ flowchart TD
 | **L2** | 从 Leader 模板创建的 Team 负责人 Agent，处理该 Team 的工作并协调专项 Worker。用户也可以直接打开独立 Team 会话，不必先经过 L1 委派。 | 使用选定的项目/工作目录、Team 专属 Prompt 和工具，并由独立 Session 管理上下文与时间线。长期记忆能力绑定到该 Team。 |
 | **L3** | 从 Worker 模板或动态 Worker 定义创建的专项 Agent，为 L2 执行具体子任务。 | 由 L2 的 Supervisor 创建或复用，并继承 L2 工作目录；Supervisor 跟踪和回收 Worker 实例。Worker 不会获得长期记忆工具。 |
 
-L1 可以直接执行，也可以将请求交给已配置的 Team Leader。L2 Supervisor 会装配 Worker 委派能力，并跟踪多个子 Agent 实例，包括同一 Worker 模板的并行实例。当前 Factory 的 L2→Worker 委派是同步等待：父 Agent 收到 Worker 结果后再继续。L3 不再向下创建委派层级。
+L1 可以直接执行，也可以将请求交给已配置的 Team Leader。L2 Supervisor 会装配 Worker 委派能力，并跟踪多个子 Agent 实例，包括同一 Worker 模板的并行实例。当前 Factory 的 L2→Worker 委派是同步等待：父 Agent 收到 Worker 结果后再继续。同一次回复中的多个委派会并发执行（开启并行工具时其他同步工具调用也一样），全部返回后父 Agent 才继续。L3 不再向下创建委派层级。
 
 这些层级描述的是执行拓扑，不要求每个请求都经过全部层级：L1 直接处理的请求停留在 L1；用户直接发起的 Team 会话从 L2 开始。路由可以独立为各请求选择模型，但不会因此把请求从一个层级晋升到另一个层级。
 

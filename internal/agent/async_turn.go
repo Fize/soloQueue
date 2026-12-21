@@ -267,6 +267,7 @@ func (a *Agent) execToolsWithAsyncState(
 		turnState    *asyncTurnState
 		asyncActions []func() // collect closures that need to be started asynchronously
 		tasks        []*delegatedTask
+		syncCalls    []int // indices of calls that run synchronously in this job
 	)
 
 	for i, tc := range calls {
@@ -277,15 +278,15 @@ func (a *Agent) execToolsWithAsyncState(
 
 		tool, ok := a.tools.SafeGet(tc.Function.Name)
 		if !ok {
-			results[i] = a.execToolStream(ctx, iter, tc, out)
+			syncCalls = append(syncCalls, i)
 			continue
 		}
 
 		// Check if it's an AsyncTool
 		at, isAsync := tool.(tools.AsyncTool)
 		if !isAsync {
-			// Synchronous tool: execute normally
-			results[i] = a.execToolStream(ctx, iter, tc, out)
+			// Synchronous tool: run after classification (see runSyncToolCalls)
+			syncCalls = append(syncCalls, i)
 			continue
 		}
 
@@ -326,7 +327,7 @@ func (a *Agent) execToolsWithAsyncState(
 		}
 		if action == nil {
 			// ExecuteAsync returns nil, indicating fallback to synchronous execution
-			results[i] = a.execToolStream(ctx, iter, tc, out)
+			syncCalls = append(syncCalls, i)
 			continue
 		}
 
@@ -509,6 +510,17 @@ func (a *Agent) execToolsWithAsyncState(
 		results[i] = "" // placeholder
 	}
 
+	// Synchronous calls (including delegate on L2/L3, whose ExecuteAsync
+	// falls back to Execute) run here, together when parallel tools are on.
+	// Async goroutines start only in Phase 2, so they still observe the
+	// effects of every synchronous call in this response.
+	a.runSyncToolCalls(ctx, iter, calls, syncCalls, results, out)
+	if turnState != nil {
+		for _, i := range syncCalls {
+			turnState.results[i] = results[i]
+		}
+	}
+
 	// Phase 2: If there are asynchronous tools, register state + start goroutines
 	var asyncTurn *asyncTurnState
 	if turnState != nil && turnState.pending.Load() > 0 {
@@ -550,6 +562,49 @@ func (a *Agent) execToolsWithAsyncState(
 	}
 
 	return toolExecutionResult{results: results, async: asyncTurn}
+}
+
+// runSyncToolCalls executes calls[idx] for each idx in order, storing each
+// result at results[idx]. With WithParallelTools(true) and more than one call
+// they run concurrently, matching execTools on the AskStream path; a
+// TurnTerminator anywhere in the response keeps them serial.
+func (a *Agent) runSyncToolCalls(ctx context.Context, iter int, calls []llm.ToolCall, indices []int, results []string, out chan<- AgentEvent) {
+	runOne := func(i int) {
+		if err := ctx.Err(); err != nil {
+			results[i] = "error: " + err.Error()
+			return
+		}
+		results[i] = a.execToolStream(ctx, iter, calls[i], out)
+	}
+	if len(indices) <= 1 || !a.parallelTools || a.hasTurnTerminator(calls) {
+		for _, i := range indices {
+			runOne(i)
+		}
+		return
+	}
+	var wg sync.WaitGroup
+	for _, i := range indices {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			runOne(i)
+		}(i)
+	}
+	wg.Wait()
+}
+
+func (a *Agent) hasTurnTerminator(calls []llm.ToolCall) bool {
+	if a.tools == nil {
+		return false
+	}
+	for _, tc := range calls {
+		if tool, ok := a.tools.SafeGet(tc.Function.Name); ok {
+			if _, ok := tool.(tools.TurnTerminator); ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // registerAsyncTurn stores a turn under a unique per-Agent key. Retain the
