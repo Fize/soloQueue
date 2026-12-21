@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -54,7 +55,13 @@ func newErrandToolFixture(t *testing.T) (Tool, *errand.Store, *fakeErrandSetting
 	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
 		t.Skipf("git unavailable: %v %s", err, out)
 	}
-	for _, p := range []store.Project{{ID: "repo", Name: "Repo", Path: repo}, {ID: "plain", Name: "Plain", Path: t.TempDir()}} {
+	// An empty directory passes the project check (the Runner initializes it
+	// on first start), so "plain" needs a file to stay a non-git project.
+	plain := t.TempDir()
+	if err := os.WriteFile(filepath.Join(plain, "notes.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []store.Project{{ID: "repo", Name: "Repo", Path: repo}, {ID: "plain", Name: "Plain", Path: plain}} {
 		cp := p
 		if err := teams.CreateProject(ctx, &cp); err != nil {
 			t.Fatal(err)
