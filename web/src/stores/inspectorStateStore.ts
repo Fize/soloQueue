@@ -8,12 +8,17 @@ export const INSPECTOR_RELATIVE_PATH_MAX_LENGTH = 1024
 export const INSPECTOR_PANEL_MIN_WIDTH = 200
 export const INSPECTOR_PANEL_MAX_WIDTH = 1200
 
-export type InspectorTab = 'files' | 'changes' | 'plan' | 'previews'
+export type InspectorTab = 'files' | 'changes' | 'plan' | 'previews' | 'agents'
+
+const INSPECTOR_TABS: readonly string[] = ['files', 'changes', 'plan', 'previews', 'agents']
+export const INSPECTOR_SELECTED_AGENT_MAX_LENGTH = 256
 
 export interface InspectorSessionState {
   open: boolean
   tab: InspectorTab
   selectedPlan: string
+  /** Delegation key (dispatch or tool call id) shown by the Agents tab; '' = pick automatically. */
+  selectedAgent: string
   panelWidth: number
   projectPath: string
   expandedDirectories: string[]
@@ -77,12 +82,17 @@ export function clampInspectorPanelWidth(width: number): number {
   return Math.max(INSPECTOR_PANEL_MIN_WIDTH, Math.min(width, INSPECTOR_PANEL_MAX_WIDTH))
 }
 
+function sanitizeSelectedAgent(value: unknown): string {
+  return typeof value === 'string' && value.length <= INSPECTOR_SELECTED_AGENT_MAX_LENGTH ? value : ''
+}
+
 function sanitizeInspectorSessionState(value: unknown): InspectorSessionState | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const snapshot = value as Record<string, unknown>
   if (
     typeof snapshot.open !== 'boolean' ||
-    (snapshot.tab !== 'files' && snapshot.tab !== 'changes' && snapshot.tab !== 'plan' && snapshot.tab !== 'previews') ||
+    typeof snapshot.tab !== 'string' ||
+    !INSPECTOR_TABS.includes(snapshot.tab) ||
     typeof snapshot.selectedPlan !== 'string' ||
     typeof snapshot.panelWidth !== 'number' ||
     !Number.isFinite(snapshot.panelWidth) ||
@@ -105,8 +115,9 @@ function sanitizeInspectorSessionState(value: unknown): InspectorSessionState | 
   ).slice(0, INSPECTOR_EXPANDED_DIRECTORIES_MAX)
   return {
     open: snapshot.open,
-    tab: snapshot.tab,
+    tab: snapshot.tab as InspectorTab,
     selectedPlan: snapshot.selectedPlan,
+    selectedAgent: sanitizeSelectedAgent(snapshot.selectedAgent),
     panelWidth: clampInspectorPanelWidth(snapshot.panelWidth),
     projectPath: snapshot.projectPath,
     expandedDirectories,
@@ -120,6 +131,7 @@ function createDefaultSessionState(now: number): InspectorSessionState {
     open: false,
     tab: 'files',
     selectedPlan: '',
+    selectedAgent: '',
     panelWidth: 300,
     projectPath: '',
     expandedDirectories: [],
@@ -204,6 +216,9 @@ export const useInspectorStateStore = create<InspectorStateStore>((set, get) => 
               ),
             ).slice(0, INSPECTOR_EXPANDED_DIRECTORIES_MAX),
           }
+        : {}),
+      ...(patch.selectedAgent !== undefined
+        ? { selectedAgent: sanitizeSelectedAgent(patch.selectedAgent) }
         : {}),
       ...(patch.selectedFile !== undefined
         ? { selectedFile: normalizeInspectorRelativePath(patch.selectedFile) }
