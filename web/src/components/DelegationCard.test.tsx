@@ -85,3 +85,28 @@ it('pins the task description toggle above the scrolling process body', () => {
   const toggle = screen.getByText('observability.taskDescription')
   expect(screen.getByTestId('recorded-history').parentElement?.contains(toggle)).toBe(false)
 })
+
+it('hands the click to the chat page and highlights the card when located', async () => {
+  const { act } = await import('@testing-library/react')
+  const { DelegationFocusContext } = await import('./chat/delegationFocus')
+  vi.useFakeTimers()
+  const open = vi.fn()
+  const { rerender } = render(
+    <DelegationFocusContext.Provider value={{ open, reveal: null }}>{card()}</DelegationFocusContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: /editor/ }))
+  expect(open).toHaveBeenCalledWith('call_1')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+  rerender(
+    <DelegationFocusContext.Provider value={{ open, reveal: { key: 'call_1', nonce: 1 } }}>{card()}</DelegationFocusContext.Provider>,
+  )
+  const button = screen.getByRole('button', { name: /editor/ })
+  expect(button.closest('[data-delegation-key]')).toHaveAttribute('data-delegation-key', 'call_1')
+  expect(button.className).toContain('ring-signal/40')
+  act(() => {
+    vi.advanceTimersByTime(1600)
+  })
+  expect(button.className).not.toContain('ring-signal/40')
+  vi.useRealTimers()
+})

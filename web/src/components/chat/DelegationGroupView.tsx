@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronDown, Loader2, Check, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SegmentView } from './SegmentView'
 import type { GroupedDelegation } from '../ChatMessage'
 import type { ChatMessage } from '@/types'
+import { delegationKey, isDelegationToolCall } from '@/lib/delegations'
+import { useDelegationFocus } from './delegationFocus'
 
 export function DelegationGroupView({
   group,
@@ -36,6 +38,16 @@ export function DelegationGroupView({
   // lost on refresh, matching worked-block behavior.
   const [userExpanded, setUserExpanded] = useState<boolean | undefined>(undefined)
   const expanded = userExpanded ?? isRunning
+
+  // Locating a card inside a collapsed group opens the group first.
+  const reveal = useDelegationFocus()?.reveal
+  const revealHere = reveal && group.segments.some(({ segment }) =>
+    isDelegationToolCall(segment) && delegationKey(segment) === reveal.key,
+  ) ? reveal.nonce : null
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (revealHere != null) setUserExpanded(true)
+  }, [revealHere])
 
   const handleToggle = () => {
     setUserExpanded(!expanded)

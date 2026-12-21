@@ -20,6 +20,7 @@ import {
   Palette,
   FileText,
   Globe,
+  Users,
 } from "lucide-react";
 import { useAgentStore } from "@/stores/agentStore";
 import { runtimeSessionId, useRuntimeStore } from "@/stores/runtimeStore";
@@ -38,6 +39,12 @@ import { isRetiredTeam, resolveNewChatContext } from "@/lib/projectTeams";
 import { ChatDesignPanel } from "@/components/ChatDesignPanel";
 import { ErrandStatusBar } from "@/components/chat/ErrandStatusBar";
 import { AgentWorkingIndicator } from "@/components/chat/AgentWorkingIndicator";
+import { AgentDock } from "@/components/chat/AgentDock";
+import { AgentsInspector } from "@/components/chat/AgentsInspector";
+import { AgentsDialog } from "@/components/chat/AgentsDialog";
+import { DelegationFocusContext, type DelegationReveal } from "@/components/chat/delegationFocus";
+import { useNow, useSessionDelegations } from "@/hooks/useSessionDelegations";
+import { sortDelegations } from "@/lib/delegations";
 import { useStickToBottom } from "@/hooks/useStickToBottom";
 import { useMessageWindow } from "@/hooks/useMessageWindow";
 import { useWorkspaceCapabilities } from "@/hooks/useWorkspaceCapabilities";
@@ -51,6 +58,7 @@ const DEFAULT_INSPECTOR_SNAPSHOT = {
   open: false,
   tab: "files",
   selectedPlan: "",
+  selectedAgent: "",
   panelWidth: 300,
 } as const;
 
@@ -484,6 +492,66 @@ export function ChatPage() {
   const requestContextUsed = effectiveRequestRuntime?.ctxwin_used ?? sessionRuntime?.ctxwin_used ?? activeSession?.ctxwin_used ?? 0;
   const requestContextLimit = effectiveRequestRuntime?.ctxwin_limit ?? sessionRuntime?.ctxwin_limit ?? activeSession?.ctxwin_limit ?? 0;
 
+  // Delegated agents: the dock above the composer, the inspector's Agents tab,
+  // and a dialog where the session has no inspector.
+  const delegations = useSessionDelegations(finalMessages);
+  const turnDelegations = useMemo(() => delegations.filter((entry) => entry.currentTurn), [delegations]);
+  const runningDelegations = delegations.filter((entry) => entry.status === "running").length;
+  const offline = connectionStatus !== "connected";
+  const now = useNow(runningDelegations > 0 && !offline);
+  // Same condition the inspector itself renders under; elsewhere a dialog shows the agent.
+  const inspectorAvailable = hasActiveSession && !designModeActive;
+  const agentsTabShown = panelOpen && !designModeActive && inspectorTab === "agents";
+  const [dialogAgentKey, setDialogAgentKey] = useState<string | null>(null);
+  const [reveal, setReveal] = useState<DelegationReveal | null>(null);
+
+  const showAgentsTab = useCallback((patch: Partial<Omit<InspectorSessionState, "lastActivity">>) => {
+    useRuntimeStore.getState().setInspectorPanelWidth(panelWidth);
+    updateInspectorSnapshot({ open: true, tab: "agents", ...patch });
+  }, [panelWidth, updateInspectorSnapshot]);
+
+  const openAgent = useCallback((key: string) => {
+    if (inspectorAvailable) showAgentsTab({ selectedAgent: key });
+    else setDialogAgentKey(key);
+  }, [inspectorAvailable, showAgentsTab, setDialogAgentKey]);
+
+  const openAgentsPanel = useCallback(() => {
+    if (inspectorAvailable) {
+      showAgentsTab({});
+      return;
+    }
+    const first = sortDelegations(turnDelegations.length > 0 ? turnDelegations : delegations)[0];
+    if (first) setDialogAgentKey(first.key);
+  }, [inspectorAvailable, showAgentsTab, turnDelegations, delegations, setDialogAgentKey]);
+
+  const locateAgent = useCallback((key: string) => {
+    setDialogAgentKey(null);
+    // The card may sit in a not-yet-mounted older message or a collapsed group.
+    includeAll();
+    detachFollow();
+    setReveal({ key, nonce: Date.now() });
+    let tries = 0;
+    const attempt = () => {
+      const card = scrollRef.current?.querySelector(`[data-delegation-key="${CSS.escape(key)}"]`);
+      if (card) {
+        card.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      } else if (++tries < 20) {
+        setTimeout(attempt, 50);
+      } else {
+        toast.error(t("chat.agents.locateMissing"));
+      }
+    };
+    requestAnimationFrame(attempt);
+  }, [includeAll, detachFollow, t, setDialogAgentKey, setReveal]);
+
+  const delegationFocus = useMemo(() => ({ open: openAgent, reveal }), [openAgent, reveal]);
+
+  // A narrow inspector shows only the active tab's label; the others keep their icon and tooltip.
+  const compactInspectorTabs = panelWidth < 420;
+  const tabLabel = (tab: InspectorSessionState["tab"], label: string) => (
+    <span className={cn(compactInspectorTabs && inspectorTab !== tab && "sr-only")}>{label}</span>
+  );
+
   const handleSend = async (
     text: string,
     files?: { name: string; path: string }[],
@@ -772,6 +840,23 @@ export function ChatPage() {
               )}
             </div>
             <div className="flex items-center gap-2">
+              {delegations.length > 0 && !agentsTabShown && (
+                <button
+                  type="button"
+                  onClick={openAgentsPanel}
+                  className="relative flex items-center gap-1 p-1.5 rounded-md hover:bg-foreground/5 transition-all cursor-pointer text-muted-foreground"
+                  title={t("chat.agents.open")}
+                  aria-label={t("chat.agents.open")}
+                  data-testid="agents-header-button"
+                >
+                  <Users className="h-4 w-4" />
+                  {runningDelegations > 0 && (
+                    <span className="min-w-4 rounded-full bg-signal/15 px-1 text-[10px] font-medium tabular-nums text-signal">
+                      {runningDelegations}
+                    </span>
+                  )}
+                </button>
+              )}
               {!showInspector && !designModeActive && (
                 <button
                   onClick={() => toggleInspector(true)}
@@ -805,6 +890,7 @@ export function ChatPage() {
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => updateInspectorSnapshot({ tab: "files" })}
+                      title={"Files"}
                     className={cn(
                       "flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
                       inspectorTab === "files"
@@ -813,10 +899,11 @@ export function ChatPage() {
                     )}
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
-                    Files
+                    {tabLabel("files", "Files")}
                   </button>
                   <button
                     onClick={() => updateInspectorSnapshot({ tab: "changes" })}
+                      title={"Changes"}
                     className={cn(
                       "flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
                       inspectorTab === "changes"
@@ -825,10 +912,11 @@ export function ChatPage() {
                     )}
                   >
                     <Layers className="h-3.5 w-3.5" />
-                    Changes
+                    {tabLabel("changes", "Changes")}
                   </button>
                   <button
                     onClick={() => updateInspectorSnapshot({ tab: "previews" })}
+                      title={t("preview.tab")}
                     className={cn(
                       "flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
                       inspectorTab === "previews"
@@ -837,11 +925,12 @@ export function ChatPage() {
                     )}
                   >
                     <Globe className="h-3.5 w-3.5" />
-                    {t("preview.tab")}
+                    {tabLabel("previews", t("preview.tab"))}
                   </button>
                   {activeSession?.plans && activeSession.plans.length > 0 && (
                     <button
                       onClick={() => updateInspectorSnapshot({ tab: "plan" })}
+                      title={"Plan"}
                       className={cn(
                         "flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
                         inspectorTab === "plan"
@@ -850,7 +939,27 @@ export function ChatPage() {
                       )}
                     >
                       <FileText className="h-3.5 w-3.5" />
-                      Plan
+                      {tabLabel("plan", "Plan")}
+                    </button>
+                  )}
+                  {(delegations.length > 0 || inspectorTab === "agents") && (
+                    <button
+                      onClick={() => updateInspectorSnapshot({ tab: "agents" })}
+                      title={t("chat.agents.tab")}
+                      className={cn(
+                        "flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                        inspectorTab === "agents"
+                          ? "bg-primary/10 text-primary"
+                          : "text-muted-foreground hover:text-foreground hover:bg-foreground/5",
+                      )}
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      {tabLabel("agents", t("chat.agents.tab"))}
+                      {runningDelegations > 0 && (
+                        <span className="min-w-4 rounded-full bg-signal/15 px-1 text-[10px] tabular-nums text-signal">
+                          {runningDelegations}
+                        </span>
+                      )}
                     </button>
                   )}
                 </div>
@@ -948,6 +1057,7 @@ export function ChatPage() {
                       </div>
                     )}
 
+                    <DelegationFocusContext.Provider value={delegationFocus}>
                     {windowedMessages.map((msg, index) => (
                       <ChatMessageView
                         key={msg.id}
@@ -963,12 +1073,14 @@ export function ChatPage() {
                       />
                     ))}
 
+                    </DelegationFocusContext.Provider>
+
                     <CompactionStatusRows
                       rows={compactions}
                       committedRequestIds={compactionEventRequests(finalMessages)}
                     />
 
-                    {delegating && (
+                    {delegating && turnDelegations.length === 0 && (
                       <div className="flex items-center gap-2.5 text-xs text-muted-foreground bg-secondary/30 p-3 rounded-lg border border-border/25 font-mono animate-pulse">
                         <Activity className="h-3.5 w-3.5 text-signal animate-spin" />
                         <span>
@@ -1003,6 +1115,15 @@ export function ChatPage() {
 
                 <div className="chat-composer px-6" data-chat-composer>
                   <div className="mx-auto w-full px-8" style={{ maxWidth: messageMaxWidth }}>
+                    <AgentDock
+                      entries={turnDelegations}
+                      selectedKey={agentsTabShown ? inspectorSnapshot.selectedAgent : dialogAgentKey ?? undefined}
+                      onOpen={openAgent}
+                      onOpenAll={openAgentsPanel}
+                      onLocate={locateAgent}
+                      now={now}
+                      offline={offline}
+                    />
                     {retiredTeam ? (
                       <div
                         role="status"
@@ -1083,12 +1204,31 @@ export function ChatPage() {
                   projectPathFallback={selectedProjectPath || undefined}
                   selectedPlan={inspectorSnapshot.selectedPlan}
                   onSelectedPlanChange={(path) => updateInspectorSnapshot({ selectedPlan: path })}
+                  agentsPanel={activeSessionId ? (
+                    <AgentsInspector
+                      sessionId={activeSessionId}
+                      entries={delegations}
+                      selectedKey={inspectorSnapshot.selectedAgent}
+                      onSelect={(key) => updateInspectorSnapshot({ selectedAgent: key })}
+                      onLocate={locateAgent}
+                      now={now}
+                    />
+                  ) : null}
                 />
               ))}
             </div>
           </div>
         </div>
       </div>
+      <AgentsDialog
+        sessionId={activeSessionId}
+        entries={delegations}
+        selectedKey={dialogAgentKey}
+        onSelect={setDialogAgentKey}
+        onClose={() => setDialogAgentKey(null)}
+        onLocate={locateAgent}
+        now={now}
+      />
     </div>
   );
 }
