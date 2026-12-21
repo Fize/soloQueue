@@ -44,6 +44,8 @@ func (m *Mux) handleCreateCronTask(w http.ResponseWriter, r *http.Request) {
 		Expression      string `json:"expression"`
 		Instruction     string `json:"instruction"`
 		TargetAgent     string `json:"target_agent"`
+		// Notify is optional: absent applies cron.DefaultNotify.
+		Notify *bool `json:"notify"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -73,7 +75,7 @@ func (m *Mux) handleCreateCronTask(w http.ResponseWriter, r *http.Request) {
 
 	task, err := m.toolsCfg.CronStore.CreateTask(r.Context(), cron.CreateTaskInput{
 		Title: req.Title, Model: model, Expression: req.Expression,
-		Instruction: req.Instruction, TargetAgent: req.TargetAgent, NextRunAt: nextRun,
+		Instruction: req.Instruction, TargetAgent: req.TargetAgent, Notify: req.Notify, NextRunAt: nextRun,
 	})
 	if err != nil {
 		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -102,6 +104,8 @@ func (m *Mux) handleUpdateCronTask(w http.ResponseWriter, r *http.Request) {
 		Instruction     string  `json:"instruction"`
 		TargetAgent     string  `json:"target_agent"`
 		Status          string  `json:"status"` // 'active' | 'paused'
+		// Notify is kept when absent, also when the expression changes kind.
+		Notify *bool `json:"notify"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -159,6 +163,10 @@ func (m *Mux) handleUpdateCronTask(w http.ResponseWriter, r *http.Request) {
 	if req.TargetAgent != "" && req.TargetAgent != task.TargetAgent {
 		task.TargetAgent = req.TargetAgent
 		changed = true
+	}
+	// Notify does not move the schedule, so it is not "changed".
+	if req.Notify != nil {
+		task.Notify = *req.Notify
 	}
 	// Activating a running task is a no-op: the run returns it to active.
 	if req.Status != "" && req.Status != task.Status && !(task.Status == "running" && req.Status == "active") {

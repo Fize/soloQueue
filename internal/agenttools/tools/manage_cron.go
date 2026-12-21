@@ -71,6 +71,10 @@ func (manageCronTool) Parameters() json.RawMessage {
     "target_agent": {
       "type": "string",
       "description": "Optional. Target execution agent or team."
+    },
+    "notify": {
+      "type": "boolean",
+      "description": "Whether each run's result is sent to the user's notification channel (WeChat, QQ). On 'create', omitting it defaults to true for a one-time task and false for a recurring task; pass true for a recurring task when the user wants to receive its results or reminders (e.g. 'send me the daily report'). On 'update', omit to keep the current setting."
     }
   },
   "required": ["action"]
@@ -87,6 +91,7 @@ type manageCronArgs struct {
 	Instruction     string `json:"instruction"`
 	TargetAgent     string `json:"target_agent"`
 	Status          string `json:"status"`
+	Notify          *bool  `json:"notify"`
 }
 
 func (t *manageCronTool) Execute(ctx context.Context, raw string) (string, error) {
@@ -157,6 +162,7 @@ func (t *manageCronTool) executeCreate(ctx context.Context, a manageCronArgs) (s
 		Expression:  a.Schedule,
 		Instruction: a.Instruction,
 		TargetAgent: a.TargetAgent,
+		Notify:      a.Notify,
 		NextRunAt:   nextRun,
 	})
 	if err != nil {
@@ -176,6 +182,7 @@ func (t *manageCronTool) executeCreate(ctx context.Context, a manageCronArgs) (s
 		ReasoningEffort string `json:"reasoning_effort,omitempty"`
 		NextRunAt       string `json:"next_run_at"`
 		Status          string `json:"status"`
+		Notify          bool   `json:"notify"`
 	}{
 		ID:              task.ID,
 		Title:           task.Title,
@@ -183,6 +190,7 @@ func (t *manageCronTool) executeCreate(ctx context.Context, a manageCronArgs) (s
 		ReasoningEffort: task.ReasoningEffort,
 		NextRunAt:       task.NextRunAt.Format("2006-01-02 15:04:05"),
 		Status:          task.Status,
+		Notify:          task.Notify,
 	}
 	b, _ := json.Marshal(res)
 	return string(b), nil
@@ -197,6 +205,7 @@ type cronJobSummary struct {
 	Instruction     string `json:"instruction"`
 	TargetAgent     string `json:"target_agent"`
 	Status          string `json:"status"`
+	Notify          bool   `json:"notify"`
 	NextRunAt       string `json:"next_run_at"`
 }
 
@@ -227,6 +236,7 @@ func (t *manageCronTool) executeList(ctx context.Context, a manageCronArgs) (str
 			Instruction:     task.Instruction,
 			TargetAgent:     task.TargetAgent,
 			Status:          task.Status,
+			Notify:          task.Notify,
 			NextRunAt:       task.NextRunAt.Format(time.DateTime),
 		})
 	}
@@ -240,7 +250,7 @@ func (t *manageCronTool) executeUpdate(ctx context.Context, a manageCronArgs) (s
 	if err := validateNotZeroLen("task_id", a.TaskID); err != nil {
 		return "", err
 	}
-	if a.Title == "" && a.Model == "" && a.ReasoningEffort == "" && a.Schedule == "" && a.Instruction == "" && a.TargetAgent == "" && a.Status == "" {
+	if a.Title == "" && a.Model == "" && a.ReasoningEffort == "" && a.Schedule == "" && a.Instruction == "" && a.TargetAgent == "" && a.Status == "" && a.Notify == nil {
 		return "", fmt.Errorf("%w: at least one modifiable field must be provided", ErrInvalidArgs)
 	}
 	if a.Status != "" && a.Status != "active" && a.Status != "paused" {
@@ -295,6 +305,11 @@ func (t *manageCronTool) executeUpdate(ctx context.Context, a manageCronArgs) (s
 		task.TargetAgent = a.TargetAgent
 		changed = true
 	}
+	// Notify does not move the schedule and is kept when the schedule
+	// changes kind.
+	if a.Notify != nil {
+		task.Notify = *a.Notify
+	}
 	// Activating a running task is a no-op: the run returns it to active.
 	if a.Status != "" && a.Status != task.Status && !(task.Status == "running" && a.Status == "active") {
 		task.Status = a.Status
@@ -326,6 +341,7 @@ func (t *manageCronTool) executeUpdate(ctx context.Context, a manageCronArgs) (s
 		ReasoningEffort string `json:"reasoning_effort,omitempty"`
 		NextRunAt       string `json:"next_run_at"`
 		Status          string `json:"status"`
+		Notify          bool   `json:"notify"`
 	}{
 		ID:              task.ID,
 		Title:           task.Title,
@@ -333,6 +349,7 @@ func (t *manageCronTool) executeUpdate(ctx context.Context, a manageCronArgs) (s
 		ReasoningEffort: task.ReasoningEffort,
 		NextRunAt:       task.NextRunAt.Format("2006-01-02 15:04:05"),
 		Status:          task.Status,
+		Notify:          task.Notify,
 	}
 	b, _ := json.Marshal(res)
 	return string(b), nil

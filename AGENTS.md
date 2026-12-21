@@ -232,6 +232,12 @@ Cron task results are delivered through the configured notification channel. WeC
 uses the current enabled account's saved authentication credential and a previously
 saved recipient route, including the conversation context token.
 
+Delivery is per-task opt-in: `scheduled_tasks.notify` gates channel delivery (text
+and media) in `deliverL1ResultViaChannel` / `deliverL2ResultViaChannel`. On create
+an absent value becomes `cron.DefaultNotify` (one-time on, recurring off); updates
+keep it when absent. Tasks that existed before schema 32 were set to notify. Web
+Console toasts (`OnTaskStart` / `OnTaskComplete`) ignore it.
+
 1. **Requires agent config**: Set `notify_channel` to the desired channel in the
    agent template or `~/.soloqueue/persona/roles/channels.yaml` for L1. The selected
    WeChat account must match the session binding and allow the recipient.

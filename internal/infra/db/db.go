@@ -19,7 +19,7 @@ import (
 
 // schemaVersion is written to PRAGMA user_version as a marker that the
 // snapshot migration has completed.
-const schemaVersion = 31
+const schemaVersion = 32
 
 // DB wraps a shared *sql.DB together with a write mutex used to serialize
 // writes across all logical stores that share the same underlying SQLite
@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS scheduled_tasks (
 	instruction TEXT NOT NULL,
 	target_agent TEXT NOT NULL,
 	status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','paused','running','completed','failed')),
+	notify INTEGER NOT NULL DEFAULT 0,
 	last_run_at TEXT,
 	next_run_at TEXT NOT NULL,
 	created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -1112,6 +1113,11 @@ func (d *DB) migrate() error {
 		}
 	}
 
+	if err := migrateScheduledTaskNotify(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
 	if err := migrateErrandSplitStatus(tx); err != nil {
 		_ = tx.Rollback()
 		return err
@@ -1151,6 +1157,26 @@ func tableHasColumn(tx *sql.Tx, table, column string) (bool, error) {
 		}
 	}
 	return false, rows.Err()
+}
+
+// migrateScheduledTaskNotify adds scheduled_tasks.notify (v32). Tasks that
+// existed before the column keep delivering to the notification channel, as
+// they always did; new tasks get an explicit value from the cron store.
+func migrateScheduledTaskNotify(tx *sql.Tx) error {
+	hasNotify, err := tableHasColumn(tx, "scheduled_tasks", "notify")
+	if err != nil {
+		return fmt.Errorf("inspect scheduled_tasks notify column: %w", err)
+	}
+	if hasNotify {
+		return nil
+	}
+	if _, err := tx.Exec(`ALTER TABLE scheduled_tasks ADD COLUMN notify INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return fmt.Errorf("migrate scheduled_tasks add notify: %w", err)
+	}
+	if _, err := tx.Exec(`UPDATE scheduled_tasks SET notify = 1`); err != nil {
+		return fmt.Errorf("migrate scheduled_tasks notify for existing tasks: %w", err)
+	}
+	return nil
 }
 
 // migrateErrandSplitStatus adds 'split' to the errands status CHECK (v31).

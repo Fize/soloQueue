@@ -753,10 +753,10 @@ func (s *Scheduler) executeL2TaskGeneration(t Task, generation uint64) {
 	// Deliver through L2's bound channel. If L2 has no configured notification
 	// channel, fall back to L1's channel. A configured-but-unavailable L2 sender
 	// is not a fallback case: it is an operational delivery failure.
-	if result.replyText != "" {
+	if t.Notify && result.replyText != "" {
 		s.deliverL2ResultViaChannel(ctx, t, l2Session, result.replyText)
 	}
-	if drainErr == nil && len(result.mediaFiles) > 0 && l2Session != nil && l2Session.HasNotifyChannel() {
+	if t.Notify && drainErr == nil && len(result.mediaFiles) > 0 && l2Session != nil && l2Session.HasNotifyChannel() {
 		if err := l2Session.SendMediaViaChannel(ctx, result.mediaFiles); err != nil {
 			s.notifyDeliveryFailed(t, "L2 media notification", err)
 		}
@@ -768,7 +768,12 @@ func (s *Scheduler) executeL2TaskGeneration(t Task, generation uint64) {
 
 }
 
+// deliverL2ResultViaChannel and deliverL1ResultViaChannel send nothing for a
+// task whose Notify is off.
 func (s *Scheduler) deliverL2ResultViaChannel(ctx context.Context, t Task, l2Session Session, replyText string) {
+	if !t.Notify {
+		return
+	}
 	if l2Session == nil || !l2Session.HasNotifyChannel() {
 		l1Session := s.sessionMgr.Session()
 		if l1Session == nil {
@@ -787,6 +792,9 @@ func (s *Scheduler) deliverL2ResultViaChannel(ctx context.Context, t Task, l2Ses
 }
 
 func (s *Scheduler) deliverL1ResultViaChannel(ctx context.Context, t Task, replyText string, media []channel.OutboundMedia) {
+	if !t.Notify {
+		return
+	}
 	l1Session := s.sessionMgr.Session()
 	if l1Session == nil {
 		s.logger.Warn(logger.CatApp, "cron: L1 notification skipped, no permanent L1 session", "task_id", t.ID)

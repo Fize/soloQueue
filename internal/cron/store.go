@@ -24,15 +24,18 @@ type Task struct {
 	ModelID    string `json:"model_id"`
 	// ReasoningEffort is optional: "" lets the route decide, "off" disables
 	// thinking, anything else must be declared by the selected model.
-	ReasoningEffort string     `json:"reasoning_effort"`
-	Expression      string     `json:"expression"`
-	Instruction     string     `json:"instruction"`
-	TargetAgent     string     `json:"target_agent"`
-	Status          string     `json:"status"` // 'active' | 'paused' | 'completed'
-	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
-	NextRunAt       time.Time  `json:"next_run_at"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	ReasoningEffort string `json:"reasoning_effort"`
+	Expression      string `json:"expression"`
+	Instruction     string `json:"instruction"`
+	TargetAgent     string `json:"target_agent"`
+	Status          string `json:"status"` // 'active' | 'paused' | 'completed'
+	// Notify sends each run's result to the notification channel (WeChat,
+	// QQ). Web Console toasts do not depend on it.
+	Notify    bool       `json:"notify"`
+	LastRunAt *time.Time `json:"last_run_at,omitempty"`
+	NextRunAt time.Time  `json:"next_run_at"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 // ModelSelection is the model a task runs on. An empty ModelID means "use the
@@ -77,7 +80,16 @@ type CreateTaskInput struct {
 	Expression  string
 	Instruction string
 	TargetAgent string
-	NextRunAt   time.Time
+	// Notify is optional; nil applies DefaultNotify to the expression.
+	Notify    *bool
+	NextRunAt time.Time
+}
+
+// DefaultNotify is the notification setting a new task gets when none is
+// given: a one-time task is usually a reminder and notifies, a recurring
+// task stays quiet unless asked.
+func DefaultNotify(expression string) bool {
+	return IsOneTimeExpression(expression)
 }
 
 // ValidateTaskTitle validates the required user-facing title.
@@ -166,7 +178,7 @@ func (s *DBStore) ListTasks(ctx context.Context) ([]Task, error) {
 	}
 
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, title, provider_id, model_id, reasoning_effort, expression, instruction, target_agent, status, last_run_at, next_run_at, created_at, updated_at
+		`SELECT id, title, provider_id, model_id, reasoning_effort, expression, instruction, target_agent, status, notify, last_run_at, next_run_at, created_at, updated_at
 		 FROM scheduled_tasks ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("cron store: list tasks: %w", err)
@@ -178,7 +190,7 @@ func (s *DBStore) ListTasks(ctx context.Context) ([]Task, error) {
 		var t Task
 		var lRun sql.NullString
 		var nRun, cAt, uAt string
-		err := rows.Scan(&t.ID, &t.Title, &t.ProviderID, &t.ModelID, &t.ReasoningEffort, &t.Expression, &t.Instruction, &t.TargetAgent, &t.Status, &lRun, &nRun, &cAt, &uAt)
+		err := rows.Scan(&t.ID, &t.Title, &t.ProviderID, &t.ModelID, &t.ReasoningEffort, &t.Expression, &t.Instruction, &t.TargetAgent, &t.Status, &t.Notify, &lRun, &nRun, &cAt, &uAt)
 		if err != nil {
 			return nil, fmt.Errorf("cron store: scan task: %w", err)
 		}
@@ -202,9 +214,9 @@ func (s *DBStore) GetTask(ctx context.Context, id string) (*Task, error) {
 	var lRun sql.NullString
 	var nRun, cAt, uAt string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, title, provider_id, model_id, reasoning_effort, expression, instruction, target_agent, status, last_run_at, next_run_at, created_at, updated_at
+		`SELECT id, title, provider_id, model_id, reasoning_effort, expression, instruction, target_agent, status, notify, last_run_at, next_run_at, created_at, updated_at
 		 FROM scheduled_tasks WHERE id = ?`, id).
-		Scan(&t.ID, &t.Title, &t.ProviderID, &t.ModelID, &t.ReasoningEffort, &t.Expression, &t.Instruction, &t.TargetAgent, &t.Status, &lRun, &nRun, &cAt, &uAt)
+		Scan(&t.ID, &t.Title, &t.ProviderID, &t.ModelID, &t.ReasoningEffort, &t.Expression, &t.Instruction, &t.TargetAgent, &t.Status, &t.Notify, &lRun, &nRun, &cAt, &uAt)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("cron store: task %q not found", id)
 	}
@@ -226,7 +238,7 @@ func (s *DBStore) GetTask(ctx context.Context, id string) (*Task, error) {
 // GetActiveTasks returns all tasks with 'active' status.
 func (s *DBStore) GetActiveTasks(ctx context.Context) ([]Task, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, title, provider_id, model_id, reasoning_effort, expression, instruction, target_agent, status, last_run_at, next_run_at, created_at, updated_at
+		`SELECT id, title, provider_id, model_id, reasoning_effort, expression, instruction, target_agent, status, notify, last_run_at, next_run_at, created_at, updated_at
 
 		 FROM scheduled_tasks WHERE status = 'active'`)
 	if err != nil {
@@ -239,7 +251,7 @@ func (s *DBStore) GetActiveTasks(ctx context.Context) ([]Task, error) {
 		var t Task
 		var lRun sql.NullString
 		var nRun, cAt, uAt string
-		err := rows.Scan(&t.ID, &t.Title, &t.ProviderID, &t.ModelID, &t.ReasoningEffort, &t.Expression, &t.Instruction, &t.TargetAgent, &t.Status, &lRun, &nRun, &cAt, &uAt)
+		err := rows.Scan(&t.ID, &t.Title, &t.ProviderID, &t.ModelID, &t.ReasoningEffort, &t.Expression, &t.Instruction, &t.TargetAgent, &t.Status, &t.Notify, &lRun, &nRun, &cAt, &uAt)
 		if err != nil {
 			return nil, fmt.Errorf("cron store: scan active task: %w", err)
 		}
@@ -277,11 +289,15 @@ func (s *DBStore) CreateTask(ctx context.Context, input CreateTaskInput) (*Task,
 	if input.TargetAgent == "" {
 		input.TargetAgent = "L1"
 	}
+	notify := DefaultNotify(input.Expression)
+	if input.Notify != nil {
+		notify = *input.Notify
+	}
 
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO scheduled_tasks (id, title, provider_id, model_id, reasoning_effort, expression, instruction, target_agent, status, next_run_at, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
-		id, input.Title, input.Model.ProviderID, input.Model.ModelID, input.Model.ReasoningEffort, input.Expression, input.Instruction, input.TargetAgent, nRun, now, now)
+		`INSERT INTO scheduled_tasks (id, title, provider_id, model_id, reasoning_effort, expression, instruction, target_agent, status, notify, next_run_at, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
+		id, input.Title, input.Model.ProviderID, input.Model.ModelID, input.Model.ReasoningEffort, input.Expression, input.Instruction, input.TargetAgent, notify, nRun, now, now)
 	if err != nil {
 		return nil, fmt.Errorf("cron store: create task: %w", err)
 	}
@@ -296,6 +312,7 @@ func (s *DBStore) CreateTask(ctx context.Context, input CreateTaskInput) (*Task,
 		Instruction:     input.Instruction,
 		TargetAgent:     input.TargetAgent,
 		Status:          "active",
+		Notify:          notify,
 		NextRunAt:       input.NextRunAt,
 		CreatedAt:       time.Now(),
 		UpdatedAt:       time.Now(),
@@ -326,8 +343,8 @@ func (s *DBStore) UpdateTask(ctx context.Context, t *Task) error {
 	nRun := t.NextRunAt.Format(time.RFC3339)
 
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE scheduled_tasks SET title = ?, provider_id = ?, model_id = ?, reasoning_effort = ?, expression = ?, instruction = ?, target_agent = ?, status = CASE WHEN ? = 'running' THEN status ELSE ? END, next_run_at = ?, updated_at = ? WHERE id = ?`,
-		t.Title, t.ProviderID, t.ModelID, t.ReasoningEffort, t.Expression, t.Instruction, t.TargetAgent, t.Status, t.Status, nRun, now, t.ID)
+		`UPDATE scheduled_tasks SET title = ?, provider_id = ?, model_id = ?, reasoning_effort = ?, expression = ?, instruction = ?, target_agent = ?, status = CASE WHEN ? = 'running' THEN status ELSE ? END, notify = ?, next_run_at = ?, updated_at = ? WHERE id = ?`,
+		t.Title, t.ProviderID, t.ModelID, t.ReasoningEffort, t.Expression, t.Instruction, t.TargetAgent, t.Status, t.Status, t.Notify, nRun, now, t.ID)
 	if err != nil {
 		return fmt.Errorf("cron store: update task: %w", err)
 	}

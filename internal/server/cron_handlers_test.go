@@ -100,6 +100,9 @@ func TestHTTP_CronHandlers(t *testing.T) {
 		if created.Title != "Daily log check" || created.ModelSelection() != (cron.ModelSelection{ProviderID: "p", ModelID: "m", ReasoningEffort: "high"}) || created.Expression != "0 12 * * *" || created.Instruction != "Check daily logs" {
 			t.Errorf("unexpected task fields: %+v", created)
 		}
+		if created.Notify {
+			t.Error("a recurring task created without notify must stay quiet")
+		}
 		taskID = created.ID
 	}
 
@@ -145,6 +148,44 @@ func TestHTTP_CronHandlers(t *testing.T) {
 		if updated.Expression != "0 15 * * *" || updated.Status != "paused" || updated.Instruction != "Check afternoon logs" {
 			t.Errorf("unexpected updated fields: %+v", updated)
 		}
+		if updated.Notify {
+			t.Error("an update without notify must keep it")
+		}
+	}
+
+	// 3b. PUT notify alone, then an edit without it keeps the new value.
+	for _, body := range []map[string]any{{"notify": true}, {"instruction": "Check evening logs"}} {
+		data, _ := json.Marshal(body)
+		req := newLocalhostRequest("PUT", "/api/cron/"+taskID, bytes.NewReader(data))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		var updated cron.Task
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &updated) != nil || !updated.Notify {
+			t.Fatalf("PUT %v: notify not kept on, got %d: %s", body, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 3c. A one-time task notifies unless told otherwise.
+	for _, tc := range []struct {
+		body map[string]any
+		want bool
+	}{
+		{map[string]any{"title": "Remind", "expression": "2099-01-01 08:00", "instruction": "remind"}, true},
+		{map[string]any{"title": "Quiet once", "expression": "2099-01-01 08:00", "instruction": "remind", "notify": false}, false},
+	} {
+		data, _ := json.Marshal(tc.body)
+		req := newLocalhostRequest("POST", "/api/cron", bytes.NewReader(data))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		var created cron.Task
+		if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &created) != nil {
+			t.Fatalf("create %v: %d %s", tc.body, rec.Code, rec.Body.String())
+		}
+		if created.Notify != tc.want {
+			t.Errorf("create %v: notify = %v, want %v", tc.body, created.Notify, tc.want)
+		}
+		del := newLocalhostRequest("DELETE", "/api/cron/"+created.ID, nil)
+		mux.ServeHTTP(httptest.NewRecorder(), del)
 	}
 
 	// 4. DELETE /api/cron/{id} - Delete task

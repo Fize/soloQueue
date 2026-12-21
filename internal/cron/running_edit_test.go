@@ -12,7 +12,7 @@ func newRunningEditHarness(t *testing.T, expression string, nextRun time.Time) (
 	store := openTestDB(t)
 	s := NewScheduler(store, &mockSessionManager{}, nil)
 	t.Cleanup(s.Stop)
-	task, err := store.CreateTask(ctx, CreateTaskInput{
+	task, err := store.CreateTask(ctx, CreateTaskInput{Notify: new(true),
 		Title: "report", Expression: expression, Instruction: "old", TargetAgent: "L1", NextRunAt: nextRun,
 	})
 	if err != nil {

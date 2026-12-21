@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Check, Copy, Edit, History, RotateCcw, Trash2 } from 'lucide-react'
+import { Bell, Check, Copy, Edit, History, RotateCcw, Trash2 } from 'lucide-react'
 import type { CronTask } from '@/types'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -183,10 +183,18 @@ function ToggleCell({ task, toggling, onToggle }: { task: CronTask; toggling: bo
 }
 
 function TaskCell({ task }: { task: CronTask }) {
+  const { t } = useTranslation()
   return (
     <div className="min-w-0">
-      <div className="truncate text-sm font-medium text-foreground" title={task.title}>
-        {task.title}
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate text-sm font-medium text-foreground" title={task.title}>
+          {task.title}
+        </span>
+        {task.notify && (
+          <span className="shrink-0" role="img" aria-label={t('cron.notifyOn')} title={t('cron.notifyOn')}>
+            <Bell className="h-3 w-3 text-muted-foreground" aria-hidden />
+          </span>
+        )}
       </div>
       <div className="truncate text-[11px] text-muted-foreground" title={task.instruction}>
         {task.instruction}

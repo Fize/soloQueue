@@ -146,7 +146,7 @@ model_routes:
 | `lspmcp.servers[]` | 按 `id` 覆盖内置 LSP Server；每项包含 `command`、`args`、`languages`、`extensions`、`disabled`。列表为空时使用全部内置 Server。 |
 | `speech.enabled`、`speech.model`、`speech.model_dir` | 启用本地语音转写、选择 `tiny`、`base`、`small` 或 `medium` 模型，并指定模型目录（默认 `<工作目录>/models`，通常为 `~/.soloqueue/models`）。默认关闭。 |
 
-QQ、微信、Telegram 和企业微信的凭据及渠道绑定也可以通过 Web Console 的**设置 → Channels** 管理。在 L1 配置或团队 Agent 的渠道设置中选择账号，并指定接收定时任务结果的通知渠道。L1 使用全局会话，L2 按渠道／账号共享会话。通知需要先由白名单允许的用户发送消息建立收件人路由，并受平台权限和投递限制约束。
+QQ、微信、Telegram 和企业微信的凭据及渠道绑定也可以通过 Web Console 的**设置 → Channels** 管理。在 L1 配置或团队 Agent 的渠道设置中选择账号，并指定接收定时任务结果的通知渠道。定时任务只有在开启「推送结果到消息渠道」时才会把结果发到该渠道：一次性任务默认开启，周期任务默认关闭。L1 使用全局会话，L2 按渠道／账号共享会话。通知需要先由白名单允许的用户发送消息建立收件人路由，并受平台权限和投递限制约束。
 
 企业微信需创建智能机器人并选择 **API 模式 → 使用长连接**，然后在 **WeCom · 企业微信** 中填写 Bot ID 和 Secret。Core 主动连接 `wss://openws.work.weixin.qq.com`，无需公网回调地址。等待状态显示 **Connected** 后，可单聊发送文本或在群内 @ 机器人。支持文本、图片、图文混排及语音转写输入，保留原位更新的流式回复和文字主动通知。当前会话可发送图片与 AMR 语音，不自动转换音频格式；媒体内容每项最多 10 MiB、每条入站消息最多 10 张图片。文件、视频和定时任务媒体通知暂不支持；媒体发送失败时可在 Web Console 查看生成结果。API 不返回 Secret，编辑时留空会保留已保存的值。修改 Bot ID 时必须填写新 Secret，并发送消息建立新的通知路由。渠道凭据保存在 `settings.yaml` 中，请妥善保护该文件。
 

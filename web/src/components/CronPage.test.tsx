@@ -27,6 +27,7 @@ function task(overrides: Partial<CronTask>): CronTask {
     instruction: 'Do the thing',
     target_agent: 'L1',
     status: 'active',
+    notify: false,
     next_run_at: new Date(Date.now() + 3600_000).toISOString(),
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -162,5 +163,62 @@ describe('CronPage one-time vs recurring', () => {
         expect.objectContaining({ expression: '2099-06-01 08:30:00', status: 'active' })
       )
     )
+  })
+})
+
+describe('CronPage notifications', () => {
+  const notifySwitch = (dialog: HTMLElement) =>
+    within(dialog).getByRole('switch', { name: 'Send result to message channel' })
+
+  it('defaults a new task by kind until the user flips the switch', async () => {
+    vi.mocked(createCronTask).mockResolvedValue(task({ id: 'new' }))
+    render(<CronPage />)
+    await waitFor(() => expect(listCronTasks).toHaveBeenCalled())
+    fireEvent.click(document.getElementById('cron-new-task-btn')!)
+    const dialog = await screen.findByRole('dialog')
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Recurring/ }))
+    expect(notifySwitch(dialog)).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(within(dialog).getByRole('radio', { name: /One-time reminder/ }))
+    expect(notifySwitch(dialog)).toHaveAttribute('aria-checked', 'true')
+
+    // A choice the user made survives a change of kind.
+    fireEvent.click(notifySwitch(dialog))
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Recurring/ }))
+    fireEvent.click(within(dialog).getByRole('radio', { name: /One-time reminder/ }))
+    expect(notifySwitch(dialog)).toHaveAttribute('aria-checked', 'false')
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Recurring/ }))
+    fireEvent.change(within(dialog).getByLabelText('Job Title *'), { target: { value: 'Sync' } })
+    fireEvent.change(within(dialog).getByLabelText('Instruction Prompt *'), { target: { value: 'Sync repos' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Recurring Job' }))
+    await waitFor(() => expect(createCronTask).toHaveBeenCalledWith(expect.objectContaining({ notify: false })))
+  })
+
+  it('shows and keeps the stored value when editing', async () => {
+    const quiet = task({ id: 'quiet', title: 'Quiet report', expression: '0 9 * * *', notify: false })
+    vi.mocked(listCronTasks).mockResolvedValue([quiet])
+    vi.mocked(updateCronTask).mockResolvedValue(quiet)
+    render(<CronPage />)
+
+    const row = (await screen.findByText('Quiet report')).closest('tr')!
+    expect(within(row).queryByRole('img', { name: 'Sends results to the message channel' })).not.toBeInTheDocument()
+    fireEvent.click(within(row).getByRole('button', { name: /Edit/ }))
+    const dialog = await screen.findByRole('dialog')
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: /One-time reminder/ }))
+    expect(notifySwitch(dialog)).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Recurring/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() =>
+      expect(updateCronTask).toHaveBeenCalledWith('quiet', expect.objectContaining({ notify: false }))
+    )
+  })
+
+  it('marks tasks that notify in the list', async () => {
+    vi.mocked(listCronTasks).mockResolvedValue([task({ id: 'loud', title: 'Loud report', notify: true })])
+    render(<CronPage />)
+    const row = (await screen.findByText('Loud report')).closest('tr')!
+    expect(within(row).getByRole('img', { name: 'Sends results to the message channel' })).toBeInTheDocument()
   })
 })

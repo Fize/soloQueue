@@ -278,3 +278,57 @@ func TestManageCron_UpdateWhileRunningKeepsRunStatus(t *testing.T) {
 		t.Fatalf("task after mid-run update = %+v", got)
 	}
 }
+
+func TestManageCron_NotifyDefaultsAndUpdates(t *testing.T) {
+	ctx := context.Background()
+	cfg := newCronToolTestConfig(t)
+	manage := findCronTool(t, cfg, "manage_cron")
+	create := func(raw string) *cron.Task {
+		t.Helper()
+		out, err := manage.Execute(ctx, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var res struct {
+			ID     string `json:"id"`
+			Notify bool   `json:"notify"`
+		}
+		if err := json.Unmarshal([]byte(out), &res); err != nil {
+			t.Fatal(err)
+		}
+		task, err := cfg.CronStore.GetTask(ctx, res.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.Notify != res.Notify {
+			t.Fatalf("result notify %v differs from stored %v", res.Notify, task.Notify)
+		}
+		return task
+	}
+	once := time.Now().Add(24 * time.Hour).Format("2006-01-02 15:04:05")
+
+	if task := create(`{"action":"create","title":"Remind","schedule":"` + once + `","instruction":"remind"}`); !task.Notify {
+		t.Fatal("one-time task without notify must notify")
+	}
+	recurring := create(`{"action":"create","title":"Report","schedule":"0 8 * * *","instruction":"report"}`)
+	if recurring.Notify {
+		t.Fatal("recurring task without notify must stay quiet")
+	}
+	if task := create(`{"action":"create","title":"Daily","schedule":"0 9 * * *","instruction":"daily","notify":true}`); !task.Notify {
+		t.Fatal("explicit notify=true ignored")
+	}
+
+	if _, err := manage.Execute(ctx, `{"action":"update","task_id":"`+recurring.ID+`","notify":true}`); err != nil {
+		t.Fatalf("notify alone must be a valid update: %v", err)
+	}
+	if _, err := manage.Execute(ctx, `{"action":"update","task_id":"`+recurring.ID+`","instruction":"new report"}`); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := cfg.CronStore.GetTask(ctx, recurring.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.Notify || updated.Instruction != "new report" {
+		t.Fatalf("update without notify must keep it: %+v", updated)
+	}
+}

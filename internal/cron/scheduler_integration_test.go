@@ -78,7 +78,7 @@ func TestScheduler_CronRunRecoversToolAndModelWatchdogs(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = sharedDB.Close() })
 			store := cron.NewDBStore(sharedDB)
-			task, err := store.CreateTask(context.Background(), cron.CreateTaskInput{
+			task, err := store.CreateTask(context.Background(), cron.CreateTaskInput{Notify: new(true),
 				Title: "Watchdog integration", Expression: time.Now().Add(-time.Second).Format("2006-01-02 15:04:05"),
 				Instruction: "wait", TargetAgent: "L1", NextRunAt: time.Now().Add(-time.Second),
 			})
@@ -190,7 +190,7 @@ func TestScheduler_CronFourthActualAttempt(t *testing.T) {
 			}
 			defer database.Close()
 			store := cron.NewDBStore(database)
-			task, err := store.CreateTask(context.Background(), cron.CreateTaskInput{Title: "fourth attempt", Expression: time.Now().Add(-time.Second).Format("2006-01-02 15:04:05"), Instruction: "finish", TargetAgent: "L1", NextRunAt: time.Now().Add(-time.Second)})
+			task, err := store.CreateTask(context.Background(), cron.CreateTaskInput{Notify: new(true), Title: "fourth attempt", Expression: time.Now().Add(-time.Second).Format("2006-01-02 15:04:05"), Instruction: "finish", TargetAgent: "L1", NextRunAt: time.Now().Add(-time.Second)})
 			if err != nil {
 				t.Fatal(err)
 			}

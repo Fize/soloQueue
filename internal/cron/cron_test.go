@@ -110,7 +110,7 @@ func TestL1CronRunsUseDistinctTemporarySessionsWhilePermanentSessionBusy(t *test
 	store := openTestDB(t)
 	tasks := make([]*Task, 0, 2)
 	for _, instruction := range []string{"first", "second"} {
-		task, err := store.CreateTask(context.Background(), CreateTaskInput{
+		task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 			Title:       instruction,
 			Expression:  "0 19 * * *",
 			Instruction: instruction,
@@ -213,7 +213,7 @@ func successfulCronEvents(content string) <-chan iface.AgentEvent {
 
 func TestL1CronToolRetryUsesStatefulSessionAndOneTimeline(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title: "Stateful retry", Expression: "0 8 * * *",
 		Instruction: "retry", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
@@ -303,7 +303,7 @@ func TestL1CronToolRetryUsesStatefulSessionAndOneTimeline(t *testing.T) {
 
 func TestL1CronRetriesWholeTaskUpToThreeTimesWithPriorSessionContext(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title: "Task retry budget", Expression: "0 8 * * *",
 		Instruction: "continue the task", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
@@ -363,7 +363,7 @@ func TestL1CronRetriesWholeTaskUpToThreeTimesWithPriorSessionContext(t *testing.
 
 func TestL1CronRetriesExecutionStartFailureAsTaskAttempt(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title: "Start retry", Expression: "0 8 * * *",
 		Instruction: "recover from start failure", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
@@ -405,7 +405,7 @@ func TestL1CronRetriesAttemptContextErrors(t *testing.T) {
 	for _, cause := range []error{context.Canceled, context.DeadlineExceeded, &runwatch.Cause{Code: runwatch.CodeModelTransportStalled}} {
 		t.Run(cause.Error(), func(t *testing.T) {
 			store := openTestDB(t)
-			task, err := store.CreateTask(context.Background(), CreateTaskInput{
+			task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 				Title: "Terminal context error", Expression: "0 8 * * *",
 				Instruction: "stop", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 			})
@@ -436,7 +436,7 @@ func TestL1CronRetriesAttemptContextErrors(t *testing.T) {
 
 func TestL1CronRetryModelResolutionFailureKeepsLastResolvedModel(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title: "Model retry failure", Expression: "0 8 * * *",
 		Instruction: "retry with model", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
@@ -479,7 +479,7 @@ func TestL1CronRetryModelResolutionFailureKeepsLastResolvedModel(t *testing.T) {
 
 func TestL1CronDropsOriginalPromptAfterRetryStarts(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title: "Start then stream retry", Expression: "0 8 * * *",
 		Instruction: "resume task", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
@@ -523,7 +523,7 @@ func TestL1CronDropsOriginalPromptAfterRetryStarts(t *testing.T) {
 
 func TestL1CronUsesPermanentSessionForNotificationsWithoutChangingStatus(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title: "Notify", Expression: "0 8 * * *",
 		Instruction: "notify", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
@@ -583,7 +583,7 @@ func TestL1CronUsesPermanentSessionForNotificationsWithoutChangingStatus(t *test
 
 func TestL1CronSessionBuildFailureIsRecordedAndNotified(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title: "Build failure", Expression: "0 8 * * *",
 		Instruction: "run", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
@@ -631,7 +631,7 @@ func TestDeliverL2ResultViaChannel_UsesL2WhenConfigured(t *testing.T) {
 	}
 	s.sessionMgr = &mockSessionManager{session: l1}
 
-	s.deliverL2ResultViaChannel(context.Background(), Task{ID: "task-l2"}, l2, "completed")
+	s.deliverL2ResultViaChannel(context.Background(), Task{Notify: true, ID: "task-l2"}, l2, "completed")
 
 	if len(l2Messages) != 1 || l2Messages[0] != "completed" {
 		t.Fatalf("L2 messages = %v, want [completed]", l2Messages)
@@ -654,7 +654,7 @@ func TestDeliverL2ResultViaChannel_FallsBackToL1OnlyWithoutL2Channel(t *testing.
 	}}
 	s.sessionMgr = &mockSessionManager{session: l1}
 
-	s.deliverL2ResultViaChannel(context.Background(), Task{ID: "task-fallback"}, l2, "completed")
+	s.deliverL2ResultViaChannel(context.Background(), Task{Notify: true, ID: "task-fallback"}, l2, "completed")
 
 	if len(l2Messages) != 0 {
 		t.Fatalf("L2 messages = %v, want none", l2Messages)
@@ -679,7 +679,7 @@ func TestDeliverL2ResultViaChannel_DoesNotFallbackWhenConfiguredSenderFails(t *t
 	}
 	s.sessionMgr = &mockSessionManager{session: l1}
 
-	s.deliverL2ResultViaChannel(context.Background(), Task{ID: "task-send-failure"}, l2, "completed")
+	s.deliverL2ResultViaChannel(context.Background(), Task{Notify: true, ID: "task-send-failure"}, l2, "completed")
 
 	if len(l1Messages) != 0 {
 		t.Fatalf("L1 messages = %v, want none", l1Messages)
@@ -742,7 +742,7 @@ func TestIsL1Target(t *testing.T) {
 
 func TestClaimOneTimeRunDeduplicatesSameSchedule(t *testing.T) {
 	s := newTestScheduler(t)
-	task := Task{
+	task := Task{Notify: true,
 		ID:         "one-time-task",
 		Expression: "2026-07-22 19:21:00",
 		NextRunAt:  time.Date(2026, 7, 22, 19, 21, 0, 0, time.Local),
@@ -774,7 +774,7 @@ func TestOneTimeClaimErrorRearmsSameInstantExactlyOnce(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			store := openTestDB(t)
 			runAt := time.Now().Add(-time.Second).Truncate(time.Second)
-			task, err := store.CreateTask(context.Background(), CreateTaskInput{
+			task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 				Title: "transient claim", Expression: runAt.Format("2006-01-02 15:04:05"), Instruction: "retry claim",
 				TargetAgent: target, NextRunAt: runAt,
 			})
@@ -831,7 +831,7 @@ func TestStaleOneTimeClaimErrorCannotResurrectAfterScheduleChange(t *testing.T) 
 		t.Run(change, func(t *testing.T) {
 			store := openTestDB(t)
 			oldRunAt := time.Now().Add(-time.Second).Truncate(time.Second)
-			oldTask, err := store.CreateTask(context.Background(), CreateTaskInput{
+			oldTask, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 				Title: "old generation", Expression: oldRunAt.Format("2006-01-02 15:04:05"), Instruction: "OLD_INSTRUCTION_MUST_NOT_RUN",
 				TargetAgent: "L1", NextRunAt: oldRunAt,
 			})
@@ -936,7 +936,7 @@ func TestStaleOneTimeClaimErrorCannotResurrectAfterScheduleChange(t *testing.T) 
 func TestOneTimeClaimRejectedDoesNotRetry(t *testing.T) {
 	store := openTestDB(t)
 	runAt := time.Now().Add(-time.Second).Truncate(time.Second)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title: "already owned", Expression: runAt.Format("2006-01-02 15:04:05"), Instruction: "must not retry",
 		TargetAgent: "L1", NextRunAt: runAt,
 	})
@@ -983,7 +983,7 @@ func TestDrainEvents(t *testing.T) {
 }
 
 func TestBuildCronPrompt(t *testing.T) {
-	task := Task{ID: "task-1", Title: "Health check", Instruction: "Check health status"}
+	task := Task{Notify: true, ID: "task-1", Title: "Health check", Instruction: "Check health status"}
 	prompt := buildCronPrompt(task)
 	for _, want := range []string{
 		"<TASK_INSTRUCTION>\nCheck health status\n</TASK_INSTRUCTION>",
@@ -1012,7 +1012,7 @@ func TestBuildCronPrompt(t *testing.T) {
 }
 
 func TestNormalizeCronResult(t *testing.T) {
-	task := Task{ID: "task-1", Title: "Scheduled task"}
+	task := Task{Notify: true, ID: "task-1", Title: "Scheduled task"}
 	now := time.Date(2026, 8, 19, 15, 30, 0, 0, time.Local)
 
 	t.Run("opaque content and artifacts become generic success envelope", func(t *testing.T) {
@@ -1123,7 +1123,7 @@ func TestParseSendFileMedia(t *testing.T) {
 func TestBuildTaskPrompt(t *testing.T) {
 	s := newTestScheduler(t)
 
-	task := Task{ID: "t1", Instruction: "Do something important"}
+	task := Task{Notify: true, ID: "t1", Instruction: "Do something important"}
 	prompt := s.buildTaskPrompt(task)
 	if prompt == "" {
 		t.Error("buildTaskPrompt returned empty string")
@@ -1135,7 +1135,7 @@ func TestBuildTaskPrompt(t *testing.T) {
 
 func TestBuildCronContext(t *testing.T) {
 	s := newTestScheduler(t)
-	task := Task{ID: "t1"}
+	task := Task{Notify: true, ID: "t1"}
 	ctx := s.buildCronContext(context.Background(), task, "run-1")
 	if ctx == nil {
 		t.Error("buildCronContext returned nil")
@@ -1165,7 +1165,7 @@ func TestSchedulerAskWithTaskModel(t *testing.T) {
 		}, nil
 	})
 	sess := &mockSession{}
-	task := Task{ID: "t1", Title: "Health check", Instruction: "check", ProviderID: "p", ModelID: "m", ReasoningEffort: "high"}
+	task := Task{Notify: true, ID: "t1", Title: "Health check", Instruction: "check", ProviderID: "p", ModelID: "m", ReasoningEffort: "high"}
 	_, ch, err := s.askWithTaskModel(context.Background(), task, sess)
 	if err != nil {
 		t.Fatal(err)
@@ -1182,7 +1182,7 @@ func TestSchedulerAskWithTaskModel(t *testing.T) {
 
 func TestL1CronUnavailableModelFailsWithoutRetry(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title: "Missing model", Model: ModelSelection{ProviderID: "p", ModelID: "gone"}, Expression: "0 8 * * *",
 		Instruction: "run", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
@@ -1226,7 +1226,7 @@ func TestModelSelectionNormalize(t *testing.T) {
 func TestStoreRoundTripsModelSelection(t *testing.T) {
 	store := openTestDB(t)
 	ctx := context.Background()
-	task, err := store.CreateTask(ctx, CreateTaskInput{
+	task, err := store.CreateTask(ctx, CreateTaskInput{Notify: new(true),
 		Title: "Model", Model: ModelSelection{ProviderID: "p", ModelID: "m", ReasoningEffort: "max"},
 		Expression: "0 8 * * *", Instruction: "run", NextRunAt: time.Now().Add(time.Hour),
 	})
@@ -1475,7 +1475,7 @@ func TestDrainEventsWithTimeline_Basic(t *testing.T) {
 	tmpDir := t.TempDir()
 	s.SetWorkDir(tmpDir)
 
-	task := Task{ID: "test-task", Title: "test", Instruction: "do something"}
+	task := Task{Notify: true, ID: "test-task", Title: "test", Instruction: "do something"}
 	ch := make(chan iface.AgentEvent, 4)
 
 	// Intermediate and Done content remain replayable, but only the validated
@@ -1525,7 +1525,7 @@ func TestDrainEventsWithTimeline_InvalidFinalOutputIsLoggedAndStandardized(t *te
 	tmpDir := t.TempDir()
 	s.SetWorkDir(tmpDir)
 
-	task := Task{ID: "test-invalid", Title: "Invalid output", Instruction: "do something"}
+	task := Task{Notify: true, ID: "test-invalid", Title: "Invalid output", Instruction: "do something"}
 	raw := testfixtures.Chinese("cron_test_013")
 	ch := make(chan iface.AgentEvent, 2)
 	ch <- &testContentDelta{delta: "do not deliver this process output"}
@@ -1662,7 +1662,7 @@ func TestDrainEventsWithTimelineRejectsInvalidAndDuplicateSubmissions(t *testing
 				ch <- event
 			}
 			close(ch)
-			result, err := s.drainEventsWithTimeline(ch, Task{ID: "submission-failure", Title: "Submission failure"}, "run-1")
+			result, err := s.drainEventsWithTimeline(ch, Task{Notify: true, ID: "submission-failure", Title: "Submission failure"}, "run-1")
 			if err != nil {
 				t.Fatalf("drainEventsWithTimeline: %v", err)
 			}
@@ -1692,7 +1692,7 @@ func TestDrainEventsWithTimelineAcceptsInvalidThenCorrectedSubmission(t *testing
 	ch <- &testDoneEvent{content: "private misleading done"}
 	close(ch)
 
-	result, err := s.drainEventsWithTimeline(ch, Task{ID: "corrected-submission", Title: "Corrected submission"}, "run-corrected")
+	result, err := s.drainEventsWithTimeline(ch, Task{Notify: true, ID: "corrected-submission", Title: "Corrected submission"}, "run-corrected")
 	if err != nil {
 		t.Fatalf("drainEventsWithTimeline: %v", err)
 	}
@@ -1765,7 +1765,7 @@ func TestRunL1TaskDeliversCanonicalResults(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			store := openTestDB(t)
-			task, err := store.CreateTask(context.Background(), CreateTaskInput{
+			task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 				Title:       "Cron delivery",
 				Expression:  "0 8 * * *",
 				Instruction: "produce a report",
@@ -1839,7 +1839,7 @@ func TestRunL1TaskDeliversCanonicalResults(t *testing.T) {
 
 func TestExecuteL2TaskDeliversGenericArtifactOnlyResult(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title:       "Export snapshot",
 		Expression:  "0 8 * * *",
 		Instruction: "Export the current snapshot",
@@ -1925,7 +1925,7 @@ func TestCronPanicsUseCanonicalFailureAndKeepRawDiagnosticsPrivate(t *testing.T)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			store := openTestDB(t)
-			task, err := store.CreateTask(context.Background(), CreateTaskInput{
+			task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 				Title:       "Panic task",
 				Expression:  "0 8 * * *",
 				Instruction: "panic",
@@ -1972,7 +1972,7 @@ func TestFailedRetriesUseTerminalAttemptProvenance(t *testing.T) {
 	for _, target := range []string{"L1", "engineering"} {
 		t.Run(target, func(t *testing.T) {
 			store := openTestDB(t)
-			task, err := store.CreateTask(context.Background(), CreateTaskInput{
+			task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 				Title:       "Retry task",
 				Expression:  "0 8 * * *",
 				Instruction: "retry",
@@ -2038,7 +2038,7 @@ func TestFailedRetriesUseTerminalAttemptProvenance(t *testing.T) {
 
 func TestRetryStartFailureKeepsRawErrorOutOfPublicResult(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title:       "Retry start task",
 		Expression:  "0 8 * * *",
 		Instruction: "retry",
@@ -2102,7 +2102,7 @@ func TestDrainEventsWithTimeline_Error(t *testing.T) {
 	workDir := t.TempDir()
 	s.SetWorkDir(workDir)
 
-	task := Task{ID: "test-task", Instruction: "do something"}
+	task := Task{Notify: true, ID: "test-task", Instruction: "do something"}
 	ch := make(chan iface.AgentEvent, 3)
 	ch <- &testContentDelta{delta: "fallback-error-content"}
 	ch <- &ReasoningDeltaEvent{Delta: "fallback-error-reasoning"}
@@ -2139,7 +2139,7 @@ func TestDrainEventsWithTimeline_PreservesTypedWatchdogCause(t *testing.T) {
 	ch <- &testErrorEvent{err: cause}
 	close(ch)
 
-	_, err := s.drainEventsWithTimeline(ch, Task{ID: "typed-cause"}, "run-typed")
+	_, err := s.drainEventsWithTimeline(ch, Task{Notify: true, ID: "typed-cause"}, "run-typed")
 	if got := runwatch.CodeOf(err); got != runwatch.CodeModelSemanticStalled {
 		t.Fatalf("drain error = %v, code = %q", err, got)
 	}
@@ -2147,7 +2147,7 @@ func TestDrainEventsWithTimeline_PreservesTypedWatchdogCause(t *testing.T) {
 
 func TestRunL1Task_PersistsTypedWatchdogTerminalCode(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title: "Typed watchdog", Expression: "0 8 * * *",
 		Instruction: "run", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour),
 	})
@@ -2178,7 +2178,7 @@ func TestRunL1Task_PersistsTypedWatchdogTerminalCode(t *testing.T) {
 
 func TestExecuteL2Task_PersistsTypedWatchdogTerminalCode(t *testing.T) {
 	store := openTestDB(t)
-	task, err := store.CreateTask(context.Background(), CreateTaskInput{
+	task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true),
 		Title: "Typed L2 watchdog", Expression: "0 8 * * *",
 		Instruction: "run", TargetAgent: "engineering", NextRunAt: time.Now().Add(time.Hour),
 	})
@@ -2214,7 +2214,7 @@ func TestExecuteTask_UpdatesNextRunOnDrainError(t *testing.T) {
 	store := openTestDB(t)
 
 	ctx := context.Background()
-	task, err := store.CreateTask(ctx, CreateTaskInput{
+	task, err := store.CreateTask(ctx, CreateTaskInput{Notify: new(true),
 		Title:       "Test Drain Error Task",
 		Expression:  "0 8 * * *",
 		Instruction: "do something",
@@ -2287,7 +2287,7 @@ func TestDrainEventsWithTimeline_ToolCallCount(t *testing.T) {
 	s := newTestScheduler(t)
 	s.SetWorkDir(t.TempDir())
 
-	task := Task{ID: "test-task-tool", Instruction: "run tool task"}
+	task := Task{Notify: true, ID: "test-task-tool", Instruction: "run tool task"}
 	ch := make(chan iface.AgentEvent, 2)
 	ch <- &testToolExecStart{callID: "call-1", name: "pre_market", args: "{}"}
 	ch <- &testDoneEvent{content: "done"}
@@ -2355,7 +2355,7 @@ func TestCronRetriesEveryAttemptFailure(t *testing.T) {
 			for _, recoverOnRetry := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/recover=%t", target, failure, recoverOnRetry), func(t *testing.T) {
 					store := openTestDB(t)
-					task, err := store.CreateTask(context.Background(), CreateTaskInput{Title: "all failures", Expression: "0 8 * * *", Instruction: "original unique task", TargetAgent: target, NextRunAt: time.Now().Add(time.Hour)})
+					task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true), Title: "all failures", Expression: "0 8 * * *", Instruction: "original unique task", TargetAgent: target, NextRunAt: time.Now().Add(time.Hour)})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -2455,7 +2455,7 @@ func TestCronExplicitCancellationStopsRetries(t *testing.T) {
 	for _, owner := range []bool{true, false} {
 		t.Run(fmt.Sprint(owner), func(t *testing.T) {
 			store := openTestDB(t)
-			task, err := store.CreateTask(context.Background(), CreateTaskInput{Title: "stop", Expression: "0 8 * * *", Instruction: "stop", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour)})
+			task, err := store.CreateTask(context.Background(), CreateTaskInput{Notify: new(true), Title: "stop", Expression: "0 8 * * *", Instruction: "stop", TargetAgent: "L1", NextRunAt: time.Now().Add(time.Hour)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2500,7 +2500,7 @@ func TestDeliveryFailureIsReportedWithCode(t *testing.T) {
 		return errors.New("wechat_api_rejected: sendmessage ret=-2 errcode=0; check WeChat account/session status")
 	}}
 
-	s.deliverL2ResultViaChannel(context.Background(), Task{ID: "t1", Title: "盘前计划"}, l2, "plan")
+	s.deliverL2ResultViaChannel(context.Background(), Task{Notify: true, ID: "t1", Title: "盘前计划"}, l2, "plan")
 
 	if len(got) != 1 || !strings.Contains(got[0], "t1|盘前计划|") || !strings.Contains(got[0], "cron_wechat_session_expired") {
 		t.Fatalf("delivery failures = %v", got)
@@ -2508,7 +2508,7 @@ func TestDeliveryFailureIsReportedWithCode(t *testing.T) {
 
 	got = nil
 	l2.sendViaChannelFn = func(context.Context, string) error { return errors.New("channel unavailable") }
-	s.deliverL2ResultViaChannel(context.Background(), Task{ID: "t2"}, l2, "plan")
+	s.deliverL2ResultViaChannel(context.Background(), Task{Notify: true, ID: "t2"}, l2, "plan")
 	if len(got) != 1 || strings.Contains(got[0], "cron_wechat_session_expired") {
 		t.Fatalf("non-WeChat failure got WeChat code: %v", got)
 	}

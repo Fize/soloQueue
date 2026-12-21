@@ -332,6 +332,8 @@ export interface CronTask {
   instruction: string;
   target_agent: string;
   status: "active" | "paused" | "running" | "completed" | "failed";
+  /** Send each run's result to the notification channel (WeChat, QQ). */
+  notify: boolean;
   last_run_at?: string;
   next_run_at: string;
   created_at: string;
@@ -346,6 +348,8 @@ export interface CreateCronTaskRequest {
   expression: string;
   instruction: string;
   target_agent?: string;
+  /** Omitted: one-time tasks notify, recurring tasks do not. */
+  notify?: boolean;
 }
 
 export interface UpdateCronTaskRequest {
@@ -358,6 +362,8 @@ export interface UpdateCronTaskRequest {
   instruction?: string;
   target_agent?: string;
   status?: "active" | "paused";
+  /** Omitted: the current setting is kept. */
+  notify?: boolean;
 }
 
 // ─── Cron Execution History Types ───────────────────────────────────────────

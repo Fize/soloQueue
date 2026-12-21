@@ -4,6 +4,7 @@ import { createCronTask, updateCronTask } from '@/lib/api'
 import type { CronTask, LLMModel, LLMProvider } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ModelSelectField } from '@/components/model-select/ModelSelectField'
@@ -144,6 +145,11 @@ export function CronTaskDialog({
   const [targetAgent, setTargetAgent] = useState(task?.target_agent || L1_VALUE)
   const [modelRef, setModelRef] = useState(task ? taskModelRef(task) : DEFAULT_MODEL)
   const [effort, setEffort] = useState(task?.reasoning_effort || '')
+  // Until the user flips it, a new task's notify follows its kind: one-time
+  // tasks are reminders and notify, recurring tasks stay quiet. An edit shows
+  // the stored value and never changes it on its own.
+  const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null)
+  const notify = notifyChoice ?? (task ? task.notify : kind === 'oneTime')
   const [advancedOpen, setAdvancedOpen] = useState(Boolean(task?.model_id || task?.reasoning_effort))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -235,6 +241,7 @@ export function CronTaskDialog({
           expression,
           instruction: instruction.trim(),
           target_agent: targetAgent,
+          notify,
           // The backend keeps completed/failed tasks unscheduled unless reactivated.
           // A plain edit of a finished one-time task must not revive it: its old
           // time is in the past, so it would run again immediately.
@@ -249,6 +256,7 @@ export function CronTaskDialog({
           expression,
           instruction: instruction.trim(),
           target_agent: targetAgent,
+          notify,
         })
       }
       onSaved(saved, kind)
@@ -543,6 +551,16 @@ export function CronTaskDialog({
               onChange={setTargetAgent}
               id="cron-agent-select"
             />
+
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <label htmlFor="cron-notify-switch" className="block text-xs font-medium text-muted-foreground">
+                  {t('cron.notify')}
+                </label>
+                <p className="text-[11px] leading-snug text-muted-foreground/80">{t('cron.notifyHint')}</p>
+              </div>
+              <Switch id="cron-notify-switch" checked={notify} onCheckedChange={setNotifyChoice} />
+            </div>
           </div>
 
           {/* ── Advanced: model + effort ─────────────────────────── */}

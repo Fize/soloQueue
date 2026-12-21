@@ -29,6 +29,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - `/cancel` now lists your running conversations and the delegations under them, numbered; `/cancel <number>` or `/cancel <id>` cancels one of them (a delegation stops without stopping its siblings or the conversation), and `/cancel all` cancels everything you started. Tasks started from another browser tab or channel are counted, not listed. The Stop button is unchanged.
 - `/myid` now answers users who are not on the allowlist in WeChat, WeCom and Telegram too, as it already did in QQ, so they can find the ID to send to an administrator. Their other messages are still ignored.
 - Scheduled task, errand and delegation prompts are no longer treated as commands: a scheduled task whose prompt is `/compact` used to compact the session. `/clear` and `/compact` sent while the session is busy are now refused instead of queued.
+- Scheduled tasks have a **Send result to message channel** setting that controls whether each run's result is pushed to WeChat or QQ. New one-time tasks have it on and new recurring tasks have it off, unless you or the assistant (`manage_cron`'s `notify`) set it; existing tasks keep sending as before. Web Console notifications and run history are unaffected. A bell next to the task title marks tasks that send.
 
 ### 新增
 
@@ -55,6 +56,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - `/cancel` 现在会编号列出你发起的运行中对话及其下属委派；`/cancel <编号>` 或 `/cancel <ID>` 取消其中一项（取消委派不会影响同级委派和所在对话），`/cancel all` 取消你发起的全部任务。其他浏览器标签页或渠道发起的任务只计数、不列出。停止按钮的行为不变。
 - 微信、企业微信和 Telegram 中，不在白名单里的用户现在也能用 `/myid` 查到自己的 ID（QQ 原本就支持），以便交给管理员添加；他们的其他消息仍会被忽略。
 - 定时任务、差事和委派的提示词不再被当作命令：此前提示词为 `/compact` 的定时任务会压缩会话。会话忙时发送的 `/clear`、`/compact` 现在会被拒绝，而不是进入排队。
+- 定时任务新增「推送结果到消息渠道」设置，控制每次执行的结果是否推送到微信或 QQ。除非你或助手（`manage_cron` 的 `notify` 参数）另行指定，新建的一次性任务默认开启、周期任务默认关闭；已有的任务保持原来的推送。Web Console 的通知和执行历史不受影响。会推送的任务在标题旁显示铃铛图标。
 
 ## [0.5.0] - 2026-12-11
 

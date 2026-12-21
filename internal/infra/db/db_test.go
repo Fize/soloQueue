@@ -887,3 +887,66 @@ func TestOpenMigratesErrandsToSplitStatus(t *testing.T) {
 	}
 	again.Close()
 }
+
+func TestOpenMigratesScheduledTaskNotify(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v31.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The v31 scheduled_tasks table, before notify existed.
+	_, err = raw.Exec(`
+		CREATE TABLE scheduled_tasks (
+			id TEXT PRIMARY KEY,
+			title TEXT NOT NULL CHECK(length(trim(title)) > 0),
+			provider_id TEXT NOT NULL DEFAULT '',
+			model_id TEXT NOT NULL DEFAULT '',
+			reasoning_effort TEXT NOT NULL DEFAULT '',
+			expression TEXT NOT NULL,
+			instruction TEXT NOT NULL,
+			target_agent TEXT NOT NULL,
+			status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','paused','running','completed','failed')),
+			last_run_at TEXT,
+			next_run_at TEXT NOT NULL,
+			created_at TEXT NOT NULL DEFAULT (datetime('now')),
+			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+		);
+		INSERT INTO scheduled_tasks (id, title, expression, instruction, target_agent, next_run_at)
+		VALUES ('recurring', 'Daily', '0 8 * * *', 'do', 'L1', '2099-01-01T08:00:00Z'),
+		       ('once', 'Once', '2099-01-01 08:00', 'do', 'L1', '2099-01-01T08:00:00Z');
+		PRAGMA user_version = 31;
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	database, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notifyOf := func(id string) int {
+		t.Helper()
+		var notify int
+		if err := database.QueryRow(`SELECT notify FROM scheduled_tasks WHERE id = ?`, id).Scan(&notify); err != nil {
+			t.Fatal(err)
+		}
+		return notify
+	}
+	if notifyOf("recurring") != 1 || notifyOf("once") != 1 {
+		t.Fatal("existing tasks must keep notifying after the migration")
+	}
+	if _, err := database.Exec(`UPDATE scheduled_tasks SET notify = 0 WHERE id = 'recurring'`); err != nil {
+		t.Fatal(err)
+	}
+	database.Close()
+
+	database, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if notifyOf("recurring") != 0 {
+		t.Fatal("reopening the database turned a task's notify back on")
+	}
+}
