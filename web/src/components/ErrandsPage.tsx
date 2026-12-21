@@ -47,6 +47,7 @@ import {
   errandSessionPath,
   gitActions,
   groupErrands,
+  partsOf,
   parseHoursInput,
   userActions,
   type ErrandAction,
@@ -62,6 +63,7 @@ const STATUS_TONE: Record<ErrandStatus, string> = {
   todo: 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
   inbox: 'bg-muted text-muted-foreground',
   paused: 'bg-muted text-muted-foreground',
+  split: 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
   done: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
   cancelled: 'bg-muted text-muted-foreground/70 line-through',
 }
@@ -336,6 +338,7 @@ export function ErrandsPage() {
         onClose={() => setDetailId(null)}
         onEdit={openEdit}
         onDelete={setDeleteTarget}
+        onOpen={setDetailId}
       />
 
       <ConfirmDialog
@@ -640,14 +643,29 @@ interface ErrandDrawerProps {
   onClose: () => void
   onEdit: (e: Errand) => void
   onDelete: (e: Errand) => void
+  onOpen: (id: string) => void
 }
 
-function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: ErrandDrawerProps) {
+function ErrandDrawer({
+  errandId,
+  projectName,
+  onClose,
+  onEdit,
+  onDelete,
+  onOpen,
+}: ErrandDrawerProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const upsert = useErrandStore((s) => s.upsert)
   // The list entry follows live updates; the drawer reloads events when it changes.
   const listed = useErrandStore((s) => s.errands.find((e) => e.id === errandId) ?? null)
+  const all = useErrandStore((s) => s.errands)
+  const parts = useMemo(() => (errandId ? partsOf(all, errandId) : []), [all, errandId])
+  const parentId = listed?.parent_id
+  const parent = useMemo(
+    () => (parentId ? (all.find((e) => e.id === parentId) ?? null) : null),
+    [all, parentId]
+  )
   // Loaded detail, tagged with the errand it belongs to so a switch never
   // shows the previous errand's timeline.
   const [detail, setDetail] = useState<{ errand: Errand; events: ErrandEvent[] } | null>(null)
@@ -791,7 +809,7 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
                 )}
               </dl>
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {userActions(shown).map((a) => (
+                {userActions(shown, parts.length > 0).map((a) => (
                   <Button
                     key={a}
                     size="sm"
@@ -816,7 +834,7 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
                 <Button size="sm" variant="ghost" onClick={() => onEdit(shown)}>
                   {t('errands.edit')}
                 </Button>
-                {canDelete(shown) && (
+                {canDelete(shown, parts.length > 0) && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -852,6 +870,39 @@ function ErrandDrawer({ errandId, projectName, onClose, onEdit, onDelete }: Erra
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {parent && (
+                <p className="text-xs text-muted-foreground">
+                  {t('errands.partOf')}{' '}
+                  <button
+                    type="button"
+                    className="underline underline-offset-2 hover:text-foreground"
+                    onClick={() => onOpen(parent.id)}
+                  >
+                    {parent.title}
+                  </button>
+                </p>
+              )}
+              {parts.length > 0 && (
+                <div>
+                  <h3 className="mb-2 text-xs font-medium text-muted-foreground">
+                    {t('errands.parts', { count: parts.length })}
+                  </h3>
+                  <ul className="space-y-1">
+                    {parts.map((p) => (
+                      <li key={p.id}>
+                        <button
+                          type="button"
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/60"
+                          onClick={() => onOpen(p.id)}
+                        >
+                          <StatusBadge status={p.status} />
+                          <span className="truncate">{p.title}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {shown.notes && (
                 <p className="whitespace-pre-wrap text-sm text-foreground">{shown.notes}</p>
               )}

@@ -20,14 +20,17 @@ const (
 	StatusWaitingUser Status = "waiting_user"
 	StatusTakeover    Status = "takeover"
 	StatusPaused      Status = "paused"
-	StatusDone        Status = "done"
-	StatusCancelled   Status = "cancelled"
+	// StatusSplit is an errand the Dispatcher broke into parts. It does no
+	// work itself; it closes when all its parts have closed.
+	StatusSplit     Status = "split"
+	StatusDone      Status = "done"
+	StatusCancelled Status = "cancelled"
 )
 
 // AllStatuses lists every status in display order.
 var AllStatuses = []Status{
 	StatusWaitingUser, StatusBlocked, StatusDoing, StatusTakeover, StatusTodo,
-	StatusInbox, StatusPaused, StatusDone, StatusCancelled,
+	StatusInbox, StatusPaused, StatusSplit, StatusDone, StatusCancelled,
 }
 
 // Valid reports whether s is a known status.

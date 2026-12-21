@@ -17,6 +17,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ### Changed
 
+- The errand dispatcher now breaks every new errand down before queueing it, instead of taking it as written. Work that splits into independent pieces becomes 2–8 queued errands with their own notes (and, when needed, their own project or team), written all at once; the original errand stays as their parent with the new **Split** status, keeps its link to the todo it was synced from, lists its parts in its details, and closes by itself when they have. A repeated or retried split never duplicates parts, a failed one writes nothing, and when the todo is completed or deleted at its source the parts that have not started are cancelled. Cancelling a split errand cancels its open parts. Before, split parts went back to the inbox for another pass and the original errand was cancelled.
 - The default server port is 57647 again (it was 57689). Update a saved remote backend URL or tunnel target that used 57689.
 - The console now rejects state-changing requests sent from another website, including from preview pages on the same domain. Requests without an `Origin` header (scripts, curl) and from loopback development servers are unaffected.
 - Chat sessions remember the project they were started in, so they stay under that project in the session list after a restart even when their working directory differs from the project path.
@@ -42,6 +43,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ### 变更
 
+- 差事调度员现在会先拆解每件新差事再排队，而不是原样接收。能拆成独立工作的差事会一次性写成 2–8 件排队中的差事，各有自己的说明（必要时有各自的项目或团队）；原差事作为它们的父差事，进入新的「已拆分」状态，保留与同步来源待办的对应关系，在详情中列出各部分，并在各部分结束后自动关闭。重复或重试拆分不会产生重复的部分，失败的拆分什么都不写入；待办在来源端完成或删除时，尚未开始的部分会被取消。取消已拆分的差事会同时取消其未结束的部分。此前，拆出的部分会回到收件箱等待下一轮分诊，原差事则被取消。
 - 服务默认端口恢复为 57647（原为 57689）。如果保存的远程后端地址或隧道目标使用了 57689，请相应修改。
 - 控制台现在会拒绝来自其他网站的修改类请求，包括同一域名下的预览页面。不带 `Origin` 头的请求（脚本、curl）和本机开发服务器不受影响。
 - 聊天会话会记住创建时所属的项目，即使工作目录与项目路径不同，重启后也仍显示在该项目下。

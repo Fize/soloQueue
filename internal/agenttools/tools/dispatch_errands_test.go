@@ -73,33 +73,54 @@ func TestDispatchTriage(t *testing.T) {
 	}
 }
 
-func TestDispatchSplit(t *testing.T) {
+func TestDispatchTriageWithParts(t *testing.T) {
 	tool, st := newDispatchFixture(t)
 	ctx := context.Background()
 	e, _ := st.Create(ctx, errand.CreateInput{Title: "Launch", Notes: "site and docs", Priority: 2})
 
-	if _, err := runDispatch(t, tool, map[string]any{"action": "split", "id": e.ID, "parts": []map[string]string{{"title": "only one"}}}); !errors.Is(err, ErrInvalidArgs) {
+	if _, err := runDispatch(t, tool, map[string]any{"action": "triage", "id": e.ID, "project": "repo", "team": "Dev",
+		"parts": []map[string]string{{"title": "only one"}}}); !errors.Is(err, ErrInvalidArgs) {
 		t.Fatalf("one part err = %v", err)
 	}
-	out, err := runDispatch(t, tool, map[string]any{"action": "split", "id": e.ID, "parts": []map[string]string{{"title": "Site"}, {"title": "Docs", "notes": "API reference"}}})
-	if err != nil || !strings.Contains(out, "2 errands") {
+	if _, err := runDispatch(t, tool, map[string]any{"action": "triage", "id": e.ID, "project": "repo", "team": "Dev",
+		"parts": []map[string]string{{"title": "Site"}, {"title": "Docs", "team": "nobody"}}}); !errors.Is(err, ErrInvalidArgs) {
+		t.Fatalf("unknown part team err = %v", err)
+	}
+	if all, _ := st.List(ctx, errand.ListFilter{}); len(all) != 1 {
+		t.Fatalf("a rejected split wrote %d errands", len(all))
+	}
+
+	args := map[string]any{"action": "triage", "id": e.ID, "project": "Repo", "team": "dev",
+		"parts": []map[string]string{{"title": "Site", "notes": "landing page"}, {"title": "Docs", "notes": "API reference"}}}
+	out, err := runDispatch(t, tool, args)
+	if err != nil || !strings.Contains(out, "Split into 2 queued errands") {
 		t.Fatalf("split: %q, %v", out, err)
 	}
-	if got, _ := st.Get(ctx, e.ID); got.Status != errand.StatusCancelled {
+	if got, _ := st.Get(ctx, e.ID); got.Status != errand.StatusSplit {
 		t.Fatalf("parent status = %s", got.Status)
 	}
-	all, _ := st.List(ctx, errand.ListFilter{Statuses: []errand.Status{errand.StatusInbox}})
-	if len(all) != 2 {
-		t.Fatalf("children = %d", len(all))
+	parts, _ := st.Parts(ctx, e.ID)
+	if len(parts) != 2 {
+		t.Fatalf("parts = %d", len(parts))
 	}
-	for _, c := range all {
-		if c.ParentID != e.ID || c.Origin != errand.OriginAgent || c.Priority != 2 || !strings.Contains(c.Notes, "site and docs") {
-			t.Fatalf("child = %+v", c)
+	for _, c := range parts {
+		if c.Status != errand.StatusTodo || c.ProjectID != "repo" || c.TargetTeam != "Dev" || c.Priority != 2 || !strings.Contains(c.Notes, "site and docs") {
+			t.Fatalf("part = %+v", c)
 		}
 	}
-	// Parts are never split again.
-	if _, err := runDispatch(t, tool, map[string]any{"action": "split", "id": all[0].ID, "parts": []map[string]string{{"title": "a"}, {"title": "b"}}}); !errors.Is(err, ErrInvalidArgs) {
-		t.Fatalf("nested split err = %v", err)
+	// A retried pass gets the same parts back and writes nothing.
+	again, err := runDispatch(t, tool, args)
+	if err != nil || !strings.Contains(again, "Already split") || !strings.Contains(again, parts[0].ID) {
+		t.Fatalf("repeat: %q, %v", again, err)
+	}
+	if all, _ := st.List(ctx, errand.ListFilter{}); len(all) != 3 {
+		t.Fatalf("errands = %d after a repeated triage", len(all))
+	}
+	// The old action name still works.
+	other, _ := st.Create(ctx, errand.CreateInput{Title: "Two things"})
+	if _, err := runDispatch(t, tool, map[string]any{"action": "split", "id": other.ID, "project": "repo", "team": "Dev",
+		"parts": []map[string]string{{"title": "a"}, {"title": "b"}}}); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -8,6 +8,7 @@ export type ErrandStatus =
   | 'waiting_user'
   | 'takeover'
   | 'paused'
+  | 'split'
   | 'done'
   | 'cancelled'
 

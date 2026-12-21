@@ -815,3 +815,75 @@ func TestOpenAppliesPragmasToEveryConnection(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenMigratesErrandsToSplitStatus(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "errands-v30.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`
+		CREATE TABLE errands (
+			id TEXT PRIMARY KEY,
+			parent_id TEXT NOT NULL DEFAULT '',
+			title TEXT NOT NULL CHECK(length(trim(title)) > 0),
+			notes TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'inbox' CHECK(status IN
+				('inbox','todo','doing','blocked','waiting_user','takeover','paused','done','cancelled')),
+			priority INTEGER NOT NULL DEFAULT 0,
+			due_at TEXT,
+			project_id TEXT NOT NULL DEFAULT '',
+			target_team TEXT NOT NULL DEFAULT '',
+			session_id TEXT NOT NULL DEFAULT '',
+			base_ref TEXT NOT NULL DEFAULT '',
+			base_commit TEXT NOT NULL DEFAULT '',
+			branch TEXT NOT NULL DEFAULT '',
+			worktree_path TEXT NOT NULL DEFAULT '',
+			worktree_state TEXT NOT NULL DEFAULT 'none' CHECK(worktree_state IN ('none','ready','removed')),
+			source TEXT NOT NULL DEFAULT 'local',
+			external_id TEXT NOT NULL DEFAULT '',
+			external_url TEXT NOT NULL DEFAULT '',
+			source_state TEXT NOT NULL DEFAULT 'active' CHECK(source_state IN ('active','completed','removed')),
+			origin TEXT NOT NULL DEFAULT 'user' CHECK(origin IN ('user','sync','agent')),
+			lease_until TEXT,
+			stall_count INTEGER NOT NULL DEFAULT 0,
+			finished_at TEXT,
+			last_synced_at TEXT,
+			created_at TEXT NOT NULL DEFAULT (datetime('now')),
+			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+		);
+		CREATE UNIQUE INDEX idx_errands_source_ext ON errands(source, external_id) WHERE external_id != '';
+		INSERT INTO errands (id, title, status, source, external_id) VALUES ('e1', 'Launch', 'todo', 'gtasks', 't1');
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var status, ext string
+	if err := db.QueryRow(`SELECT status, external_id FROM errands WHERE id = 'e1'`).Scan(&status, &ext); err != nil {
+		t.Fatal(err)
+	}
+	if status != "todo" || ext != "t1" {
+		t.Fatalf("migrated row = %s / %s", status, ext)
+	}
+	if _, err := db.Exec(`UPDATE errands SET status = 'split' WHERE id = 'e1'`); err != nil {
+		t.Fatalf("split status after migration: %v", err)
+	}
+	// The source key is still unique.
+	if _, err := db.Exec(`INSERT INTO errands (id, title, source, external_id) VALUES ('e2', 'Dup', 'gtasks', 't1')`); err == nil {
+		t.Fatal("duplicate source key accepted after migration")
+	}
+	db.Close()
+	// Opening again leaves the rebuilt table alone.
+	again, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Close()
+}

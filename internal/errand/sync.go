@@ -194,14 +194,39 @@ func (s *Store) sourceGone(ctx context.Context, id, source, state, runID string)
 		return fmt.Errorf("errand store: source state: %w", err)
 	}
 	note := fmt.Sprintf("%s at %s", state, source)
-	if e.Status == StatusInbox || e.Status == StatusTodo {
-		_, err = s.Transition(ctx, id, StatusCancelled, ActorSync, note)
+	if err := s.closeUnstarted(ctx, e, note, runID); err != nil {
 		return err
 	}
-	if !e.Status.Terminal() {
+	// The parts of a split todo are the same work: the ones not started yet
+	// are cancelled, and the split errand closes once its parts have.
+	parts, err := s.Parts(ctx, id)
+	if err != nil {
+		return err
+	}
+	for i := range parts {
+		if parts[i].Status.Terminal() {
+			continue
+		}
+		if err := s.closeUnstarted(ctx, &parts[i], note+" (the errand this is part of)", runID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// closeUnstarted cancels an errand that has not started and only records the
+// note on one that has.
+func (s *Store) closeUnstarted(ctx context.Context, e *Errand, note, runID string) error {
+	if e.Status == StatusInbox || e.Status == StatusTodo {
+		_, err := s.Transition(ctx, e.ID, StatusCancelled, ActorSync, note)
+		return err
+	}
+	if e.Status == StatusSplit {
+		note += "; parts not started yet are cancelled"
+	} else if !e.Status.Terminal() {
 		note += "; the errand keeps its status"
 	}
-	_, err = s.AppendEvent(ctx, id, ActorSync, EventSync, note, runID)
+	_, err := s.AppendEvent(ctx, e.ID, ActorSync, EventSync, note, runID)
 	return err
 }
 

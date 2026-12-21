@@ -63,8 +63,8 @@ func (manageErrandsTool) Parameters() json.RawMessage {
     "due": {"type": "string", "description": "Due date as YYYY-MM-DD or RFC3339; 'none' clears it (add, update)."},
     "project": {"type": "string", "description": "Project id or exact name (add, update)."},
     "team": {"type": "string", "description": "Team that executes the errand (add, update)."},
-    "status": {"type": "string", "description": "set_status: target status. list: optional filter.",
-      "enum": ["inbox", "todo", "doing", "blocked", "waiting_user", "takeover", "paused", "done", "cancelled"]},
+    "status": {"type": "string", "description": "set_status: target status (split is set by the dispatcher only; cancelling a split errand cancels its open parts). list: optional filter.",
+      "enum": ["inbox", "todo", "doing", "blocked", "waiting_user", "takeover", "paused", "split", "done", "cancelled"]},
     "note": {"type": "string", "description": "Reason recorded with a status change (set_status)."},
     "comment": {"type": "string", "description": "Comment text (comment)."},
     "work_hours": {"type": "array", "items": {"type": "string"}, "description": "set_work_hours: windows like \"09:00-18:00\"; empty means all day."},
@@ -283,7 +283,15 @@ func (t *manageErrandsTool) get(ctx context.Context, a manageErrandsArgs) (any, 
 	for _, ev := range events {
 		lines = append(lines, eventLine{At: ev.At.Local().Format(time.DateTime), Actor: string(ev.Actor), Kind: ev.Kind, Body: ev.Body})
 	}
-	return map[string]any{"errand": summarizeErrand(e, true), "events": lines}, nil
+	out := map[string]any{"errand": summarizeErrand(e, true), "events": lines}
+	if parts, err := t.store.Parts(ctx, e.ID); err == nil && len(parts) > 0 {
+		summaries := make([]any, 0, len(parts))
+		for i := range parts {
+			summaries = append(summaries, summarizeErrand(&parts[i], false))
+		}
+		out["parts"] = summaries
+	}
+	return out, nil
 }
 
 func (t *manageErrandsTool) update(ctx context.Context, a manageErrandsArgs) (any, error) {

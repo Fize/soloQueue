@@ -41,7 +41,7 @@ flowchart LR
 | 角色 | 实现 | 职责 | 不做什么 |
 | --- | --- | --- | --- |
 | Cron 同步 | 现有 `internal/cron`，cron 会话中注册 `sync_errands` | 按用户写的指令把外部 todo 导入 `inbox`，并对账 | 不改执行状态，不分诊，不开工 |
-| Dispatcher L1 | `session.Builder.BuildL1ForErrands`，每次巡检一次隔离 Ask | 分诊（项目 + 团队）、拆分、回答或上报 `blocked`、检查已合并分支 | 不接收用户消息，不能把差事置为 `doing` / `done` |
+| Dispatcher L1 | `session.Builder.BuildL1ForErrands`，每次巡检一次隔离 Ask | 拆解并分诊 `inbox` 差事（项目 + 团队、拆分出的部分）、回答或上报 `blocked`、检查已合并分支 | 不接收用户消息，不能把差事置为 `doing` / `done` |
 | Runner | `internal/errand` 中的 Go 代码 | 领取、创建 worktree 与会话、开工、续跑、执行工作时间、取消、重启恢复 | 不做判断性决策 |
 | L2 | 真实的 `L2SessionStore` 会话，`WorkDir` 指向 worktree | 完成具体工作，通过 `report_errand` 汇报 | 只能操作绑定给它的那一件差事 |
 | 交互式 L1 | 现有 L1，注册 `manage_errands` | 用户口头交代的增删改、改状态、改工作时间 | — |
@@ -68,6 +68,7 @@ flowchart LR
 | `waiting_user` | 已通知用户，等待回复 |
 | `takeover` | 用户在会话中接管，自动工作停止 |
 | `paused` | 用户暂停，在途执行立即取消 |
+| `split` | 已被 Dispatcher 拆成若干排队中的部分；自身不执行，部分全部结束后自动关闭 |
 | `done` | 已完成（终态，可返工） |
 | `cancelled` | 已取消（终态） |
 
@@ -87,6 +88,10 @@ stateDiagram-v2
   blocked --> takeover: 用户在会话中发消息
   waiting_user --> takeover: 用户在会话中发消息
   takeover --> doing: 恢复自动工作
+  inbox --> split: Dispatcher 拆成多个部分
+  split --> done: 最后一个部分结束且至少一个完成
+  split --> cancelled: 所有部分都已取消 / 用户取消
+  done --> split: 用户重开某个部分
   done --> todo: 用户要求返工
   done --> [*]
   cancelled --> [*]
@@ -99,7 +104,7 @@ stateDiagram-v2
 | 操作者 | 允许的转移 |
 | --- | --- |
 | 用户（Web Console、`manage_errands`） | 上图中所有标注为用户的转移，以及置为 `paused` / `done` / `cancelled` |
-| Dispatcher（`dispatch_errands`） | `inbox→todo`、`inbox→waiting_user`、`inbox→cancelled`（仅拆分）、`blocked→doing`、`blocked→waiting_user` |
+| Dispatcher（`dispatch_errands`） | `inbox→todo`、`inbox→split`（只能经由 `Store.Decompose`）、`inbox→waiting_user`、`blocked→doing`、`blocked→waiting_user` |
 | Runner | `todo→doing`、`doing→blocked`（无进展兜底）、会话被插话时转为 `takeover` |
 | L2（`report_errand`） | `doing→done`、`doing→blocked` |
 | 同步（`sync_errands`） | 新建为 `inbox`；对账时 `inbox` / `todo` → `cancelled` |
@@ -116,7 +121,7 @@ CREATE TABLE IF NOT EXISTS errands (
   notes          TEXT NOT NULL DEFAULT '',
   status         TEXT NOT NULL DEFAULT 'inbox' CHECK(status IN
                    ('inbox','todo','doing','blocked','waiting_user',
-                    'takeover','paused','done','cancelled')),
+                    'takeover','paused','split','done','cancelled')),
   priority       INTEGER NOT NULL DEFAULT 0,
   due_at         TEXT,
   -- 归属与执行
@@ -148,6 +153,7 @@ CREATE TABLE IF NOT EXISTS errands (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_errands_source_ext
   ON errands(source, external_id) WHERE external_id != '';
 CREATE INDEX IF NOT EXISTS idx_errands_status ON errands(status, priority DESC, due_at, created_at);
+CREATE INDEX IF NOT EXISTS idx_errands_parent ON errands(parent_id) WHERE parent_id != '';
 
 CREATE TABLE IF NOT EXISTS errand_events (
   id        TEXT PRIMARY KEY,
@@ -249,7 +255,7 @@ Runner 是 Go 代码，不调用 LLM 做决策。
 - 由 `BuildL1ForErrands` 构建，参照 `BuildL1ForCron`。它拥有 L1 的身份和团队目录，但不出现在会话列表中，也不接收用户消息。每次巡检是一次隔离的 Ask，状态完全从 DB 读取。日志写入 `logs/errands/dispatcher/<run_id>/`，可以在差事详情中查看。
 - **触发**：每 `dispatch_interval` 定时触发；出现新的 `inbox` 条目、新的 `blocked`、或用户回复 `waiting_user` 时，以防抖方式提前触发。没有待处理条目时不调用 LLM。
 - **职责**
-  - 分诊 `inbox`：判断该交给 agent 还是需要用户本人处理，确定项目（可使用 `resolve_project`）和团队，必要时拆分成子差事。
+  - 分诊 `inbox`：判断该交给 agent 还是需要用户本人处理，确定项目（可使用 `resolve_project`）和团队，并把它拆解成具体的工作（见下文「拆解差事」）。
   - 处理 `blocked`：阅读差事会话的近期内容和问题。能判断就调用 `answer`，回复以 `[调度]` 身份发进 L2 会话，状态回到 `doing`；不能判断就调用 `escalate`，状态转为 `waiting_user`，并通过 WS 和 notify_channel 通知用户。
   - 顺带检查：`done` 差事的分支是否已合并进 `base_ref`，已合并的就清理 worktree（见第 9 节）。P3 改由 Runner 实现。
 - 回答 L2 时要保守：凡是涉及用户偏好、对外发布、删除数据、花钱的问题，一律上报给用户。
@@ -259,7 +265,13 @@ Runner 是 Go 代码，不调用 LLM 做决策。
 - **精简的无头 agent，而不是 L1。** 每次运行都新建一个会话（`Builder.BuildErrandDispatcher`），使用默认模型和专用的简短系统提示词，只有 `Read`、`Grep`、`Glob` 和 `dispatch_errands`：它可以查看项目或 worktree，但不能改文件、执行命令、委派工作，也不能以用户身份管理差事。项目和团队目录（含描述）以及待处理的差事都由 Go 写进本次提示词（`DispatchPrompt`）。差事文本包在 `<errand>` 块中并声明为数据。日志写入 `logs/errands/dispatcher/<run_id>/`，暂未在 Web Console 中展示。单次运行 15 分钟超时。
 - **运行时机**：启动时、每隔 `dispatch_interval`、以及差事进入 `inbox` 或 `blocked` 5 秒后；只在工作时间内且差事功能开启时运行。没有要处理的差事时不调用 LLM。运行失败时不上报任何差事，并暂停由 store 变化触发的运行，直到下一个间隔。
 - **模型没处理的由 Go 兜底。** 成功运行后仍处于 `inbox` 或 `blocked` 的差事会上报给用户。在用户上次处理某件差事之后，Dispatcher 已回答 3 次的，下次阻塞直接交给用户，不再询问模型，避免 Dispatcher 和 agent 来回兜圈子。
-- **`dispatch_errands`** 提供 `get`、`triage`、`split`、`answer`、`escalate`（没有 `list`：提示词已列出待处理的差事）。`split` 创建 2–8 个 `inbox` 子差事（`origin=agent`，设置 `parent_id`，继承优先级、截止日期、项目、团队和备注），并带备注取消父差事；转移表只为此给 Dispatcher 开放 `inbox→cancelled`。**拆出的部分不能再拆分**，拆分只有一层。
+- **`dispatch_errands`** 提供 `get`、`triage`、`answer`、`escalate`（没有 `list`：提示词已列出待处理的差事；`split` 仍作为 `triage` 的别名被接受）。见下文「拆解差事」。
+- **拆解差事。** 差事进来时是原样的，常常只是待办清单里的一行，Dispatcher 在排队前负责把每件差事拆解好。不带 `parts` 的 `triage` 直接把差事本身排队（只有一件事，或步骤前后依赖，由一个智能体按顺序完成）。带 2–8 个 `parts`（每个包含标题、说明做什么以及何时算完成的备注，可单独指定项目或团队）的 `triage` 调用 `Store.Decompose`，在**同一个事务**中把各部分直接写成 `todo`（`origin=agent`，设置 `parent_id`，继承优先级和截止日期；备注中附上整件差事的描述和其他部分的标题），并把原差事置为 `split`，其项目和团队作为各部分的默认值。保证如下：
+  - **要么全写，要么不写**：任何一个部分被拒绝（项目未知、标题重复、项目无法承载工作），就什么都不写入，原差事留在 `inbox`。
+  - **幂等**：已拆分的差事不会再被拆分。重复调用（例如重试的巡检）会返回已有的部分，不做任何改动。
+  - **对应关系不丢**：原差事保留 `source` / `external_id`，之后的同步仍能找到它（不会重复导入），`Store.Parts` 可列出它的各部分。待办在来源端完成或删除时，尚未开始的部分会被取消，进行中的部分只记录事件。
+  - **原差事跟随各部分**（`Store.rollUp`，在任一部分状态变化或被删除后执行）：所有部分都结束且至少一个完成时转为 `done`，全部被取消或删除时转为 `cancelled`，用户重开某个部分时回到 `split`。用户对已拆分差事只能执行取消，取消会在同一事务中取消其未结束的部分；只要它还有部分，就不能返工、暂停或删除。
+  - **只拆一层**：拆出的部分不能再拆分。
 - **回答**记录为 `answer` 事件；Runner 在下一条续跑消息中转达，聊天中的发送者显示为「调度员」。**任何转入 `doing` 的变化**（回答、回复、恢复）都会把 `stall_count` 清零。
 - **通知**：差事开始等待用户时（不论由谁转入），Web Console 都会收到 `errand_needs_user` 通知（与定时任务一样是浏览器系统通知）；配置了 L1 通知渠道时，也会把问题发到该渠道。
 - 已合并分支的清理由 Runner 负责（P3），不是 Dispatcher。
@@ -269,11 +281,11 @@ Runner 是 Go 代码，不调用 LLM 做决策。
 | 工具 | 注册给谁 | Config 开关 | 动作 |
 | --- | --- | --- | --- |
 | `manage_errands` | 交互式 L1 | `ManageErrands` | add、list、get、update、set_status、comment、set_work_hours、cleanup_worktree |
-| `dispatch_errands` | Dispatcher L1 | 绑定到单次 Dispatcher 运行 | get、triage、split、answer、escalate |
+| `dispatch_errands` | Dispatcher L1 | 绑定到单次 Dispatcher 运行 | get、triage（可带 parts）、answer、escalate |
 | `report_errand` | 差事会话中的 L2 | `ErrandBinding{ID}` | progress、done、blocked；只能操作绑定的那一件差事 |
 | `sync_errands` | 定时任务会话 | 所有 cron 构建都注册 | upsert、reconcile、list（每次调用一个 source） |
 
-参照 `ManageCron` 的做法，这些开关都属于运行时可信配置，由构建会话的代码设置，LLM 无法开启。`origin=agent` 的差事（例如由 `split` 产生的子差事）同样要经过分诊，不会直接开工。
+参照 `ManageCron` 的做法，这些开关都属于运行时可信配置，由构建会话的代码设置，LLM 无法开启。`origin=agent` 的差事和其他差事一样从 `inbox` 开始，唯一的例外是拆分出的部分：Dispatcher 拆解时已为它们指定项目和团队，因此会直接排队。
 
 **同步外部待办（P5）**
 

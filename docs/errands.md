@@ -41,7 +41,7 @@ flowchart LR
 | Role | Implementation | Responsibilities | Does not |
 | --- | --- | --- | --- |
 | Cron sync | existing `internal/cron`; `sync_errands` registered in cron sessions | import external todos into `inbox` per the user's instruction and reconcile | change execution state, triage, or start work |
-| Dispatcher L1 | `session.Builder.BuildL1ForErrands`; one isolated Ask per pass | triage (project + team), split, answer or escalate `blocked`, check merged branches | accept user messages; move errands to `doing` / `done` |
+| Dispatcher L1 | `session.Builder.BuildL1ForErrands`; one isolated Ask per pass | break `inbox` errands down and triage them (project + team, parts), answer or escalate `blocked`, check merged branches | accept user messages; move errands to `doing` / `done` |
 | Runner | Go code in `internal/errand` | claim, create worktree and session, kickoff, continue, enforce working hours, cancel, recover after restart | make judgment calls |
 | L2 | a real `L2SessionStore` session whose `WorkDir` is the worktree | do the work and report through `report_errand` | touch any errand other than the one bound to it |
 | Interactive L1 | existing L1 with `manage_errands` | create, edit, change status and working hours on the user's request | — |
@@ -68,6 +68,7 @@ flowchart LR
 | `waiting_user` | the user has been notified; waiting for a reply |
 | `takeover` | the user took over in the session; automatic work stopped |
 | `paused` | paused by the user; the in-flight turn is cancelled immediately |
+| `split` | broken by the Dispatcher into queued parts; it does no work itself and closes when its parts have |
 | `done` | finished (terminal; can be reopened for rework) |
 | `cancelled` | cancelled (terminal) |
 
@@ -87,6 +88,10 @@ stateDiagram-v2
   blocked --> takeover: user messages the session
   waiting_user --> takeover: user messages the session
   takeover --> doing: resume automatic work
+  inbox --> split: Dispatcher breaks it into parts
+  split --> done: last part closed, one done
+  split --> cancelled: all parts cancelled / user cancels
+  done --> split: user reopens a part
   done --> todo: user requests rework
   done --> [*]
   cancelled --> [*]
@@ -99,7 +104,7 @@ All transition rules live in one transition table in the store layer, checked by
 | Actor | Allowed transitions |
 | --- | --- |
 | User (Web Console, `manage_errands`) | every user transition in the diagram, plus moving to `paused` / `done` / `cancelled` |
-| Dispatcher (`dispatch_errands`) | `inbox→todo`, `inbox→waiting_user`, `inbox→cancelled` (split only), `blocked→doing`, `blocked→waiting_user` |
+| Dispatcher (`dispatch_errands`) | `inbox→todo`, `inbox→split` (only through `Store.Decompose`), `inbox→waiting_user`, `blocked→doing`, `blocked→waiting_user` |
 | Runner | `todo→doing`, `doing→blocked` (stall guard), `→takeover` when the user messages the session |
 | L2 (`report_errand`) | `doing→done`, `doing→blocked` |
 | Sync (`sync_errands`) | create as `inbox`; on reconcile `inbox` / `todo` → `cancelled` |
@@ -116,7 +121,7 @@ CREATE TABLE IF NOT EXISTS errands (
   notes          TEXT NOT NULL DEFAULT '',
   status         TEXT NOT NULL DEFAULT 'inbox' CHECK(status IN
                    ('inbox','todo','doing','blocked','waiting_user',
-                    'takeover','paused','done','cancelled')),
+                    'takeover','paused','split','done','cancelled')),
   priority       INTEGER NOT NULL DEFAULT 0,
   due_at         TEXT,
   -- ownership and execution
@@ -148,6 +153,7 @@ CREATE TABLE IF NOT EXISTS errands (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_errands_source_ext
   ON errands(source, external_id) WHERE external_id != '';
 CREATE INDEX IF NOT EXISTS idx_errands_status ON errands(status, priority DESC, due_at, created_at);
+CREATE INDEX IF NOT EXISTS idx_errands_parent ON errands(parent_id) WHERE parent_id != '';
 
 CREATE TABLE IF NOT EXISTS errand_events (
   id        TEXT PRIMARY KEY,
@@ -249,7 +255,7 @@ After each turn:
 - Built by `BuildL1ForErrands`, modeled on `BuildL1ForCron`. It has the L1 identity and team catalog but does not appear in the session list and accepts no user messages. Each pass is one isolated Ask and reads all state from the DB. Logs go to `logs/errands/dispatcher/<run_id>/` and are viewable from errand details.
 - **Triggers**: every `dispatch_interval`, and debounced early on a new `inbox` entry, a new `blocked`, or a user reply to `waiting_user`. With nothing to process, no LLM call is made.
 - **Responsibilities**
-  - Triage `inbox`: decide whether the agent should do it or the user must do it personally, choose the project (with `resolve_project`) and team, and split into child errands when needed.
+  - Triage `inbox`: decide whether the agent should do it or the user must do it personally, choose the project (with `resolve_project`) and team, and break it down into the pieces of work it asks for (see *Breaking errands down* below).
   - Handle `blocked`: read the recent session content and the question. If it can decide, call `answer` — the reply is sent into the L2 session as `[dispatcher]` and the errand returns to `doing`. Otherwise call `escalate`: the errand moves to `waiting_user` and the user is notified over WS and the notify_channel.
   - Housekeeping: check whether `done` errand branches have been merged into `base_ref`, and clean up their worktrees (section 9). Implemented in P3 by the Runner instead.
 - Answers to L2 must be conservative: anything involving user preference, external publication, data deletion, or spending money is escalated to the user.
@@ -259,7 +265,13 @@ After each turn:
 - **A lean headless agent, not the L1.** Each pass builds a fresh session (`Builder.BuildErrandDispatcher`) on the default model with its own short system prompt and only `Read`, `Grep`, `Glob` and `dispatch_errands`: it can look at a project or worktree but cannot change files, run commands, delegate, or manage errands as the user. The project and team catalog (with descriptions) and the errands to decide are in the pass prompt, built by Go (`DispatchPrompt`). Errand text is wrapped in `<errand>` blocks and declared data. Logs go to `logs/errands/dispatcher/<run_id>/`; they are not shown in the Web Console yet. A pass times out after 15 minutes.
 - **When it runs**: at start-up, every `dispatch_interval`, and 5 seconds after an errand enters `inbox` or `blocked`, within working hours and only while errands are enabled. With nothing to decide no LLM call is made. A failed pass escalates nothing and pauses store-triggered passes until the next interval.
 - **Go decides what the model leaves.** An errand still `inbox` or `blocked` after a successful pass is escalated to the user. After 3 Dispatcher answers since the user last acted on an errand, its next block goes to the user without asking the model, so the Dispatcher and the agent cannot talk in circles.
-- **`dispatch_errands`** offers `get`, `triage`, `split`, `answer` and `escalate` (no `list`: the prompt lists the work). `split` creates 2–8 `inbox` children (`origin=agent`, `parent_id` set, inheriting priority, due date, project, team and notes) and cancels the parent with a note; the transition table gives the Dispatcher `inbox→cancelled` for this alone. **A part is never split again**, which keeps splitting to one level.
+- **`dispatch_errands`** offers `get`, `triage`, `answer` and `escalate` (no `list`: the prompt lists the work; `split` is still accepted as another name for `triage`). See *Breaking errands down* below.
+- **Breaking errands down.** Errands arrive as they were written, often one line from a todo list, and the Dispatcher breaks each one down before it is queued. `triage` without `parts` queues the errand itself (one piece of work, or steps that build on each other, done by one agent in order). `triage` with 2–8 `parts` (each with a title, notes saying what to do and when it is finished, and optionally its own project or team) calls `Store.Decompose`, which in **one transaction** writes the parts straight into `todo` (`origin=agent`, `parent_id` set, inheriting priority and due date; their notes add the whole errand's description and the other parts' titles) and moves the errand to `split`, keeping its project and team as the defaults. The guarantees:
+  - **All or nothing**: a rejected part (unknown project, duplicate title, a project that cannot host work) writes nothing, and the errand stays in `inbox`.
+  - **Idempotent**: a split errand is never split again. Repeating the call, for example in a retried pass, returns the existing parts and changes nothing.
+  - **The link is kept**: the errand keeps its `source` / `external_id`, so a later sync still finds it (no re-import), and `Store.Parts` lists its parts. When the todo is completed or removed at the source, its parts that have not started are cancelled and the running ones only get an event.
+  - **The errand follows its parts** (`Store.rollUp`, run after every part changes status or is deleted): `done` once every part is closed and one of them is done, `cancelled` once all were cancelled or deleted, and back to `split` when the user reopens a part. The user can only cancel a split errand, which cancels its open parts in the same transaction; it cannot be reworked, paused or deleted while it has parts.
+  - **One level**: a part is never split again.
 - **Answers** are `answer` events; the Runner passes them on in its next continuation, shown in the chat with the sender "Dispatcher". **Any move into `doing`** (an answer, a reply, a resume) resets `stall_count`.
 - **Notification**: whenever an errand starts waiting for the user, whichever actor moved it, the Web Console gets an `errand_needs_user` notification (a browser system notification, like scheduled tasks) and the L1 notify channel gets the question when one is configured.
 - Merged-branch housekeeping is done by the Runner (P3), not the Dispatcher.
@@ -269,11 +281,11 @@ After each turn:
 | Tool | Registered for | Config switch | Actions |
 | --- | --- | --- | --- |
 | `manage_errands` | interactive L1 | `ManageErrands` | add, list, get, update, set_status, comment, set_work_hours, cleanup_worktree |
-| `dispatch_errands` | Dispatcher L1 | bound to one Dispatcher pass | get, triage, split, answer, escalate |
+| `dispatch_errands` | Dispatcher L1 | bound to one Dispatcher pass | get, triage (with optional parts), answer, escalate |
 | `report_errand` | L2 in an errand session | `ErrandBinding{ID}` | progress, done, blocked; only on the bound errand |
 | `sync_errands` | scheduled-task sessions | registered on every cron build | upsert, reconcile, list (one source per call) |
 
-Like `ManageCron`, these switches are trusted runtime configuration set by the code that builds the session; an LLM cannot turn them on. Errands with `origin=agent` (for example children produced by `split`) still go through triage and never start directly.
+Like `ManageCron`, these switches are trusted runtime configuration set by the code that builds the session; an LLM cannot turn them on. Errands with `origin=agent` start in `inbox` like any other, except the parts of a split errand: the Dispatcher assigned them while breaking the errand down, so they are queued at once.
 
 **Syncing external todos (P5)**
 

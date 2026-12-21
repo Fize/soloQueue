@@ -11,9 +11,10 @@ var transitions = map[Status]map[Status][]Actor{
 		StatusWaitingUser: {ActorDispatcher},
 		StatusPaused:      {ActorUser},
 		StatusDone:        {ActorUser},
-		// The Dispatcher cancels an errand only when it splits it into
-		// children; dispatch_errands offers no other way to cancel.
-		StatusCancelled: {ActorUser, ActorSync, ActorDispatcher},
+		StatusCancelled:   {ActorUser, ActorSync},
+		// Only Store.Decompose makes this change, writing the parts in the
+		// same transaction.
+		StatusSplit: {ActorDispatcher},
 	},
 	StatusTodo: {
 		StatusInbox:     {ActorUser},
@@ -61,8 +62,21 @@ var transitions = map[Status]map[Status][]Actor{
 		StatusDone:      {ActorUser},
 		StatusCancelled: {ActorUser},
 	},
+	// A split errand follows its parts (Store.rollUp): it is done once they
+	// have all closed and one of them is done, cancelled once they were all
+	// cancelled. Whoever closed the last part closes it. The user may cancel
+	// it outright, which cancels the parts still open.
+	StatusSplit: {
+		StatusDone:      {ActorUser, ActorAgent, ActorRunner, ActorDispatcher, ActorSync},
+		StatusCancelled: {ActorUser, ActorAgent, ActorRunner, ActorDispatcher, ActorSync},
+	},
 	StatusDone: {
 		StatusTodo: {ActorUser},
+		// Reopening a part reopens the errand it was split from.
+		StatusSplit: {ActorUser},
+	},
+	StatusCancelled: {
+		StatusSplit: {ActorUser},
 	},
 }
 

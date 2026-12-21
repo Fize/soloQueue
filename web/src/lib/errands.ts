@@ -22,6 +22,9 @@ export function sectionOf(status: ErrandStatus): ErrandSection {
       return 'inbox'
     case 'paused':
       return 'paused'
+    // A split errand is worked on through its parts.
+    case 'split':
+      return 'active'
     case 'done':
     case 'cancelled':
       return 'closed'
@@ -65,10 +68,22 @@ export const ACTION_TARGET: Record<ErrandAction, ErrandStatus> = {
   reopen: 'todo',
 }
 
-/** Status changes the user may make, mirroring the server's table and guards. */
-export function userActions(e: Errand): ErrandAction[] {
+/** Parts of an errand the Dispatcher split, in the order they were written. */
+export function partsOf(errands: Errand[], id: string): Errand[] {
+  return errands
+    .filter((e) => e.parent_id === id)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+}
+
+/**
+ * Status changes the user may make, mirroring the server's table and guards.
+ * `hasParts` marks an errand that was split: it follows its parts and is
+ * never reworked itself.
+ */
+export function userActions(e: Errand, hasParts = false): ErrandAction[] {
   const started = !!e.session_id
   const assigned = isAssigned(e)
+  if (hasParts && e.status !== 'split') return []
   switch (e.status) {
     case 'inbox':
       return [...(assigned ? (['queue'] as const) : []), 'pause', 'done', 'cancel']
@@ -93,6 +108,10 @@ export function userActions(e: Errand): ErrandAction[] {
     case 'paused':
       if (started) return ['resume', 'done', 'cancel']
       return [...(assigned ? (['queue'] as const) : []), 'done', 'cancel']
+    // Cancelling it cancels the parts still open; it closes by itself
+    // once they have.
+    case 'split':
+      return ['cancel']
     case 'done':
       return assigned ? ['reopen'] : []
     case 'cancelled':
@@ -100,8 +119,9 @@ export function userActions(e: Errand): ErrandAction[] {
   }
 }
 
-/** Running work cannot be deleted; pause or cancel it first. */
-export function canDelete(e: Errand): boolean {
+/** Running work cannot be deleted; pause or cancel it first. A split errand goes after its parts. */
+export function canDelete(e: Errand, hasParts = false): boolean {
+  if (hasParts || e.status === 'split') return false
   return e.status !== 'doing' && e.status !== 'blocked' && e.status !== 'takeover'
 }
 

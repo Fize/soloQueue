@@ -19,7 +19,7 @@ import (
 
 // schemaVersion is written to PRAGMA user_version as a marker that the
 // snapshot migration has completed.
-const schemaVersion = 30
+const schemaVersion = 31
 
 // DB wraps a shared *sql.DB together with a write mutex used to serialize
 // writes across all logical stores that share the same underlying SQLite
@@ -413,7 +413,7 @@ CREATE TABLE IF NOT EXISTS errands (
 	title TEXT NOT NULL CHECK(length(trim(title)) > 0),
 	notes TEXT NOT NULL DEFAULT '',
 	status TEXT NOT NULL DEFAULT 'inbox' CHECK(status IN
-		('inbox','todo','doing','blocked','waiting_user','takeover','paused','done','cancelled')),
+		('inbox','todo','doing','blocked','waiting_user','takeover','paused','split','done','cancelled')),
 	priority INTEGER NOT NULL DEFAULT 0,
 	due_at TEXT,
 	project_id TEXT NOT NULL DEFAULT '',
@@ -438,6 +438,7 @@ CREATE TABLE IF NOT EXISTS errands (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_errands_source_ext ON errands(source, external_id) WHERE external_id != '';
 CREATE INDEX IF NOT EXISTS idx_errands_status ON errands(status, priority DESC, due_at, created_at);
+CREATE INDEX IF NOT EXISTS idx_errands_parent ON errands(parent_id) WHERE parent_id != '';
 
 CREATE TABLE IF NOT EXISTS errand_events (
 	id TEXT PRIMARY KEY,
@@ -1111,6 +1112,11 @@ func (d *DB) migrate() error {
 		}
 	}
 
+	if err := migrateErrandSplitStatus(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
 	if err := migrateL1MemoryToGlobal(tx); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("migrate L1 memory to global scope: %w", err)
@@ -1145,4 +1151,63 @@ func tableHasColumn(tx *sql.Tx, table, column string) (bool, error) {
 		}
 	}
 	return false, rows.Err()
+}
+
+// migrateErrandSplitStatus adds 'split' to the errands status CHECK (v31).
+// SQLite cannot alter a CHECK constraint in place, so an older table is
+// rebuilt with its rows and indexes.
+func migrateErrandSplitStatus(tx *sql.Tx) error {
+	var errandsSQL string
+	if err := tx.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'errands'`).Scan(&errandsSQL); err != nil {
+		return fmt.Errorf("inspect errands schema: %w", err)
+	}
+	if strings.Contains(errandsSQL, "'split'") {
+		return nil
+	}
+	columns := `id, parent_id, title, notes, status, priority, due_at, project_id, target_team, session_id,
+		base_ref, base_commit, branch, worktree_path, worktree_state, source, external_id, external_url,
+		source_state, origin, lease_until, stall_count, finished_at, last_synced_at, created_at, updated_at`
+	if _, err := tx.Exec(`
+		DROP INDEX IF EXISTS idx_errands_source_ext;
+		DROP INDEX IF EXISTS idx_errands_status;
+		DROP INDEX IF EXISTS idx_errands_parent;
+		ALTER TABLE errands RENAME TO errands_v30;
+		CREATE TABLE errands (
+			id TEXT PRIMARY KEY,
+			parent_id TEXT NOT NULL DEFAULT '',
+			title TEXT NOT NULL CHECK(length(trim(title)) > 0),
+			notes TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'inbox' CHECK(status IN
+				('inbox','todo','doing','blocked','waiting_user','takeover','paused','split','done','cancelled')),
+			priority INTEGER NOT NULL DEFAULT 0,
+			due_at TEXT,
+			project_id TEXT NOT NULL DEFAULT '',
+			target_team TEXT NOT NULL DEFAULT '',
+			session_id TEXT NOT NULL DEFAULT '',
+			base_ref TEXT NOT NULL DEFAULT '',
+			base_commit TEXT NOT NULL DEFAULT '',
+			branch TEXT NOT NULL DEFAULT '',
+			worktree_path TEXT NOT NULL DEFAULT '',
+			worktree_state TEXT NOT NULL DEFAULT 'none' CHECK(worktree_state IN ('none','ready','removed')),
+			source TEXT NOT NULL DEFAULT 'local',
+			external_id TEXT NOT NULL DEFAULT '',
+			external_url TEXT NOT NULL DEFAULT '',
+			source_state TEXT NOT NULL DEFAULT 'active' CHECK(source_state IN ('active','completed','removed')),
+			origin TEXT NOT NULL DEFAULT 'user' CHECK(origin IN ('user','sync','agent')),
+			lease_until TEXT,
+			stall_count INTEGER NOT NULL DEFAULT 0,
+			finished_at TEXT,
+			last_synced_at TEXT,
+			created_at TEXT NOT NULL DEFAULT (datetime('now')),
+			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+		);
+		INSERT INTO errands (` + columns + `) SELECT ` + columns + ` FROM errands_v30;
+		DROP TABLE errands_v30;
+		CREATE UNIQUE INDEX idx_errands_source_ext ON errands(source, external_id) WHERE external_id != '';
+		CREATE INDEX idx_errands_status ON errands(status, priority DESC, due_at, created_at);
+		CREATE INDEX idx_errands_parent ON errands(parent_id) WHERE parent_id != '';
+	`); err != nil {
+		return fmt.Errorf("migrate errands v31: %w", err)
+	}
+	return nil
 }

@@ -30,8 +30,9 @@ func (dispatchErrandsTool) Name() string { return "dispatch_errands" }
 func (dispatchErrandsTool) Description() string {
 	return "Decide errands as the dispatcher. " +
 		"get: an errand with its full history. " +
-		"triage: assign an inbox errand to a project and team and queue it. " +
-		"split: replace an inbox errand by several independent parts, which are triaged later. " +
+		"triage: break an inbox errand down and queue it: with no parts the errand is queued as one piece of work for the project and team; " +
+		"with 2 to 8 parts it is split into that many queued errands, written all at once, and itself only tracks them. " +
+		"Repeating a triage of an errand that is already split changes nothing and returns its parts. " +
 		"answer: answer the question of a blocked errand so its agent continues. " +
 		"escalate: hand an inbox or blocked errand to the user with one clear question."
 }
@@ -40,17 +41,22 @@ func (dispatchErrandsTool) Parameters() json.RawMessage {
 	return json.RawMessage(`{
   "type": "object",
   "properties": {
-    "action": {"type": "string", "enum": ["get", "triage", "split", "answer", "escalate"]},
+    "action": {"type": "string", "enum": ["get", "triage", "answer", "escalate"]},
     "id": {"type": "string", "description": "Errand id."},
-    "project": {"type": "string", "description": "triage: project id or exact name."},
-    "team": {"type": "string", "description": "triage: team name."},
+    "project": {"type": "string", "description": "triage: project id or exact name; the default for every part."},
+    "team": {"type": "string", "description": "triage: team name; the default for every part."},
     "parts": {
       "type": "array",
-      "description": "split: 2 to 8 independent parts.",
+      "description": "triage: 2 to 8 independent pieces of work, each done in its own worktree and session at the same time as the others. Leave out for work that is one piece, however many steps it has.",
       "items": {
         "type": "object",
-        "properties": {"title": {"type": "string"}, "notes": {"type": "string"}},
-        "required": ["title"]
+        "properties": {
+          "title": {"type": "string", "description": "What this part delivers; distinct from the other parts."},
+          "notes": {"type": "string", "description": "What exactly to do and when it is finished."},
+          "project": {"type": "string", "description": "Only when this part belongs to another project."},
+          "team": {"type": "string", "description": "Only when another team should do this part."}
+        },
+        "required": ["title", "notes"]
       }
     },
     "text": {"type": "string", "description": "answer: the answer. escalate: the question for the user."}
@@ -59,19 +65,21 @@ func (dispatchErrandsTool) Parameters() json.RawMessage {
 }`)
 }
 
-type dispatchErrandsArgs struct {
-	Action  string `json:"action"`
-	ID      string `json:"id"`
+type dispatchPart struct {
+	Title   string `json:"title"`
+	Notes   string `json:"notes"`
 	Project string `json:"project"`
 	Team    string `json:"team"`
-	Parts   []struct {
-		Title string `json:"title"`
-		Notes string `json:"notes"`
-	} `json:"parts"`
-	Text string `json:"text"`
 }
 
-const maxSplitParts = 8
+type dispatchErrandsArgs struct {
+	Action  string         `json:"action"`
+	ID      string         `json:"id"`
+	Project string         `json:"project"`
+	Team    string         `json:"team"`
+	Parts   []dispatchPart `json:"parts"`
+	Text    string         `json:"text"`
+}
 
 func (t *dispatchErrandsTool) Execute(ctx context.Context, raw string) (string, error) {
 	if err := ctxErrOrNil(ctx); err != nil {
@@ -92,10 +100,9 @@ func (t *dispatchErrandsTool) Execute(ctx context.Context, raw string) (string, 
 	switch strings.ToLower(strings.TrimSpace(a.Action)) {
 	case "get":
 		return t.get(ctx, e)
-	case "triage":
-		return t.triage(ctx, e, a.Project, a.Team)
-	case "split":
-		return t.split(ctx, e, a)
+	// "split" is the name earlier passes used for a triage with parts.
+	case "triage", "split":
+		return t.triage(ctx, e, a)
 	case "answer":
 		if _, err := t.store.Answer(ctx, e.ID, errand.ActorDispatcher, a.Text, t.runID); err != nil {
 			return "", t.invalid(err)
@@ -123,17 +130,31 @@ func (t *dispatchErrandsTool) get(ctx context.Context, e *errand.Errand) (string
 	return string(out), nil
 }
 
-func (t *dispatchErrandsTool) triage(ctx context.Context, e *errand.Errand, projectRef, teamRef string) (string, error) {
+func (t *dispatchErrandsTool) triage(ctx context.Context, e *errand.Errand, a dispatchErrandsArgs) (string, error) {
+	// A repeated call, for example after a pass was retried, reports the
+	// split that already happened instead of failing or splitting again.
+	if parts, err := t.store.Parts(ctx, e.ID); err != nil {
+		return "", err
+	} else if len(parts) > 0 && e.ParentID == "" && e.Status != errand.StatusInbox {
+		return splitSummary("Already split; nothing changed", parts), nil
+	}
 	if e.Status != errand.StatusInbox {
 		return "", fmt.Errorf("%w: only inbox errands are triaged (it is %s)", ErrInvalidArgs, e.Status)
 	}
-	project, err := t.dir.Project(ctx, projectRef)
+	project, err := t.dir.Project(ctx, a.Project)
 	if err != nil {
 		return "", t.invalid(err)
 	}
-	team, err := t.dir.Team(ctx, teamRef)
+	team, err := t.dir.Team(ctx, a.Team)
 	if err != nil {
 		return "", t.invalid(err)
+	}
+	switch len(a.Parts) {
+	case 0:
+	case 1:
+		return "", fmt.Errorf("%w: one part is the errand itself; leave parts out to queue it as it is", ErrInvalidArgs)
+	default:
+		return t.decompose(ctx, e, project.ID, team, a.Parts)
 	}
 	if _, err := t.store.Update(ctx, e.ID, errand.UpdateInput{ProjectID: &project.ID, TargetTeam: &team}, errand.ActorDispatcher); err != nil {
 		return "", t.invalid(err)
@@ -144,49 +165,56 @@ func (t *dispatchErrandsTool) triage(ctx context.Context, e *errand.Errand, proj
 	return fmt.Sprintf("Queued for team %s in project %s.", team, project.Name), nil
 }
 
-func (t *dispatchErrandsTool) split(ctx context.Context, e *errand.Errand, a dispatchErrandsArgs) (string, error) {
-	if e.Status != errand.StatusInbox {
-		return "", fmt.Errorf("%w: only inbox errands are split (it is %s)", ErrInvalidArgs, e.Status)
-	}
-	// One level only: a model that keeps splitting the parts would grow
-	// the list without bound.
+func (t *dispatchErrandsTool) decompose(ctx context.Context, e *errand.Errand, projectID, team string, in []dispatchPart) (string, error) {
 	if e.ParentID != "" {
-		return "", fmt.Errorf("%w: this errand is already a part of a split; triage or escalate it", ErrInvalidArgs)
+		// One level only: a model that keeps splitting the parts would grow
+		// the list without bound.
+		return "", fmt.Errorf("%w: this errand is already a part of a split; queue it without parts or escalate it", ErrInvalidArgs)
 	}
-	if len(a.Parts) < 2 || len(a.Parts) > maxSplitParts {
-		return "", fmt.Errorf("%w: split needs 2 to %d parts", ErrInvalidArgs, maxSplitParts)
+	if len(in) > errand.MaxParts {
+		return "", fmt.Errorf("%w: split into at most %d parts", ErrInvalidArgs, errand.MaxParts)
 	}
-	for _, p := range a.Parts {
+	parts := make([]errand.Part, len(in))
+	for i, p := range in {
 		if strings.TrimSpace(p.Title) == "" {
 			return "", fmt.Errorf("%w: every part needs a title", ErrInvalidArgs)
 		}
-	}
-	titles := make([]string, 0, len(a.Parts))
-	for _, p := range a.Parts {
-		notes := strings.TrimSpace(p.Notes)
-		if e.Notes != "" {
-			notes = strings.TrimSpace(notes + "\n\nPart of \"" + e.Title + "\":\n" + e.Notes)
+		parts[i] = errand.Part{Title: p.Title, Notes: p.Notes}
+		if strings.TrimSpace(p.Project) != "" {
+			pp, err := t.dir.Project(ctx, p.Project)
+			if err != nil {
+				return "", t.invalid(fmt.Errorf("part %q: %w", p.Title, err))
+			}
+			parts[i].ProjectID = pp.ID
 		}
-		child, err := t.store.Create(ctx, errand.CreateInput{
-			Title:      strings.TrimSpace(p.Title),
-			Notes:      notes,
-			Priority:   e.Priority,
-			DueAt:      e.DueAt,
-			ProjectID:  e.ProjectID,
-			TargetTeam: e.TargetTeam,
-			ParentID:   e.ID,
-			Origin:     errand.OriginAgent,
-		})
-		if err != nil {
-			return "", t.invalid(err)
+		if strings.TrimSpace(p.Team) != "" {
+			tt, err := t.dir.Team(ctx, p.Team)
+			if err != nil {
+				return "", t.invalid(fmt.Errorf("part %q: %w", p.Title, err))
+			}
+			parts[i].TargetTeam = tt
 		}
-		titles = append(titles, child.Title)
 	}
-	note := "split into " + strings.Join(titles, "; ")
-	if _, err := t.store.Transition(ctx, e.ID, errand.StatusCancelled, errand.ActorDispatcher, note); err != nil {
+	_, written, created, err := t.store.Decompose(ctx, e.ID, errand.DecomposeInput{
+		ProjectID: projectID, TargetTeam: team, Parts: parts, RunID: t.runID,
+	})
+	if err != nil {
 		return "", t.invalid(err)
 	}
-	return fmt.Sprintf("Split into %d errands in the inbox; triage them next.", len(titles)), nil
+	if !created {
+		return splitSummary("Already split; nothing changed", written), nil
+	}
+	return splitSummary(fmt.Sprintf("Split into %d queued errands", len(written)), written), nil
+}
+
+func splitSummary(head string, parts []errand.Errand) string {
+	var b strings.Builder
+	b.WriteString(head)
+	b.WriteString(":\n")
+	for _, p := range parts {
+		fmt.Fprintf(&b, "- %s (id %s, %s, team %s)\n", p.Title, p.ID, p.Status, p.TargetTeam)
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // invalid turns a store rejection into an error the model can act on.

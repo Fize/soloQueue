@@ -507,12 +507,18 @@ func (s *Store) Transition(ctx context.Context, id string, to Status, actor Acto
 // transition optionally records an extra event (for example the comment that
 // caused a reply) in the same transaction.
 func (s *Store) transition(ctx context.Context, id string, to Status, actor Actor, note string, extra func(tx *sql.Tx, now time.Time) error) (*Errand, error) {
+	var from Status
+	var cancelled []Errand
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		e, err := getErrand(ctx, tx, id)
 		if err != nil {
 			return err
 		}
+		from = e.Status
 		if err := CanTransition(e, to, actor); err != nil {
+			return err
+		}
+		if cancelled, err = splitGuard(ctx, tx, e, to, actor); err != nil {
 			return err
 		}
 		if to == StatusTodo {
@@ -527,6 +533,9 @@ func (s *Store) transition(ctx context.Context, id string, to Status, actor Acto
 			if err := extra(tx, now); err != nil {
 				return err
 			}
+		}
+		if err := cancelParts(ctx, tx, cancelled, actor, now); err != nil {
+			return err
 		}
 		var finished any
 		if to.Terminal() {
@@ -549,12 +558,18 @@ func (s *Store) transition(ctx context.Context, id string, to Status, actor Acto
 	if err != nil {
 		return nil, err
 	}
+	for _, p := range cancelled {
+		s.publish(Change{ErrandID: p.ID, Status: p.Status, SessionID: p.SessionID})
+	}
 	e, err := s.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	s.publish(Change{ErrandID: e.ID, Status: e.Status, SessionID: e.SessionID})
-	return e, nil
+	if e.ParentID != "" && from.Terminal() != to.Terminal() {
+		s.rollUp(ctx, e.ParentID, actor)
+	}
+	return s.Get(ctx, id)
 }
 
 // AppendEvent records an event without changing status.
@@ -655,6 +670,12 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		switch e.Status {
 		case StatusDoing, StatusBlocked, StatusTakeover:
 			return fmt.Errorf("%w: pause or finish the errand before deleting it", ErrTransition)
+		case StatusSplit:
+			return fmt.Errorf("%w: cancel the errand, or finish its parts, before deleting it", ErrTransition)
+		}
+		// Its parts would lose the errand they belong to.
+		if hasParts(ctx, tx, id) {
+			return fmt.Errorf("%w: delete the parts of this errand first", ErrTransition)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM errand_events WHERE errand_id = ?`, id); err != nil {
 			return fmt.Errorf("errand store: delete events: %w", err)
@@ -669,6 +690,9 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	s.publish(Change{ErrandID: id, SessionID: deleted.SessionID, Deleted: true})
+	if !deleted.Status.Terminal() {
+		s.rollUp(ctx, deleted.ParentID, ActorUser)
+	}
 	return nil
 }
 

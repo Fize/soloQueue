@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { Errand } from '@/types'
-import { canDelete, errandSessionPath, gitActions, groupErrands, parseHoursInput, userActions } from './errands'
+import {
+  canDelete,
+  errandSessionPath,
+  gitActions,
+  groupErrands,
+  parseHoursInput,
+  partsOf,
+  sectionOf,
+  userActions,
+} from './errands'
 
 function errand(overrides: Partial<Errand>): Errand {
   return {
@@ -51,6 +60,31 @@ describe('userActions', () => {
     expect(userActions(errand({ ...assigned, status: 'takeover', session_id: 's1' }))[0]).toBe('resume')
     expect(userActions(errand({ ...assigned, status: 'done' }))).toEqual(['reopen'])
     expect(userActions(errand({ status: 'cancelled' }))).toEqual([])
+  })
+})
+
+describe('split errands', () => {
+  it('only lets the user cancel a split errand, and never rework or delete it', () => {
+    const split = errand({ ...assigned, status: 'split' })
+    expect(sectionOf('split')).toBe('active')
+    expect(userActions(split, true)).toEqual(['cancel'])
+    expect(canDelete(split, true)).toBe(false)
+    const closed = errand({ ...assigned, status: 'done' })
+    expect(userActions(closed, true)).toEqual([])
+    expect(canDelete(closed, true)).toBe(false)
+    expect(canDelete(closed)).toBe(true)
+  })
+
+  it('lists the parts of an errand in the order they were written', () => {
+    const parts = partsOf(
+      [
+        errand({ id: 'b', parent_id: 'p', created_at: '2026-12-02T00:00:00Z' }),
+        errand({ id: 'x' }),
+        errand({ id: 'a', parent_id: 'p', created_at: '2026-12-01T00:00:00Z' }),
+      ],
+      'p'
+    )
+    expect(parts.map((e) => e.id)).toEqual(['a', 'b'])
   })
 })
 
