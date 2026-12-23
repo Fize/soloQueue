@@ -259,12 +259,8 @@ func (l *Loader[T]) watchLoop(watcher *fsnotify.Watcher, stop <-chan struct{}, p
 			}
 			// Files may be truncated before their replacement contents are written.
 			// Let the write settle so a transient empty file cannot publish defaults.
-			timer := time.NewTimer(50 * time.Millisecond)
-			select {
-			case <-stop:
-				timer.Stop()
+			if !waitForQuiet(watcher, stop, path) {
 				return
-			case <-timer.C:
 			}
 			candidate, err := l.readCandidate(context.Background())
 			if err != nil {
@@ -294,6 +290,35 @@ func (l *Loader[T]) watchLoop(watcher *fsnotify.Watcher, stop <-chan struct{}, p
 			if onError != nil {
 				onError(err)
 			}
+		}
+	}
+}
+
+const (
+	settleQuiet = 100 * time.Millisecond // no events for this long: the write is done
+	settleMax   = 2 * time.Second        // reload anyway while a file keeps changing
+)
+
+// waitForQuiet waits until path has had no events for settleQuiet, so a file
+// written in several steps is read once it is complete. It reports false when
+// watching stopped.
+func waitForQuiet(watcher *fsnotify.Watcher, stop <-chan struct{}, path string) bool {
+	deadline := time.Now().Add(settleMax)
+	timer := time.NewTimer(settleQuiet)
+	defer timer.Stop()
+	for {
+		select {
+		case <-stop:
+			return false
+		case event, ok := <-watcher.Events:
+			if !ok {
+				return false
+			}
+			if event.Name == path {
+				timer.Reset(min(settleQuiet, time.Until(deadline)))
+			}
+		case <-timer.C:
+			return true
 		}
 	}
 }

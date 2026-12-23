@@ -2,6 +2,16 @@
 
 Notable changes are recorded here for each release in English and Simplified Chinese.
 
+## [Unreleased]
+
+### Fixed
+
+- A `settings.yaml` written in several steps is reloaded once the write is complete, instead of sometimes applying a half-written file.
+
+### 修复
+
+- 分多步写入的 `settings.yaml` 现在会等写入完成后再重新加载，不再偶尔应用只写了一半的文件。
+
 ## [0.6.0-rc.1] - 2026-12-23
 
 ### Added

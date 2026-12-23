@@ -484,13 +484,17 @@ func TestLoader_Watch_WaitsForInPlaceWriteToSettle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open settings: %v", err)
 	}
-	if _, err := file.WriteString("log:\n  level: "); err != nil {
-		t.Fatalf("write partial settings: %v", err)
-	}
-	select {
-	case settings := <-committed:
-		t.Fatalf("committed partial settings with log level %q", settings.Log.Level)
-	case <-time.After(20 * time.Millisecond):
+	// Together the steps take longer than the quiet period, so every write has
+	// to extend the wait.
+	for _, part := range []string{"# a\n", "# b\n", "# c\n", "# d\n", "# e\n", "log:\n  level: "} {
+		if _, err := file.WriteString(part); err != nil {
+			t.Fatalf("write partial settings: %v", err)
+		}
+		select {
+		case settings := <-committed:
+			t.Fatalf("committed partial settings with log level %q", settings.Log.Level)
+		case <-time.After(settleQuiet / 4):
+		}
 	}
 	if _, err := file.WriteString("debug\n"); err != nil {
 		t.Fatalf("finish settings: %v", err)
@@ -580,6 +584,14 @@ func TestLoader_Watch_InvalidYAMLReportsErrorAndKeepsLastValidSettings(t *testin
 	case <-time.After(200 * time.Millisecond):
 	}
 
+	// onChange runs before the settings are published, so wait for the commit.
+	committed := make(chan struct{}, 1)
+	loader.SetOnCommitted(func(Settings) {
+		select {
+		case committed <- struct{}{}:
+		default:
+		}
+	})
 	writeYAMLAtomically(t, path, map[string]any{
 		"log": map[string]any{"level": "error"},
 	})
@@ -589,9 +601,9 @@ func TestLoader_Watch_InvalidYAMLReportsErrorAndKeepsLastValidSettings(t *testin
 			break
 		}
 		select {
-		case <-changed:
+		case <-committed:
 		case <-deadline:
-			t.Fatalf("onChange not called after valid YAML restored; log level = %q", loader.Get().Log.Level)
+			t.Fatalf("settings not committed after valid YAML restored; log level = %q", loader.Get().Log.Level)
 		}
 	}
 }
