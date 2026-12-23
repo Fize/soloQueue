@@ -304,9 +304,19 @@ func TestTranscriptContinuesPendingAfterFinalCall(t *testing.T) {
 }
 
 func TestTranscriptCancelledIterationMatchesPersistedRow(t *testing.T) {
+	// Unbuffered, a cancellation can hit while an event is being forwarded;
+	// buffered, while events still wait to be read.
+	for _, buffer := range []int{0, 16} {
+		t.Run(fmt.Sprintf("buffer %d", buffer), func(t *testing.T) {
+			testCancelledIterationMatchesPersistedRow(t, buffer)
+		})
+	}
+}
+
+func testCancelledIterationMatchesPersistedRow(t *testing.T, buffer int) {
 	fake := &agenttest.FakeLLM{}
 	h := newTranscriptHarness(t, fake)
-	source := make(chan agent.AgentEvent)
+	source := make(chan agent.AgentEvent, buffer)
 	var sinkRef atomic.Value
 	h.session.askStreamHistory = func(ctx context.Context, _ *ctxwin.ContextWindow, _ string) (<-chan agent.AgentEvent, error) {
 		sinkRef.Store(iface.TranscriptSinkFromContext(ctx))

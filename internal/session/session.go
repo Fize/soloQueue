@@ -2927,6 +2927,48 @@ enqueued:
 			return clientCtx.Err() == nil && runwatch.CodeOf(cause) != runwatch.CodeCancelledByUser &&
 				(!errors.Is(cause, context.Canceled) || askCtx.Err() == nil || runwatch.CodeOf(cause) != "")
 		}
+		// trackOutput records streamed output for the partial flush. It runs
+		// before an event is forwarded: the live transcript already shows it, so
+		// a cancellation during forwarding must not drop it from history.
+		trackOutput := func(ev agent.AgentEvent) {
+			switch e := ev.(type) {
+			case agent.ContentDeltaEvent:
+				if firstAssistantOutputAt.IsZero() {
+					firstAssistantOutputAt = time.Now()
+				}
+				accContent.WriteString(e.Delta)
+				lastIter, lastIterSet = e.Iter, true
+			case agent.ReasoningDeltaEvent:
+				if firstAssistantOutputAt.IsZero() {
+					firstAssistantOutputAt = time.Now()
+				}
+				accReasoning.WriteString(e.Delta)
+				lastIter, lastIterSet = e.Iter, true
+			case agent.ToolExecStartEvent:
+				lastIter, lastIterSet = e.Iter, true
+			case agent.IterationDoneEvent:
+				lastIter, lastIterSet = e.Iter, true
+			}
+		}
+		// trackBuffered records output the agent emitted before a cancellation
+		// that is still waiting in srcCh. Output after an input boundary belongs
+		// to another request, so it stops there.
+		trackBuffered := func() {
+			for {
+				select {
+				case ev, ok := <-srcCh:
+					if !ok {
+						return
+					}
+					if _, boundary := ev.(agent.PendingInputStartedEvent); boundary {
+						return
+					}
+					trackOutput(ev)
+				default:
+					return
+				}
+			}
+		}
 		terminateContext := func() bool {
 			cause := context.Cause(askCtx)
 			if cause == nil {
@@ -2960,6 +3002,7 @@ enqueued:
 					ev = e
 				case <-askCtx.Done():
 					terminateContext()
+					trackBuffered()
 
 					s.logger.DebugContext(ctx, logger.CatApp, "askstream cancelled (read)",
 						"target_id", s.TargetID,
@@ -2977,6 +3020,7 @@ enqueued:
 					ev = e
 				case <-askCtx.Done():
 					terminateContext()
+					trackBuffered()
 
 					s.logger.DebugContext(ctx, logger.CatApp, "askstream cancelled (read)",
 						"target_id", s.TargetID,
@@ -3054,6 +3098,7 @@ enqueued:
 				}
 				return
 			}
+			trackOutput(ev)
 			if clientDisconnected {
 				select {
 				case out <- ev:
@@ -3066,6 +3111,7 @@ enqueued:
 					eventCount++
 				case <-askCtx.Done():
 					terminateContext()
+					trackBuffered()
 
 					s.logger.DebugContext(ctx, logger.CatApp, "askstream cancelled (write)",
 						"target_id", s.TargetID,
@@ -3093,22 +3139,6 @@ enqueued:
 				)
 				s.newTurnDone()
 				s.releaseFlight(flightID)
-			case agent.ContentDeltaEvent:
-				if firstAssistantOutputAt.IsZero() {
-					firstAssistantOutputAt = time.Now()
-				}
-				accContent.WriteString(e.Delta)
-				lastIter, lastIterSet = e.Iter, true
-			case agent.ReasoningDeltaEvent:
-				if firstAssistantOutputAt.IsZero() {
-					firstAssistantOutputAt = time.Now()
-				}
-				accReasoning.WriteString(e.Delta)
-				lastIter, lastIterSet = e.Iter, true
-			case agent.ToolExecStartEvent:
-				lastIter, lastIterSet = e.Iter, true
-			case agent.IterationDoneEvent:
-				lastIter, lastIterSet = e.Iter, true
 			case agent.DoneEvent:
 				finalContent = e.Content
 				finalReasoning = e.ReasoningContent
