@@ -717,15 +717,18 @@ func TestExecToolsWithAsync_MultipleAsyncTools(t *testing.T) {
 
 	a.execToolsWithAsync(context.Background(), 0, calls, out, cw)
 
-	// Wait for all async tasks to complete
-	time.Sleep(300 * time.Millisecond)
-
-	// Verify both tasks were invoked
-	mu.Lock()
-	if callCount != 2 {
-		t.Errorf("callCount = %d, want 2", callCount)
+	// Verify both tasks are invoked
+	invoked := func() int32 {
+		mu.Lock()
+		defer mu.Unlock()
+		return callCount
 	}
-	mu.Unlock()
+	for deadline := time.Now().Add(30 * time.Second); invoked() < 2 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	if n := invoked(); n != 2 {
+		t.Errorf("callCount = %d, want 2", n)
+	}
 }
 
 // ─── TestExecToolsWithAsync_MixedSyncAndAsync ────────────────────────────
