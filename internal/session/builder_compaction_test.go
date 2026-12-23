@@ -19,8 +19,9 @@ import (
 )
 
 type countingSessionCompactor struct {
-	calls atomic.Int32
-	block chan struct{} // optional: Compact waits until closed
+	calls   atomic.Int32
+	entered atomic.Bool   // set on entry, before waiting for block
+	block   chan struct{} // optional: Compact waits until closed
 }
 
 func TestBuildL2ProjectInstructionsAreInitialUserInputAcrossReplay(t *testing.T) {
@@ -158,6 +159,7 @@ func TestBuildL2ProjectInstructionsAreInitialUserInputAcrossReplay(t *testing.T)
 }
 
 func (c *countingSessionCompactor) Compact(ctx context.Context, _ []ctxwin.Message) (string, error) {
+	c.entered.Store(true)
 	if c.block != nil {
 		select {
 		case <-c.block:
@@ -265,9 +267,15 @@ func TestL1IdleCompressionDoesNotBlockReply(t *testing.T) {
 	workDir, cfg, rt := newBuilderRegistryTestHarness(t)
 	rt.SystemPrompt = "System"
 	rt.DefaultModel.ContextWindow = 1048576
-	rt.LLMClient = &agenttest.FakeLLM{Responses: []string{"reply"}}
 	release := make(chan struct{})
 	compactor := &countingSessionCompactor{block: release}
+	// Reply only once the compaction has taken its snapshot; a snapshot taken
+	// after the reply would rightly fold it into the summary.
+	rt.LLMClient = &agenttest.FakeLLM{Responses: []string{"reply"}, Hook: func(llmtypes.LLMRequest) {
+		for deadline := time.Now().Add(4 * time.Second); !compactor.entered.Load() && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+	}}
 	rt.Compactor = compactor
 	mgr := NewSessionManager(NewBuilder(rt, workDir, cfg, false).Build, nil)
 	mgr.SetIdleReaper(30*time.Minute, 200000)
