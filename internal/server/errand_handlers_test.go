@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -218,12 +219,20 @@ func TestTakeOverErrandOnUserInput(t *testing.T) {
 }
 
 func TestErrandGitActions(t *testing.T) {
+	// Set for the whole process: the merge endpoint commits too, and CI
+	// machines have no git identity.
+	for k, v := range map[string]string{
+		"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e.x",
+		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e.x",
+		"GIT_CONFIG_GLOBAL": os.DevNull,
+	} {
+		t.Setenv(k, v)
+	}
 	mux, st := newErrandMux(t)
 	ctx := context.Background()
 	run := func(dir string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(cmd.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@e.x", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@e.x", "GIT_CONFIG_GLOBAL=/dev/null")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v %s", args, err, out)

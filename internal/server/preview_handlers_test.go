@@ -21,7 +21,9 @@ func newPreviewMux(t *testing.T) (*Mux, *preview.Manager) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pm.Shutdown)
-	return NewMux(t.TempDir(), nil, WithPreviews(pm)), pm
+	mux := NewMux(t.TempDir(), nil, WithPreviews(pm))
+	t.Cleanup(func() { _ = mux.Close() })
+	return mux, pm
 }
 
 func TestPreviewHostsNeverReachConsole(t *testing.T) {
@@ -61,6 +63,7 @@ func TestPreviewHostsNeverReachConsole(t *testing.T) {
 
 	// Without a manager, preview hosts are still kept away from the console.
 	plain := NewMux(t.TempDir(), nil)
+	t.Cleanup(func() { _ = plain.Close() })
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	req.Host = "p-" + p.ID + ".example.com"
 	rec := httptest.NewRecorder()
@@ -154,6 +157,7 @@ func TestPreviewAPI(t *testing.T) {
 	}
 
 	none := NewMux(t.TempDir(), nil)
+	t.Cleanup(func() { _ = none.Close() })
 	rec = httptest.NewRecorder()
 	none.ServeHTTP(rec, newLocalhostRequest(http.MethodGet, "/api/previews", nil))
 	if rec.Code != http.StatusServiceUnavailable {

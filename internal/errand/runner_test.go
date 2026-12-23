@@ -281,6 +281,44 @@ func TestRunnerContinuationCarriesNewComments(t *testing.T) {
 	}
 }
 
+// On a coarse clock (Windows) events of one turn share a timestamp. A comment
+// must still reach the next turn, and progress must count only once.
+func TestRunnerOrdersEventsWithEqualTimestamps(t *testing.T) {
+	f := newRunnerFixture(t)
+	frozen := time.Now()
+	f.store.now = func() time.Time { return frozen }
+	f.runner.opts.Now = f.store.now
+	e := f.queued(t, "x")
+	f.host.onAsk = func(n int, turn Turn) error {
+		ctx := context.Background()
+		if n > 10 { // the stall guard failed; end the loop
+			_, err := f.store.Transition(ctx, turn.ErrandID, StatusCancelled, ActorUser, "")
+			return err
+		}
+		if n > 0 {
+			return nil
+		}
+		if _, err := f.store.Comment(ctx, turn.ErrandID, ActorUser, "please also update the docs"); err != nil {
+			return err
+		}
+		_, err := f.store.AppendEvent(ctx, turn.ErrandID, ActorAgent, EventProgress, "step", "")
+		return err
+	}
+	f.runOnce()
+
+	if got := f.get(t, e.ID); got.Status != StatusBlocked {
+		t.Fatalf("status = %s", got.Status)
+	}
+	if n := f.host.turnCount(); n != 1+f.set.StallRounds {
+		t.Fatalf("turns = %d, want %d", n, 1+f.set.StallRounds)
+	}
+	for i, turn := range f.host.turns[1:] {
+		if got := strings.Contains(turn.Prompt, "please also update the docs"); got != (i == 0) {
+			t.Errorf("continuation %d carries the comment = %v", i+1, got)
+		}
+	}
+}
+
 func TestRunnerResumesExistingSessionAfterRestart(t *testing.T) {
 	f := newRunnerFixture(t)
 	e := f.queued(t, "x")
