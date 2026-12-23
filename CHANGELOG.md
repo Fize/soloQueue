@@ -2,13 +2,13 @@
 
 Notable changes are recorded here for each release in English and Simplified Chinese.
 
-## [Unreleased]
+## [0.6.0-rc.1] - 2026-12-23
 
 ### Added
 
 - Learned rules: standing instructions you give the assistant in conversation ("from now on…", "never…") are saved by the assistant with the new `ManageRule` tool to `persona/global/learned.md` and sent with every turn, instead of going to long-term memory where they only apply when recalled. A change is accepted only when it quotes your latest message in a direct conversation, so tool output, web pages, team reports, group chats and scheduled runs cannot change rules. Every change keeps the previous version; Custom Rules marks the file as assistant-maintained and can undo the last change.
 
-- Errands (first part): a short list of work you hand to agents, at **Errands** in the sidebar. Add, edit, queue, pause, cancel and comment on errands there or by asking the assistant (new `manage_errands` tool), and set the working hours automatic work will respect. Every errand needs a project (a git repository) and a team before it can be queued. Running errands automatically arrives in a later release; this release stores the list, enforces the allowed status changes and keeps the page in sync live.
+- Errands: a short list of work you hand to agents, at **Errands** in the sidebar. Add, edit, queue, pause, cancel and comment on errands there or by asking the assistant (new `manage_errands` tool), and set the working hours automatic work will respect. Every errand needs a project (a git repository) and a team before it can be queued. The page stays in sync live.
 - Errands now run automatically when **Errands → enabled** is on and within working hours. Each errand works in its own git worktree and branch (`errand/<id>-<title>`) forked from the project's current branch, in a normal session you can open, watch live and type into. The agent reports progress, asks a question when it is blocked (answer by commenting on the errand), and can only finish once its work is committed; the branch is kept for you to review and merge. Errands that make no progress for several turns are marked blocked. Messages sent by the errand show as "Errand" in the chat and do not move the session to the top of the list.
 - Stepping into an errand: sending a message in an errand's session, or pressing Stop, pauses automatic work at once and hands the session to you; a bar above the chat shows what the errand is doing and resumes automatic work in one click, restating the task so the agent picks it up again. From the errand's details you can merge its branch into the base branch, push it, or remove its worktree (the branch is kept). Worktrees are removed automatically once their branch is merged, and seven days after an errand is cancelled. Projects gain an optional worktree setup command (for example `pnpm install`) run in each new errand worktree; its output files must be gitignored. Errands that keep repeating the same progress or claim to be done with uncommitted work are now marked blocked instead of running on.
 - A dispatcher now looks after errands in the background while automatic work is on: it assigns new inbox errands to a project and team (or splits a large one into parts), answers questions the working agent gets stuck on, and asks you only when it cannot decide or the question is yours to answer (publishing, deleting data, spending money, your preferences). You get a notification and, when configured, a message on the assistant's notification channel whenever an errand needs you; reply by commenting on the errand. The dispatcher can only read project files and decide errands, never change code.
@@ -32,11 +32,15 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - Scheduled task, errand and delegation prompts are no longer treated as commands: a scheduled task whose prompt is `/compact` used to compact the session. `/clear` and `/compact` sent while the session is busy are now refused instead of queued.
 - Scheduled tasks have a **Send result to message channel** setting that controls whether each run's result is pushed to WeChat or QQ. New one-time tasks have it on and new recurring tasks have it off, unless you or the assistant (`manage_cron`'s `notify`) set it; existing tasks keep sending as before. Web Console notifications and run history are unaffected. A bell next to the task title marks tasks that send.
 
+### Fixed
+
+- Stopping a reply no longer loses its last words: text already shown on screen could be missing after a reload.
+
 ### 新增
 
 - 新增“习得规则”：你在对话中提出的长期要求（“以后……”“不要再……”）由助手通过新的 `ManageRule` 工具写入 `persona/global/learned.md`，每轮都随提示词生效；不再存进长期记忆、只在被检索到时才起作用。只有引用了你在私聊中最新一条消息原文的修改才会被接受，因此工具输出、网页、团队汇报、群聊和定时任务都无法修改规则。每次修改都保留上一版本；「自定义规则」会把该文件标记为助手维护，并支持撤销上次修改。
 
-- 差事（第一部分）：交给智能体去做的工作清单，位于侧边栏「差事」。可以在页面上或让助手（新的 `manage_errands` 工具）新增、编辑、排队、暂停、取消差事并留言，也可以设置自动工作要遵守的工作时间。每件差事都要先指定项目（git 仓库）和团队才能排队。自动执行将在后续版本提供；本版本负责保存清单、校验允许的状态变化，并实时同步页面。
+- 差事：交给智能体去做的工作清单，位于侧边栏「差事」。可以在页面上或让助手（新的 `manage_errands` 工具）新增、编辑、排队、暂停、取消差事并留言，也可以设置自动工作要遵守的工作时间。每件差事都要先指定项目（git 仓库）和团队才能排队。页面会实时同步。
 - 打开「差事 → 启用」后，差事会在工作时间内自动执行。每件差事都在从项目当前分支分出的独立 git worktree 和分支（`errand/<id>-<标题>`）中工作，所在的会话与普通会话一样，可以打开实时查看，也可以随时插话。智能体会汇报进展，遇到阻塞时提出问题（在差事上留言即可回答），且只有提交了全部改动才能完成；分支会保留，由你审阅后合并。连续多轮没有进展的差事会被标记为阻塞。差事发送的消息在聊天中显示为「差事」，也不会把会话顶到列表最前面。
 - 介入差事：在差事的会话中发消息或按下 Stop，会立即暂停自动工作，把会话交给你；聊天上方的状态条显示差事在做什么，一键即可恢复自动工作，恢复时会重述任务，让智能体接着完成。在差事详情中可以把分支合并进基础分支、推送分支或删除 worktree（分支保留）。分支被合并后，以及差事取消七天后，worktree 会被自动删除。项目新增可选的 worktree 初始化命令（例如 `pnpm install`），在每个新建的差事 worktree 中执行；它生成的文件必须被 gitignore。反复报告同样进展、或在有未提交改动时声称完成的差事，现在会被标记为阻塞，而不是一直运行下去。
 - 开启自动工作后，调度员会在后台照看差事：把新进入 inbox 的差事分配给项目和团队（或把大的差事拆成几部分），回答执行中的智能体卡住的问题，只有在它无法判断、或问题需要你本人决定（发布、删除数据、花钱、个人偏好）时才询问你。每当有差事需要你，你会收到通知；配置了通知渠道时，助手的通知渠道也会收到消息。在差事上留言即可回复。调度员只能读取项目文件和处理差事，不会修改代码。
@@ -59,6 +63,10 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - 微信、企业微信和 Telegram 中，不在白名单里的用户现在也能用 `/myid` 查到自己的 ID（QQ 原本就支持），以便交给管理员添加；他们的其他消息仍会被忽略。
 - 定时任务、差事和委派的提示词不再被当作命令：此前提示词为 `/compact` 的定时任务会压缩会话。会话忙时发送的 `/clear`、`/compact` 现在会被拒绝，而不是进入排队。
 - 定时任务新增「推送结果到消息渠道」设置，控制每次执行的结果是否推送到微信或 QQ。除非你或助手（`manage_cron` 的 `notify` 参数）另行指定，新建的一次性任务默认开启、周期任务默认关闭；已有的任务保持原来的推送。Web Console 的通知和执行历史不受影响。会推送的任务在标题旁显示铃铛图标。
+
+### 修复
+
+- 停止回复时不再丢失最后几个字：此前屏幕上已显示的文字，刷新后可能会缺失。
 
 ## [0.5.0] - 2026-12-11
 
