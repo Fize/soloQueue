@@ -94,7 +94,13 @@ func (w *Worktrees) Merge(ctx context.Context, e *Errand, repoDir string) (strin
 	}
 	msg := fmt.Sprintf("Merge errand: %s\n\nBranch %s", e.Title, e.Branch)
 	if _, err := git(ctx, repoDir, "merge", "--no-ff", "--no-edit", "-m", msg, e.Branch); err != nil {
+		// Unmerged paths are what tells a conflict from a merge git refused
+		// to make, for example because no committer identity is configured.
+		unmerged, lerr := git(ctx, repoDir, "ls-files", "--unmerged")
 		_, _ = git(ctx, repoDir, "merge", "--abort")
+		if lerr == nil && unmerged == "" {
+			return "", fmt.Errorf("%w: git could not merge %s into %s: %v", ErrInvalid, e.Branch, e.BaseRef, err)
+		}
 		return "", fmt.Errorf("%w: %s cannot be merged into %s automatically; resolve it in the errand session (for example, ask the agent to rebase onto %s) and merge again", ErrMergeConflict, e.Branch, e.BaseRef, e.BaseRef)
 	}
 	return git(ctx, repoDir, "rev-parse", "HEAD")

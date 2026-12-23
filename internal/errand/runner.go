@@ -538,7 +538,12 @@ func (r *Runner) turn(ctx context.Context, e *Errand, first bool, s RunnerSettin
 	if first {
 		kind = "brief"
 	}
-	start := r.opts.Now()
+	before, err := r.opts.Store.ListEvents(ctx, e.ID, 0)
+	if err != nil {
+		r.log.Warn("errand: list events", "errand", e.ID, "err", err)
+		r.backoff(e.ID, busyRetryDelay)
+		return false
+	}
 	err = r.opts.Host.Ask(ctx, Turn{
 		ErrandID:      e.ID,
 		SessionID:     e.SessionID,
@@ -564,7 +569,7 @@ func (r *Runner) turn(ctx context.Context, e *Errand, first bool, s RunnerSettin
 		r.clearBackoff(e.ID)
 		return false
 	}
-	progressed := r.progressSince(ctx, e.ID, start)
+	progressed := r.progressSince(ctx, e.ID, len(before))
 	stall := cur.StallCount + 1
 	if progressed {
 		stall = 0
@@ -586,21 +591,21 @@ func (r *Runner) turn(ctx context.Context, e *Errand, first bool, s RunnerSettin
 }
 
 // progressSince reports whether the agent made real progress in the turn
-// that started at since: it reported something never reported before, and
-// did not have a "done" rejected. Repeating an earlier summary, or claiming
-// to be done with uncommitted work, does not reset the stall guard.
-func (r *Runner) progressSince(ctx context.Context, id string, since time.Time) bool {
+// that started after the first n events: it reported something never reported
+// before, and did not have a "done" rejected. Repeating an earlier summary, or
+// claiming to be done with uncommitted work, does not reset the stall guard.
+func (r *Runner) progressSince(ctx context.Context, id string, n int) bool {
 	events, err := r.opts.Store.ListEvents(ctx, id, 0)
 	if err != nil {
 		return false
 	}
 	seen := map[string]bool{}
 	progressed := false
-	for _, ev := range events {
+	for i, ev := range events {
 		if ev.Actor != ActorAgent {
 			continue
 		}
-		inTurn := !ev.At.Before(since)
+		inTurn := i >= n
 		switch {
 		case ev.Kind == EventProgress:
 			body := strings.TrimSpace(ev.Body)
@@ -646,7 +651,7 @@ func briefPrompt(e *Errand, events []Event) string {
 	var b strings.Builder
 	b.WriteString("You have been assigned an errand. Work on it autonomously until it is finished.\n\n")
 	writeTask(&b, e)
-	if comments := commentsAfter(events, time.Time{}); comments != "" {
+	if comments := formatComments(events); comments != "" {
 		fmt.Fprintf(&b, "\nComments so far:\n%s", comments)
 	}
 	b.WriteString("\n")
@@ -666,13 +671,13 @@ func writeTask(b *strings.Builder, e *Errand) {
 
 func continuationPrompt(e *Errand, events []Event) string {
 	var b strings.Builder
-	since := lastDispatch(events)
-	if resumedByUser(events, since) {
+	recent := sinceLastDispatch(events)
+	if resumedByUser(recent) {
 		// Stopping a turn removes it from the conversation, possibly the brief
 		// itself, so the task is restated in full.
 		b.WriteString("The user stepped into this session and has now handed it back. Continue the errand autonomously, taking the conversation above into account.\n\n")
 		writeTask(&b, e)
-		if comments := commentsAfter(events, since); comments != "" {
+		if comments := formatComments(recent); comments != "" {
 			fmt.Fprintf(&b, "\nNew comments and answers since the last message:\n%s", comments)
 		}
 		b.WriteString("\n")
@@ -680,7 +685,7 @@ func continuationPrompt(e *Errand, events []Event) string {
 		return b.String()
 	}
 	fmt.Fprintf(&b, "Continue the errand \"%s\".\n", e.Title)
-	if comments := commentsAfter(events, since); comments != "" {
+	if comments := formatComments(recent); comments != "" {
 		fmt.Fprintf(&b, "\nNew comments and answers since the last message:\n%s", comments)
 	}
 	b.WriteString("\nIf the work is finished, commit everything and call report_errand with action \"done\". ")
@@ -719,12 +724,9 @@ func (r *Runner) sender(ctx context.Context, id string, first bool) string {
 	if err != nil {
 		return runnerSender
 	}
-	since := lastDispatch(events)
-	for i := len(events) - 1; i >= 0; i-- {
-		ev := events[i]
-		if !ev.At.After(since) {
-			break
-		}
+	recent := sinceLastDispatch(events)
+	for i := len(recent) - 1; i >= 0; i-- {
+		ev := recent[i]
 		if ev.Kind == EventAnswer || ev.Kind == EventComment {
 			if ev.Actor == ActorDispatcher {
 				return dispatcherSender
@@ -735,22 +737,25 @@ func (r *Runner) sender(ctx context.Context, id string, first bool) string {
 	return runnerSender
 }
 
-func lastDispatch(events []Event) time.Time {
-	var t time.Time
-	for _, ev := range events {
+// sinceLastDispatch returns the events recorded after the last Runner message,
+// or all of them when nothing was sent yet. It goes by position rather than
+// time: on a coarse clock (Windows) consecutive events share a timestamp.
+func sinceLastDispatch(events []Event) []Event {
+	for i := len(events) - 1; i >= 0; i-- {
+		ev := events[i]
 		if ev.Kind == EventDispatch && ev.Actor == ActorRunner && strings.HasPrefix(ev.Body, "sent ") {
-			t = ev.At
+			return events[i+1:]
 		}
 	}
-	return t
+	return events
 }
 
 // resumedByUser reports whether the user stopped automatic work (takeover or
-// pause) and handed it back since the last Runner message. Stopping cancels
-// the turn in flight, and a cancelled turn is dropped from the conversation.
-func resumedByUser(events []Event, since time.Time) bool {
+// pause) and handed it back in events. Stopping cancels the turn in flight,
+// and a cancelled turn is dropped from the conversation.
+func resumedByUser(events []Event) bool {
 	for _, ev := range events {
-		if ev.Kind != EventStatus || ev.Actor != ActorUser || !ev.At.After(since) {
+		if ev.Kind != EventStatus || ev.Actor != ActorUser {
 			continue
 		}
 		for _, from := range []Status{StatusTakeover, StatusPaused} {
@@ -762,13 +767,10 @@ func resumedByUser(events []Event, since time.Time) bool {
 	return false
 }
 
-// commentsAfter lists user comments and answers newer than since.
-func commentsAfter(events []Event, since time.Time) string {
+// formatComments lists the comments and answers in events.
+func formatComments(events []Event) string {
 	var b strings.Builder
 	for _, ev := range events {
-		if ev.At.Before(since) || (!since.IsZero() && ev.At.Equal(since)) {
-			continue
-		}
 		if ev.Kind != EventComment && ev.Kind != EventAnswer {
 			continue
 		}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -168,16 +170,49 @@ func TestRemoveKeepsDirtyWorktreeUnlessForced(t *testing.T) {
 	}
 }
 
+// A merge git refuses to make is not a conflict: telling the user to rebase
+// would hide the missing identity.
+func TestMergeWithoutGitIdentityIsNotAConflict(t *testing.T) {
+	repo := newRepo(t)
+	ctx := context.Background()
+	w := NewWorktrees(t.TempDir())
+	e := startedErrand(t, w, repo)
+	before := mustGit(t, repo, "rev-parse", "HEAD")
+
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"} {
+		t.Setenv(k, "") // registers the restore
+		os.Unsetenv(k)
+	}
+	mustGit(t, repo, "config", "user.useConfigOnly", "true")
+
+	_, err := w.Merge(ctx, e, repo)
+	if !errors.Is(err, ErrInvalid) || errors.Is(err, ErrMergeConflict) || !strings.Contains(err.Error(), "user.email") {
+		t.Fatalf("err = %v", err)
+	}
+	if head := mustGit(t, repo, "rev-parse", "HEAD"); head != before {
+		t.Fatal("main moved")
+	}
+	if status := mustGit(t, repo, "status", "--porcelain", "--untracked-files=no"); status != "" {
+		t.Fatalf("checkout left dirty: %s", status)
+	}
+}
+
 func TestRunSetup(t *testing.T) {
+	// The setup command is written for the platform shell.
+	ok, broken := "echo installing && touch ready.txt", "echo broken >&2; exit 3"
+	if runtime.GOOS == "windows" {
+		ok = "echo installing; New-Item -ItemType File ready.txt | Out-Null"
+		broken = "[Console]::Error.WriteLine('broken'); exit 3"
+	}
 	dir := t.TempDir()
-	out, err := RunSetup(context.Background(), dir, "echo installing && touch ready.txt")
+	out, err := RunSetup(context.Background(), dir, ok)
 	if err != nil || out == "" {
 		t.Fatalf("setup: %q, %v", out, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ready.txt")); err != nil {
 		t.Fatal("setup did not run in the worktree")
 	}
-	if out, err := RunSetup(context.Background(), dir, "echo broken >&2; exit 3"); err == nil || out == "" {
+	if out, err := RunSetup(context.Background(), dir, broken); err == nil || !strings.Contains(out, "broken") {
 		t.Fatalf("failing setup: %q, %v", out, err)
 	}
 }
