@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -295,15 +296,18 @@ func (l *Loader[T]) watchLoop(watcher *fsnotify.Watcher, stop <-chan struct{}, p
 }
 
 const (
-	settleQuiet = 100 * time.Millisecond // no events for this long: the write is done
+	settleQuiet = 100 * time.Millisecond // unchanged for this long: the write is done
 	settleMax   = 2 * time.Second        // reload anyway while a file keeps changing
 )
 
-// waitForQuiet waits until path has had no events for settleQuiet, so a file
-// written in several steps is read once it is complete. It reports false when
-// watching stopped.
+// waitForQuiet waits until path has had no events and the same contents for
+// settleQuiet, so a file written in several steps is read once it is complete.
+// Events alone are not enough: Windows may not report writes to a file that is
+// still open. It reports false when watching stopped.
 func waitForQuiet(watcher *fsnotify.Watcher, stop <-chan struct{}, path string) bool {
 	deadline := time.Now().Add(settleMax)
+	// An unreadable or missing file counts as empty.
+	last, _ := os.ReadFile(path)
 	timer := time.NewTimer(settleQuiet)
 	defer timer.Stop()
 	for {
@@ -318,7 +322,12 @@ func waitForQuiet(watcher *fsnotify.Watcher, stop <-chan struct{}, path string) 
 				timer.Reset(min(settleQuiet, time.Until(deadline)))
 			}
 		case <-timer.C:
-			return true
+			data, _ := os.ReadFile(path)
+			if bytes.Equal(data, last) || !time.Now().Before(deadline) {
+				return true
+			}
+			last = data
+			timer.Reset(min(settleQuiet, time.Until(deadline)))
 		}
 	}
 }

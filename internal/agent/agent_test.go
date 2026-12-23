@@ -619,18 +619,22 @@ func TestAgent_Submit_ReturnsAfterEnqueue(t *testing.T) {
 	block := make(chan struct{})
 	defer close(block)
 
-	start := time.Now()
-	err := a.Submit(context.Background(), func(ctx context.Context) error {
-		<-block
-		return nil
-	})
-	elapsed := time.Since(start)
-
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-	if elapsed > 2*time.Second {
-		t.Errorf("Submit waited for fn; elapsed = %v", elapsed)
+	// fn stays blocked until the test ends, so Submit returning at all proves
+	// it did not wait; the timeout only bounds a failure.
+	returned := make(chan error, 1)
+	go func() {
+		returned <- a.Submit(context.Background(), func(ctx context.Context) error {
+			<-block
+			return nil
+		})
+	}()
+	select {
+	case err := <-returned:
+		if err != nil {
+			t.Fatalf("Submit: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("Submit waited for fn")
 	}
 }
 
