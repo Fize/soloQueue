@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
+	"time"
 )
 
 type roundTrip func(*http.Request) (*http.Response, error)
@@ -60,6 +62,74 @@ func TestDownloadHashOfflineAndCancellation(t *testing.T) {
 	parts, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".download-*"))
 	if len(parts) != 0 {
 		t.Fatal("partial downloads left behind")
+	}
+}
+
+func TestDownloadRetriesTemporaryFailures(t *testing.T) {
+	saved := retryDelays
+	retryDelays = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { retryDelays = saved })
+
+	const content = "verified artifact"
+	sum := sha256.Sum256([]byte(content))
+	hash := hex.EncodeToString(sum[:])
+	reply := func(status int, body io.Reader) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Body: io.NopCloser(body)}, nil
+	}
+	ok := func() (*http.Response, error) { return reply(200, strings.NewReader(content)) }
+	status := func(code int) func() (*http.Response, error) {
+		return func() (*http.Response, error) { return reply(code, strings.NewReader("")) }
+	}
+	offline := func() (*http.Response, error) { return nil, errors.New("connection reset") }
+	cut := func() (*http.Response, error) {
+		return reply(200, io.MultiReader(strings.NewReader("verif"), iotest.ErrReader(io.ErrUnexpectedEOF)))
+	}
+	wrong := func() (*http.Response, error) { return reply(200, strings.NewReader("wrong")) }
+
+	for _, test := range []struct {
+		name        string
+		replies     []func() (*http.Response, error) // the last one repeats
+		calls       int
+		fails       bool
+		unavailable bool
+	}{
+		{"recovers", []func() (*http.Response, error){status(504), offline, cut, ok}, 4, false, false},
+		{"stays down", []func() (*http.Response, error){status(504)}, 4, true, true},
+		{"missing file", []func() (*http.Response, error){status(404)}, 1, true, false},
+		{"wrong content", []func() (*http.Response, error){wrong}, 1, true, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			calls := 0
+			client := &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+				next := test.replies[min(calls, len(test.replies)-1)]
+				calls++
+				return next()
+			})}
+			path := filepath.Join(t.TempDir(), "model")
+			err := Download(context.Background(), client, path, "model", "https://test.invalid/model", hash, nil)
+			if (err != nil) != test.fails || errors.Is(err, ErrUnavailable) != test.unavailable || calls != test.calls {
+				t.Fatalf("err=%v unavailable=%v calls=%d", err, errors.Is(err, ErrUnavailable), calls)
+			}
+			if !test.fails {
+				if got, err := os.ReadFile(path); err != nil || string(got) != content {
+					t.Fatalf("content %q: %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestDownloadCancelledWhileWaitingToRetry(t *testing.T) {
+	saved := retryDelays
+	retryDelays = []time.Duration{time.Hour}
+	t.Cleanup(func() { retryDelays = saved })
+	ctx, cancel := context.WithCancel(context.Background())
+	client := &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		time.AfterFunc(20*time.Millisecond, cancel)
+		return &http.Response{StatusCode: 504, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}
+	if err := Download(ctx, client, filepath.Join(t.TempDir(), "model"), "model", "https://test.invalid/model", "", nil); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }
 
