@@ -2,11 +2,15 @@
 """Prepare verified, immutable model and ONNX Runtime artifacts outside the repo."""
 import argparse
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
 import platform
 import shutil
+import sys
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -46,6 +50,30 @@ RIDS = {
 LIBRARIES = {"Darwin": "libonnxruntime.dylib", "Linux": "libonnxruntime.so", "Windows": "onnxruntime.dll"}
 NATIVE_SUFFIXES = (".so", ".dylib", ".dll")
 
+RETRY_DELAYS = (2, 10, 30)
+
+
+def retry(action):
+    """Run action again after temporary host failures (5xx, 408, 429, no connection)."""
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            return action()
+        except (OSError, http.client.HTTPException) as error:
+            permanent = isinstance(error, urllib.error.HTTPError) and error.code < 500 and error.code not in (408, 429)
+            network = isinstance(error, (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException))
+            if delay is None or permanent or not network:
+                raise
+            print(f"temporary download failure, retrying in {delay}s: {error}", file=sys.stderr)
+            time.sleep(delay)
+
+
+def fetch(url):
+    def read():
+        with urllib.request.urlopen(url, timeout=120) as stream:
+            return stream.read()
+    return retry(read)
+
+
 def digest(path):
     value = hashlib.sha256()
     with open(path, "rb") as stream:
@@ -59,10 +87,12 @@ def download(url, destination, sha):
     if destination.is_file() and digest(destination) == sha:
         return
     temp = destination.with_suffix(destination.suffix + ".part")
-    try:
+    def save():
         with urllib.request.urlopen(url, timeout=120) as source, open(temp, "wb") as output:
             while chunk := source.read(1024 * 1024):
                 output.write(chunk)
+    try:
+        retry(save)
         if digest(temp) != sha:
             raise ValueError(f"checksum mismatch for {destination.name}")
         os.replace(temp, destination)
@@ -72,8 +102,7 @@ def download(url, destination, sha):
 
 def prepare_model(root, reference):
     # Resolve metadata for immutable revision, verifying revision and small-file git blob IDs.
-    with urllib.request.urlopen(f"https://huggingface.co/api/models/{REPO}/revision/{REVISION}?blobs=true", timeout=120) as stream:
-        metadata = json.load(stream)
+    metadata = json.loads(fetch(f"https://huggingface.co/api/models/{REPO}/revision/{REVISION}?blobs=true"))
     if metadata["sha"] != REVISION:
         raise ValueError("unexpected model revision")
     entries = {entry["rfilename"]: entry for entry in metadata["siblings"]}
@@ -91,8 +120,7 @@ def prepare_model(root, reference):
         else:
             # Git blob hashes identify non-LFS configuration files in the pinned tree.
             destination.parent.mkdir(parents=True, exist_ok=True)
-            with urllib.request.urlopen(f"https://huggingface.co/{REPO}/resolve/{REVISION}/{name}", timeout=120) as stream:
-                content = stream.read()
+            content = fetch(f"https://huggingface.co/{REPO}/resolve/{REVISION}/{name}")
             blob = hashlib.sha1(f"blob {len(content)}\0".encode() + content).hexdigest()
             if blob != entry["blobId"]:
                 raise ValueError(f"git checksum mismatch: {name}")

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/infra/buildidentity"
+	"github.com/xiaobaitu/soloqueue/internal/infra/onnxruntime"
 	"github.com/xiaobaitu/soloqueue/internal/router"
 	"github.com/xiaobaitu/soloqueue/internal/tasktype"
 )
@@ -102,6 +103,16 @@ func TestInternalWorkerRejectsDifferentBuild(t *testing.T) {
 	}
 }
 
+// fatalOrSkipDownload skips when the download host stayed unavailable through every retry: that
+// says nothing about this code. The ONNX workflow looks for the "download host unavailable" text.
+func fatalOrSkipDownload(t *testing.T, err error) {
+	t.Helper()
+	if errors.Is(err, onnxruntime.ErrUnavailable) {
+		t.Skipf("%v: %v", onnxruntime.ErrUnavailable, err)
+	}
+	t.Fatal(err)
+}
+
 func TestInternalWorkerProvisioned(t *testing.T) {
 	binary, workDir := os.Getenv("SOLOQUEUE_TEST_MAIN_BINARY"), os.Getenv("SOLOQUEUE_LAYA_TEST_WORKDIR")
 	if binary == "" || workDir == "" {
@@ -113,11 +124,11 @@ func TestInternalWorkerProvisioned(t *testing.T) {
 	defer manager.Close()
 	model, err := manager.prepareModel(ctx, 0, Config{})
 	if err != nil {
-		t.Fatal(err)
+		fatalOrSkipDownload(t, err)
 	}
 	runtime, err := manager.runtimePath(ctx, 0)
 	if err != nil {
-		t.Fatal(err)
+		fatalOrSkipDownload(t, err)
 	}
 	worker, err := startWorker(ctx, binary, model, runtime, true, testWorkerBuildID(t, binary))
 	if err != nil {

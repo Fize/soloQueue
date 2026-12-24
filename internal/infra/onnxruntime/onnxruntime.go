@@ -108,9 +108,27 @@ func Ensure(ctx context.Context, cfg Config, progress Progress) (string, error) 
 	return runtimePath, nil
 }
 
-// Download fetches url into path, verifying sha256Hex. An already-verified file is reused without
-// touching the network; a corrupt cache entry is only replaced once its verified replacement is
-// complete.
+// ErrUnavailable marks a download that failed because the host could not be reached or answered
+// with a temporary error, after every retry. A missing file or a wrong checksum is never marked.
+var ErrUnavailable = errors.New("download host unavailable")
+
+// unavailableError keeps the original message while matching ErrUnavailable.
+type unavailableError struct{ err error }
+
+func (e *unavailableError) Error() string        { return e.err.Error() }
+func (e *unavailableError) Unwrap() error        { return e.err }
+func (e *unavailableError) Is(target error) bool { return target == ErrUnavailable }
+
+// retryDelays are the pauses before each further attempt at a temporarily failing download.
+var retryDelays = []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second}
+
+// retryWindow stops new attempts once a download has been failing for this long, so a stalled
+// transfer that already ran for many minutes is reported instead of started over.
+const retryWindow = 10 * time.Minute
+
+// Download fetches url into path, verifying sha256Hex. Temporary host failures are retried. An
+// already-verified file is reused without touching the network; a corrupt cache entry is only
+// replaced once its verified replacement is complete.
 func Download(ctx context.Context, client *http.Client, path, name, url, sha256Hex string, progress Progress) error {
 	if progress == nil {
 		progress = func(string, int64, int64) {}
@@ -127,17 +145,46 @@ func Download(ctx context.Context, client *http.Client, path, name, url, sha256H
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Minute}
 	}
+	started := time.Now()
+	for attempt := 0; ; attempt++ {
+		err := downloadOnce(ctx, client, path, name, url, sha256Hex, progress)
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !errors.Is(err, ErrUnavailable) || attempt >= len(retryDelays) || time.Since(started) > retryWindow {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(retryDelays[attempt]):
+		}
+	}
+}
+
+func temporaryStatus(code int) bool {
+	return code == http.StatusRequestTimeout || code == http.StatusTooManyRequests || code >= 500
+}
+
+func downloadOnce(ctx context.Context, client *http.Client, path, name, url, sha256Hex string, progress Progress) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
 	response, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("download %s failed: %w", name, err)
+		return &unavailableError{fmt.Errorf("download %s failed: %w", name, err)}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: HTTP %d", name, response.StatusCode)
+		err := fmt.Errorf("download %s: HTTP %d", name, response.StatusCode)
+		if temporaryStatus(response.StatusCode) {
+			return &unavailableError{err}
+		}
+		return err
 	}
 	temp, err := os.CreateTemp(filepath.Dir(path), ".download-*")
 	if err != nil {
@@ -166,7 +213,7 @@ func Download(ctx context.Context, client *http.Client, path, name, url, sha256H
 			break
 		}
 		if readErr != nil {
-			return readErr
+			return &unavailableError{fmt.Errorf("download %s interrupted: %w", name, readErr)}
 		}
 		if err := ctx.Err(); err != nil {
 			return err

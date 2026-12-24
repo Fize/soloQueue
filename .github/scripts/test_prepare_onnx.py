@@ -1,5 +1,7 @@
 import hashlib
+import io
 import shutil
+import urllib.error
 from unittest.mock import patch
 import prepare_onnx as prepare
 from pathlib import Path
@@ -16,6 +18,25 @@ class PreparationTests(unittest.TestCase):
             expected = hashlib.sha256(b"verified").hexdigest()
             download("invalid://must-not-be-requested", path, expected)
             self.assertEqual(digest(path), expected)
+
+    def test_temporary_failures_are_retried(self):
+        def failure(code):
+            return urllib.error.HTTPError("https://test.invalid", code, "error", {}, None)
+        cases = [
+            ([failure(504), urllib.error.URLError("offline"), io.BytesIO(b"ok")], 3, None),
+            ([failure(504)] * 4, 4, 504),
+            ([failure(404)], 1, 404),
+        ]
+        for replies, calls, code in cases:
+            with self.subTest(code=code), patch.object(prepare.time, "sleep"), \
+                 patch.object(prepare.urllib.request, "urlopen", side_effect=replies) as urlopen:
+                if code is None:
+                    self.assertEqual(prepare.fetch("https://test.invalid"), b"ok")
+                else:
+                    with self.assertRaises(urllib.error.HTTPError) as raised:
+                        prepare.fetch("https://test.invalid")
+                    self.assertEqual(raised.exception.code, code)
+                self.assertEqual(urlopen.call_count, calls)
 
     def test_runtime_extracts_only_the_selected_identifier(self):
         with tempfile.TemporaryDirectory() as root:

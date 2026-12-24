@@ -136,14 +136,40 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: go test -race ./internal/memory/engine/... ./internal/config/...
+      # The checkpoint is 1.3GB and identical everywhere, so all platforms share one cache
+      # entry: hence the relative path and the platform-independent key. Files are verified
+      # against their pinned hashes before use, so an older entry is safe to start from.
+      - name: Restore Laya model
+        id: laya-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/laya-model
+          key: laya-model-v1-${{ hashFiles('internal/router/laya/laya.go') }}
+          restore-keys: laya-model-v1-
+          enableCrossOsArchive: true
+      # If the download host stays unavailable through every retry, the real model checks are
+      # skipped with a warning. Any other failure, a wrong checksum included, still fails.
       - name: Real Laya model with Unicode work directory
+        id: laya
         run: |
           python - <<'PYTHON'
-          import json,os,pathlib,subprocess,sys
+          import json,os,pathlib,shutil,subprocess,sys
           work=pathlib.Path(os.environ['RUNNER_TEMP'])/json.loads(pathlib.Path('.github/testdata/unicode_paths.json').read_text(encoding='utf-8'))['classifier']
           env=os.environ.copy();env['SOLOQUEUE_LAYA_TEST_WORKDIR']=str(work)
-          subprocess.run(['go','test','./internal/router/laya','-run','^TestInternalWorkerProvisioned$','-count=1','-timeout','25m','-v'],env=env,check=True)
-          env['SOLOQUEUE_TEST_LAYA_MODEL']=str(work/'models/laya/laya-multilingual-fp32')
+          model=work/'models/laya/laya-multilingual-fp32'
+          cache=pathlib.Path('.cache/laya-model')
+          if cache.is_dir(): shutil.copytree(cache,model,dirs_exist_ok=True)
+          provision=subprocess.run(['go','test','./internal/router/laya','-run','^TestInternalWorkerProvisioned$','-count=1','-timeout','25m','-v'],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf-8',errors='replace')
+          print(provision.stdout,flush=True)
+          provision.check_returncode()
+          if '--- SKIP: TestInternalWorkerProvisioned' in provision.stdout:
+              reason=next((line.strip() for line in provision.stdout.splitlines() if 'download host unavailable' in line),None)
+              if reason is None: raise RuntimeError('the Laya model test was skipped for an unexpected reason')
+              print(f'::warning title=Laya model checks skipped::{reason}',flush=True)
+              sys.exit(0)
+          shutil.copytree(model,cache,dirs_exist_ok=True,ignore=shutil.ignore_patterns('.download-*'))
+          with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output: output.write('provisioned=true\n')
+          env['SOLOQUEUE_TEST_LAYA_MODEL']=str(model)
           root=work/'runtimes/decide/1.30.0'
           name='onnxruntime.dll' if os.name=='nt' else ('libonnxruntime.dylib' if sys.platform=='darwin' else 'libonnxruntime.so')
           paths=[p for p in root.rglob(name) if p.is_file()]
@@ -152,6 +178,13 @@ jobs:
           subprocess.run(['go','test','./internal/infra/localonnx','-run','^TestLayaReferenceResponses$','-count=1','-timeout','10m','-v'],env=env,check=True)
           subprocess.run(['go','test','./internal/router/laya','-run','^TestInternalWorkerRealModel$','-count=1','-timeout','10m','-v'],env=env,check=True)
           PYTHON
+      - name: Save Laya model
+        if: steps.laya.outputs.provisioned == 'true' && steps.laya-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/laya-model
+          key: ${{ steps.laya-cache.outputs.cache-primary-key }}
+          enableCrossOsArchive: true
       - name: Release archive and license helper checks
         run: python -m unittest discover -s .github/scripts -p 'test_*.py' -v
       - name: Secure native skill entrypoint open
