@@ -9,6 +9,8 @@ export interface AgentInfo {
   state: AgentState;
   model_id: string;
   provider_id: string;
+  /** Name of the local coding CLI the agent runs on; absent is the built-in engine. */
+  engine?: string;
   group: string;
   is_leader: boolean;
   task_type: string;
@@ -265,6 +267,37 @@ export interface TeamResponse {
   updated_at: string;
 }
 
+/** A local coding CLI with the model and effort chosen for it, in its own names. */
+export interface HarnessRef {
+  id: string;
+  model?: string;
+  effort?: string;
+}
+
+export interface HarnessInfo {
+  id: string;
+  name: string;
+  configured_path: string;
+  /** Service variables that make the CLI bill an API account. */
+  billing_env: string[];
+}
+
+export interface HarnessModel {
+  id: string;
+  name: string;
+  description?: string;
+  efforts?: string[];
+}
+
+export interface HarnessStatus {
+  state: 'ready' | 'not_installed' | 'not_signed_in' | 'failed';
+  path?: string;
+  version?: string;
+  detail?: string;
+  command?: string;
+  models: HarnessModel[];
+}
+
 export interface AgentResponse {
   id: string;
   name: string;
@@ -279,6 +312,8 @@ export interface AgentResponse {
   skill_ids: string[];
   channels?: Record<string, string>;
   notify_channel?: string;
+  /** Local coding CLI a leader's work runs on; absent is the built-in engine. */
+  harness?: HarnessRef;
   created_at: string;
   updated_at: string;
 }
@@ -352,6 +387,8 @@ export interface CreateAgentRequest {
   mcp_servers?: string[];
   channels?: Record<string, string>;
   notify_channel?: string;
+  /** An empty id selects the built-in engine. */
+  harness?: HarnessRef;
 }
 
 export interface UpdateAgentRequest {
@@ -364,4 +401,6 @@ export interface UpdateAgentRequest {
   mcp_servers?: string[];
   channels?: Record<string, string> | null;
   notify_channel?: string | null;
+  /** An empty id selects the built-in engine. */
+  harness?: HarnessRef;
 }

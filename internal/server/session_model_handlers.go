@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -11,7 +12,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/xiaobaitu/soloqueue/internal/config"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/session"
+	"github.com/xiaobaitu/soloqueue/internal/team/store"
 )
 
 // sessionModelView is the wire shape of a model selection. Empty fields mean
@@ -29,8 +32,10 @@ type sessionModelView struct {
 // actually run the next turn. Source is "user" for a stored selection, else what
 // auto mode resolves to: "leader" (the team leader's configured model),
 // "leader_unavailable" (it is configured but missing or disabled, so the turn
-// fails) or "default" (the configured default model).
+// fails) or "default" (the configured default model). In a harness session
+// Source is "harness" and only Harness is set: the choice is the harness's own.
 type sessionModelResponse struct {
+	Harness   *harnessView      `json:"harness,omitempty"`
 	Selection *sessionModelView `json:"selection"`
 	Effective *sessionModelView `json:"effective"`
 	Source    string            `json:"source"`
@@ -232,6 +237,10 @@ func (m *Mux) handleGetL2SessionModel(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "session id is required"})
 		return
 	}
+	if h := m.l2SessionHarness(id); h != nil {
+		m.writeJSON(w, http.StatusOK, sessionModelResponse{Source: "harness", Harness: newHarnessView(h)})
+		return
+	}
 	sel, ok := m.l2SessionModelSelection(id)
 	if !ok {
 		m.writeJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
@@ -256,7 +265,12 @@ func (m *Mux) handleSetL2SessionModel(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := m.persistL2SessionModel(id, sel, confirm); err != nil {
+	if h := m.l2SessionHarness(id); h != nil {
+		err = fmt.Errorf("model selection: %s manages this itself: %w", harness.DisplayName(h.ID), session.ErrHarnessSession)
+	} else {
+		err = m.persistL2SessionModel(id, sel, confirm)
+	}
+	if err != nil {
 		if loss, ok := session.IsCacheLoss(err); ok {
 			m.writeCacheLoss(w, loss)
 			return
@@ -290,19 +304,40 @@ func (m *Mux) l2SessionGroup(id string) string {
 
 // teamLeaderModel returns the model and effort the leader of group configures.
 func (m *Mux) teamLeaderModel(group string) (ref, effort string) {
+	if leader := m.teamLeader(group); leader != nil {
+		return leader.Model, leader.ReasoningEffort
+	}
+	return "", ""
+}
+
+// teamLeader returns the leader of group, or nil.
+func (m *Mux) teamLeader(group string) *store.Agent {
 	if m.teamstore == nil || group == "" {
-		return "", ""
+		return nil
 	}
 	agents, err := m.teamstore.ListAgentsByTeam(context.Background(), group)
 	if err != nil {
-		return "", ""
+		return nil
 	}
 	for i := range agents {
 		if agents[i].IsLeader {
-			return agents[i].Model, agents[i].ReasoningEffort
+			return &agents[i]
 		}
 	}
-	return "", ""
+	return nil
+}
+
+// l2SessionHarness returns the harness an L2 session runs on, or nil.
+func (m *Mux) l2SessionHarness(id string) *harness.Ref {
+	var selected *harness.Ref
+	if leader := m.teamLeader(m.l2SessionGroup(id)); leader != nil {
+		selected = leader.Harness
+	}
+	if h, err := session.ResolveHarness(m.workDir, id, selected); err == nil && h != nil {
+		ref := h.Ref()
+		return &ref
+	}
+	return nil
 }
 
 // l2AutoModelLookup resolves what auto mode runs on in an L2 session of group.

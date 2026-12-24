@@ -4,6 +4,7 @@ import { Loader2, CheckCircle2, XCircle, ExternalLink } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useChatStore } from '@/stores/chatStore'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { AgentEngine } from '@/components/chat/AgentEngine'
 import { DelegationStreamPane } from '@/components/chat/DelegationStreamPane'
 import { REVEAL_HIGHLIGHT_MS, useDelegationFocus } from '@/components/chat/delegationFocus'
 import { CANCELLED_BY_USER, delegationTargetName, delegationTask } from '@/lib/delegations'
@@ -149,7 +150,7 @@ export function DelegationCard({
         <Dialog open={modalOpen} onOpenChange={setModalOpen}>
           <DialogContent size="xl" className="max-h-[85vh] flex flex-col overflow-hidden">
             <DialogHeader className="shrink-0 pr-8">
-              <DialogTitle>{cleanName}</DialogTitle>
+              <DialogTitle>{cleanName}<AgentEngine instanceId={agentInstanceId} /></DialogTitle>
               <DialogDescription className="min-w-0 truncate">
                 {(taskText || cleanName).replace(/\s+/g, ' ')}
               </DialogDescription>

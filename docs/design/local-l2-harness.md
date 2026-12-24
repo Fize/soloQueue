@@ -1,6 +1,6 @@
 # 本地 L2 harness：用 Claude Code、Codex、Pi 执行 L2
 
-> 状态：里程碑 1–3（Claude Code、Codex、Pi 的直聊、委派和差事）已实现，界面和 ACP 未实现 · 2026-12-24
+> 状态：里程碑 1–4（Claude Code、Codex、Pi 的直聊、委派和差事，以及界面）已实现，ACP 未实现 · 2026-12-24
 > 范围：harness 与 SoloQueue 在同一台机器上。
 
 ## 1. 目标与边界
@@ -124,6 +124,7 @@ type Engine interface {
 // 每个 harness 实现一个 driver
 type Driver interface {
     Open(ctx context.Context, spec SessionSpec, procs *Processes) (Conversation, error) // 新建或续接
+    Check(ctx context.Context, path string, procs *Processes) ([]Model, error)          // 确认已登录，列出模型
 }
 
 type Conversation interface {
@@ -133,7 +134,7 @@ type Conversation interface {
 }
 ```
 
-检测安装状态和版本的接口留到里程碑 4，与设置页一起做。
+`Check` 只握手和查询，不发送消息，不消耗额度。`drivers.Check` 在此之上查找程序、读取 `--version`，得出状态：可用、未安装、未登录或检测失败。
 
 ### 4.2 会话 ID 必须绑定对话，不能绑定 Agent
 
@@ -330,11 +331,18 @@ SoloQueue 从服务进程的 PATH 查找 CLI。以服务方式启动时 PATH 可
 
 | 界面 | 改动 |
 |---|---|
-| 设置 → Harness | 是否安装、版本、握手结果、重新检测 |
-| Team 设置 | 执行引擎、模型、effort 选择，列表来自握手结果 |
-| 会话与委派卡片 | 显示执行引擎；模型选择器改为该 harness 的模型 |
+| 设置 → 本机引擎 | 状态、版本、程序位置、可用模型、重新检测；可填写程序路径 |
+| Team 设置 → 负责人 | 执行引擎、模型、effort 选择，列表来自检测结果；选了本机引擎后，内置模型可留空 |
+| 会话 | 输入框下方的模型选择器换成引擎标识，显示引擎、模型和 effort |
+| 委派详情 | Agent 运行期间显示引擎名 |
 
-第一期会话创建后，模型和 effort 只读，要修改就新建会话。
+会话创建后，引擎、模型和 effort 只读，要修改就新建会话。还没有消息的会话跟随 Team 当前的选择。
+
+| 接口 | 用途 |
+|---|---|
+| `GET /api/harnesses` | 引擎列表、配置的路径、会改变计费方式的环境变量名 |
+| `PUT /api/harnesses/{id}` | 设置程序路径，空值恢复自动查找；路径无效时拒绝 |
+| `POST /api/harnesses/{id}/check` | 检测；可用结果缓存 10 分钟，`?refresh=1` 重新检测 |
 
 ## 10. 代码改动
 
@@ -366,14 +374,14 @@ L1 委派时会复制 leader 模板并设 `IsLeader=false`，所以运行时应�
 | 1. Claude 直聊 | 已完成：引擎分流、Claude driver、历史、停止、续接 | 重启后能继续对话；停止后无残留进程 |
 | 2. 委派与差事 | 已完成：一次性会话、MCP 工具 | 一个差事能从领取做到提交并报告完成 |
 | 3. Codex 与 Pi | 已完成：两个原生 driver | 三家通过同一套行为测试 |
-| 4. 界面 | 设置页、Team 选择、会话标识、文档 | 不改文件即可启用 |
+| 4. 界面 | 已完成：设置页、Team 选择、会话标识、文档 | 不改文件即可启用 |
 | 5. ACP | 通用 driver，先验证 OpenCode | 标为实验性 |
 
 已知限制：
 
 - 定时任务仍使用内置引擎，即使 Team 已配置 harness。
 - 委派任务没有 `Remember` 和 `RecallMemory`，与内置引擎相同。
-- 会话界面的模型选择器仍显示内置模型，修改会被拒绝；未配置内置模型的提示也照常出现；引擎标识在里程碑 4 加入。
+- 委派结束后，详情中不再显示引擎名。
 - Claude 在后台启动不会退出的服务时，本轮不会结束，需要手动停止。提示词已要求避免，但不能保证。
 - Codex 每次停止后都要重新启动进程，下一轮会稍慢。
 - Pi 低于 0.99.0 时无法接入 SoloQueue 工具，会报错并提示升级。

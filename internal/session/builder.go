@@ -1069,20 +1069,10 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 		systemPrompt, projectInstructions = binding.prompt, ""
 	}
 
-	// Timeline writer.
-	tlDir := timelineDirFor(b.WorkDir, id)
-	tl, err := b.newTimelineWriter(tlDir, sessLog)
-	if err != nil {
-		binding.discard()
-		_ = childAgent.Stop(5 * time.Second)
-		b.RT.AgentRegistry.Unregister(childAgent.InstanceID)
-		b.RT.RemoveSupervisor(sv)
-		return nil, fmt.Errorf("build L2 timeline writer: %w", err)
-	}
-
 	// Persist session metadata (group, work_dir, git_base_ref, baseline) into
 	// the unified meta.json. Subsequent writes (name, plans, level) also go
-	// through metastore.MergeAndSave.
+	// through metastore.MergeAndSave. This comes before the timeline: a timeline
+	// without a recorded harness means a native session to ResolveHarness.
 	baseline := CaptureBaseline(agentWorkDir)
 	if err := MergeAndSave(b.WorkDir, id, func(m *SessionMeta) {
 		if m.Group == "" {
@@ -1101,11 +1091,20 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 		if binding != nil {
 			// Without the record the session would come back on the native engine.
 			binding.discard()
-			b.discardL2Generation(childAgent, sv, tl)
+			b.discardL2Generation(childAgent, sv, nil)
 			return nil, fmt.Errorf("record the harness of session %q: %w", id, err)
 		}
 		sessLog.Warn(logger.CatApp, "BuildL2: initial meta.json write failed",
 			"id", id, "err", err.Error())
+	}
+
+	// Timeline writer.
+	tlDir := timelineDirFor(b.WorkDir, id)
+	tl, err := b.newTimelineWriter(tlDir, sessLog)
+	if err != nil {
+		binding.discard()
+		b.discardL2Generation(childAgent, sv, nil)
+		return nil, fmt.Errorf("build L2 timeline writer: %w", err)
 	}
 
 	// Context window model config — use the L2 leader's resolved model.
@@ -1237,27 +1236,14 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	return s, nil
 }
 
-// bindHarness resolves who runs the turns of L2 session id: the harness it was
-// created with, or for a new session the one its leader selects now. nil means
-// the native engine.
+// bindHarness prepares the harness that runs L2 session id. nil means the
+// native engine.
 func (b *Builder) bindHarness(id string, leader agent.AgentTemplate, log *logger.Logger) (*harnessBinding, error) {
-	var ref SessionHarness
-	if meta, err := LoadMeta(b.WorkDir, id); err == nil && meta.Harness != nil {
-		ref = *meta.Harness
-	} else if chosen := leader.Harness.Clone(); chosen != nil {
-		// Metadata may exist before the first message (a chosen model or name);
-		// a timeline exists only once the session was used.
-		files, err := timeline.ListTimelineFiles(timelineDirFor(b.WorkDir, id), "timeline")
-		if err != nil {
-			return nil, fmt.Errorf("inspect session history: %w", err)
-		}
-		if len(files) > 0 {
-			return nil, nil
-		}
-		ref = SessionHarness{ID: chosen.ID, Model: chosen.Model, Effort: chosen.Effort}
-	} else {
-		return nil, nil
+	resolved, err := ResolveHarness(b.WorkDir, id, leader.Harness)
+	if err != nil || resolved == nil {
+		return nil, err
 	}
+	ref := *resolved
 	driver, err := drivers.Lookup(ref.ID)
 	if err != nil {
 		return nil, err
@@ -1284,7 +1270,9 @@ func (b *Builder) bindHarness(id string, leader agent.AgentTemplate, log *logger
 }
 
 func (b *Builder) discardL2Generation(child *agent.Agent, sv *agent.Supervisor, tl *timeline.Writer) {
-	_ = tl.Close()
+	if tl != nil {
+		_ = tl.Close()
+	}
 	_ = child.Stop(5 * time.Second)
 	b.RT.AgentRegistry.Unregister(child.InstanceID)
 	b.RT.RemoveSupervisor(sv)

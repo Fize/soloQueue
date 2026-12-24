@@ -31,6 +31,21 @@ var errHarnessToolInterrupted = errors.New("interrupted before the tool reported
 // It must be called before the agent accepts work.
 func (a *Agent) SetHarness(engine harness.Engine) { a.harness = engine }
 
+// ConversationHarness returns the harness that runs a's conversation turns, or
+// nil for the native engine.
+func (a *Agent) ConversationHarness() *harness.Ref { return engineRef(a.harness) }
+
+// TaskHarness returns the harness that runs the tasks delegated to a, or nil.
+func (a *Agent) TaskHarness() *harness.Ref { return engineRef(a.harnessTask) }
+
+func engineRef(e harness.Engine) *harness.Ref {
+	if e == nil {
+		return nil
+	}
+	ref := e.Ref()
+	return &ref
+}
+
 // runHarnessTurn is the harness counterpart of streamLoop. The context window
 // is only the visible record here: it is written for history and the timeline,
 // never compacted and never sent back as a whole.

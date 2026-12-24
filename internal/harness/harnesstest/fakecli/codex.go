@@ -49,6 +49,11 @@ func (c *codex) serve() {
 			} else {
 				reply(obj{"account": obj{"type": "chatgpt"}, "requiresOpenaiAuth": true})
 			}
+		case "model/list":
+			reply(obj{"data": []obj{
+				{"id": "x", "model": "big", "displayName": "Big", "description": "For work", "supportedReasoningEfforts": []obj{{"reasoningEffort": "low"}, {"reasoningEffort": "high"}}},
+				{"id": "y", "model": "secret", "displayName": "Secret", "hidden": true},
+			}})
 		case "thread/start", "thread/resume":
 			opened(strings.Join(os.Args[1:], " ") + " " + msg.Method + " " + plain(msg.Params))
 			var p struct{ ThreadID string }

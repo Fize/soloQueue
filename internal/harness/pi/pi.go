@@ -67,6 +67,70 @@ func arguments(spec harness.SessionSpec, extension string) []string {
 
 // Open starts the CLI and asks for the session it opened.
 func (Driver) Open(ctx context.Context, spec harness.SessionSpec, procs *harness.Processes) (harness.Conversation, error) {
+	c, err := start(spec, procs)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Handshake(ctx, c.open); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// thinkingLevels are Pi's levels in ascending order.
+var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+type model struct {
+	ID        string             `json:"id"`
+	Name      string             `json:"name"`
+	Provider  string             `json:"provider"`
+	Reasoning bool               `json:"reasoning"`
+	Levels    map[string]*string `json:"thinkingLevelMap"`
+}
+
+// efforts follows Pi: null rules a level out, and the two highest exist only
+// when they are listed.
+func (m model) efforts() []string {
+	if !m.Reasoning {
+		return nil
+	}
+	var out []string
+	for _, level := range thinkingLevels {
+		mapped, listed := m.Levels[level]
+		if (listed && mapped == nil) || (!listed && (level == "xhigh" || level == "max")) {
+			continue
+		}
+		out = append(out, level)
+	}
+	return out
+}
+
+// Check implements harness.Driver.
+func (Driver) Check(ctx context.Context, path string, procs *harness.Processes) ([]harness.Model, error) {
+	c, err := start(harness.SessionSpec{Path: path, WorkDir: procs.Dir(), Ephemeral: true}, procs)
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Models []model `json:"models"`
+	}
+	if err := c.Handshake(ctx, func(ctx context.Context) error {
+		return c.command(ctx, obj{"type": "get_available_models"}, &list)
+	}); err != nil {
+		return nil, err
+	}
+	c.Close()
+	if len(list.Models) == 0 {
+		return nil, &harness.NotLoggedInError{ID: harness.Pi, Command: loginCommand, Detail: "no models available"}
+	}
+	models := make([]harness.Model, len(list.Models))
+	for i, m := range list.Models {
+		models[i] = harness.Model{ID: m.Provider + "/" + m.ID, Name: m.Name, Description: m.Provider, Efforts: m.efforts()}
+	}
+	return models, nil
+}
+
+func start(spec harness.SessionSpec, procs *harness.Processes) (*conversation, error) {
 	path, err := harness.Lookup(harness.Pi, spec.Path, "pi")
 	if err != nil {
 		return nil, err
@@ -85,9 +149,6 @@ func (Driver) Open(ctx context.Context, spec harness.SessionSpec, procs *harness
 	c := &conversation{Conn: wire.NewConn(harness.Pi, proc)}
 	c.Explain = explain
 	go c.Read(c.handle)
-	if err := c.Handshake(ctx, c.open); err != nil {
-		return nil, err
-	}
 	return c, nil
 }
 

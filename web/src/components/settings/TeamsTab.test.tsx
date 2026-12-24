@@ -25,6 +25,7 @@ vi.mock('@/lib/api', () => ({
   getWeChatBotsConfig: vi.fn().mockResolvedValue([]),
   getTelegramBotsConfig: vi.fn().mockResolvedValue([]),
   getWecomBotsConfig: vi.fn().mockResolvedValue([]),
+  checkHarness: vi.fn().mockResolvedValue({ state: 'ready', models: [] }),
   listModels: vi.fn().mockResolvedValue([]),
   listProviders: vi.fn().mockResolvedValue([]),
 }))
@@ -80,6 +81,25 @@ describe('TeamsTab agent dialog', () => {
     await waitFor(() => expect(mocks.listAgents.mock.calls.length).toBeGreaterThan(loadsBeforeSave))
     const stillOpen = screen.getByRole('dialog')
     expect(within(stillOpen).queryByText('playwright')).toBeNull()
+  })
+
+  it('saves a leader on a local CLI without a model', async () => {
+    mocks.listAgents.mockResolvedValue([{ ...worker, is_leader: true, harness: { id: 'claude', model: 'opus' } }])
+    render(<TeamsTab />)
+
+    expect(await screen.findByText('Claude Code · opus')).toBeInTheDocument()
+    expect(screen.queryByText('teams.modelNotConfigured')).toBeNull()
+    fireEvent.click(screen.getByTitle('teams.editAgentTooltip'))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'teams.saveChanges' }))
+    await waitFor(() => expect(mocks.updateAgent).toHaveBeenCalledWith(
+      'design-maker', expect.objectContaining({ harness: { id: 'claude', model: 'opus' }, model: '' })))
+
+    // A member cannot have one.
+    fireEvent.click(within(dialog).getByRole('switch'))
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'teams.saveChanges' }))
+    await waitFor(() => expect(mocks.updateAgent).toHaveBeenLastCalledWith(
+      'design-maker', expect.objectContaining({ is_leader: false, harness: { id: '' } })))
   })
 
   it('sends a cleared description instead of keeping the old one', async () => {

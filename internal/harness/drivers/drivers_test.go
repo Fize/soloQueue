@@ -215,7 +215,7 @@ func TestFailuresNameTheirReason(t *testing.T) {
 			t.Errorf("unknown session: %v", err)
 		}
 		var missing *harness.NotInstalledError
-		if err := open(harness.SessionSpec{Path: f.Path + "-none"}); !errors.As(err, &missing) || !strings.Contains(err.Error(), "harnesses."+id+".path") {
+		if err := open(harness.SessionSpec{Path: f.Path + "-none"}); !errors.As(err, &missing) || !strings.Contains(err.Error(), "Settings > Local Engines") {
 			t.Errorf("missing CLI: %v", err)
 		}
 		_, err := f.Open(t, d, harness.SessionSpec{}).Prompt(context.Background(), harness.Input{Text: "AUTH"}, harnesstest.NewRecorder().Sink)

@@ -63,6 +63,8 @@ func (h HarnessTasks) engine(a *Agent, tmpl AgentTemplate) harness.Engine {
 
 func (e *harnessTaskEngine) Name() string { return harness.DisplayName(e.ref.ID) }
 
+func (e *harnessTaskEngine) Ref() harness.Ref { return e.ref }
+
 func (e *harnessTaskEngine) RunTurn(ctx context.Context, turn harness.Turn, sink func(harness.Event)) (harness.Result, error) {
 	driver, err := drivers.Lookup(e.ref.ID)
 	if err != nil {

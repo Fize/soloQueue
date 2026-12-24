@@ -216,7 +216,7 @@ export function AgentDetailPage() {
             </div>
             {hasAgent && (
               <p className="font-mono text-[9px] text-muted-foreground/60 truncate mt-0.5">
-                {agent.model_id} · {agent.instance_id}
+                {agent.engine ? `${agent.engine} · ` : ''}{agent.model_id} · {agent.instance_id}
               </p>
             )}
             {hasAgent && status && (
@@ -532,7 +532,7 @@ export function AgentDetailPage() {
                             <dt className="text-muted-foreground font-bold uppercase tracking-wider text-[9px]">
                               {t('agent.modelId')}
                             </dt>
-                            <dd className="font-mono text-foreground">{agent.model_id}</dd>
+                            <dd className="font-mono text-foreground">{agent.engine ? `${agent.engine} · ` : ''}{agent.model_id}</dd>
                           </div>
                           <div className="space-y-1">
                             <dt className="text-muted-foreground font-bold uppercase tracking-wider text-[9px]">

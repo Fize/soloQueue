@@ -42,6 +42,13 @@ func (p *pi) serve() {
 		switch cmd.Type {
 		case "get_state":
 			reply(obj{"sessionId": sessionID, "model": obj{"id": "m", "contextWindow": 1_000_000}})
+		case "get_available_models":
+			models := []obj{{"id": "big", "name": "Big", "provider": "For work", "reasoning": true,
+				"thinkingLevelMap": obj{"off": nil, "minimal": nil, "medium": nil}}}
+			if pretends("loggedout") {
+				models = []obj{}
+			}
+			reply(obj{"models": models})
 		case "extension_ui_response":
 			answers <- map[bool]string{true: "cancelled"}[cmd.Cancelled]
 		case "abort":

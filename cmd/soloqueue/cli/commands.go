@@ -294,6 +294,7 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				server.WithErrands(errandStore, errandDir),
 				server.WithErrandWorktrees(errandWorktrees),
 				server.WithPreviews(previews),
+				server.WithHarnesses(rt.Harnesses.Procs),
 				server.WithEmbeddingManager(rt.Embedding),
 				server.WithClassifierManager(rt.Classifier),
 				server.WithPersonaRefresh(mgr.ReflectNow),

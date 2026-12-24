@@ -10,6 +10,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/xiaobaitu/soloqueue/internal/config"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
+	"github.com/xiaobaitu/soloqueue/internal/harness/drivers"
 	"github.com/xiaobaitu/soloqueue/internal/team/store"
 )
 
@@ -58,6 +60,7 @@ type AgentResponse struct {
 	SkillIDs        []string          `json:"skill_ids"`
 	Channels        map[string]string `json:"channels,omitempty"`
 	NotifyChannel   string            `json:"notify_channel,omitempty"`
+	Harness         *harness.Ref      `json:"harness,omitempty"`
 	CreatedAt       string            `json:"created_at"`
 	UpdatedAt       string            `json:"updated_at"`
 }
@@ -100,6 +103,7 @@ func agentToResponse(a *store.Agent, skillIDs []string) AgentResponse {
 		SkillIDs:        skillIDs,
 		Channels:        a.Channels,
 		NotifyChannel:   a.NotifyChannel,
+		Harness:         a.Harness.Clone(),
 		CreatedAt:       a.CreatedAt,
 		UpdatedAt:       a.UpdatedAt,
 	}
@@ -425,6 +429,7 @@ type createAgentRequest struct {
 	MCPServers      []string          `json:"mcp_servers"`
 	Channels        map[string]string `json:"channels,omitempty"`
 	NotifyChannel   string            `json:"notify_channel,omitempty"`
+	Harness         *harness.Ref      `json:"harness,omitempty"`
 }
 
 // handleCreateAgent creates a new agent.
@@ -444,7 +449,8 @@ func (m *Mux) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Model, req.ReasoningEffort = config.NormalizeAgentModel(req.Model, req.ReasoningEffort)
-	if err := m.validateAgentModel(req.IsLeader, req.Model, req.ReasoningEffort, ""); err != nil {
+	if err := errors.Join(validateAgentHarness(req.IsLeader, req.Harness),
+		m.validateAgentModel(req.IsLeader && !req.Harness.Enabled(), req.Model, req.ReasoningEffort, "")); err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
@@ -470,6 +476,7 @@ func (m *Mux) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		MCPServers:      req.MCPServers,
 		Channels:        req.Channels,
 		NotifyChannel:   req.NotifyChannel,
+		Harness:         req.Harness.Clone(),
 	}
 	if err := m.teamstore.CreateAgent(r.Context(), a); err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -509,6 +516,8 @@ type updateAgentRequest struct {
 	MCPServers      *[]string          `json:"mcp_servers,omitempty"`
 	Channels        *map[string]string `json:"channels,omitempty"`
 	NotifyChannel   *string            `json:"notify_channel,omitempty"`
+	// Harness replaces the engine; an empty id selects the native one.
+	Harness *harness.Ref `json:"harness,omitempty"`
 }
 
 // handleUpdateAgent updates an existing agent.
@@ -550,12 +559,21 @@ func (m *Mux) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	if req.ReasoningEffort != nil {
 		existing.ReasoningEffort = *req.ReasoningEffort
 	}
+	if req.Harness != nil {
+		existing.Harness = req.Harness.Clone()
+		if err := validateAgentHarness(existing.IsLeader, existing.Harness); err != nil {
+			m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+	} else if !existing.IsLeader && previous.IsLeader {
+		existing.Harness = nil // only a leader can run on one
+	}
 	// The model is checked only when this request touches it or the leader
 	// role, so a partial update (e.g. a channel binding) of a leader saved
 	// before models were configurable is not blocked.
-	if req.Model != nil || req.ReasoningEffort != nil || req.IsLeader != nil {
+	if req.Model != nil || req.ReasoningEffort != nil || req.IsLeader != nil || req.Harness != nil {
 		existing.Model, existing.ReasoningEffort = config.NormalizeAgentModel(existing.Model, existing.ReasoningEffort)
-		if err := m.validateAgentModel(existing.IsLeader, existing.Model, existing.ReasoningEffort, previous.Model); err != nil {
+		if err := m.validateAgentModel(existing.IsLeader && !existing.Harness.Enabled(), existing.Model, existing.ReasoningEffort, previous.Model); err != nil {
 			m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
@@ -631,9 +649,24 @@ func (m *Mux) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	m.writeJSON(w, http.StatusOK, map[string]string{"deleted": name})
 }
 
+// validateAgentHarness checks the harness an agent selects. Its model and
+// effort are the harness's own names, which only that program can judge.
+func validateAgentHarness(isLeader bool, ref *harness.Ref) error {
+	chosen := ref.Clone()
+	if chosen == nil {
+		return nil
+	}
+	if !isLeader {
+		return errors.New("only a team leader can run on a local harness")
+	}
+	_, err := drivers.Lookup(chosen.ID)
+	return err
+}
+
 // validateAgentModel checks an agent's model and reasoning effort against the
 // live settings: a leader must configure a model, a member may inherit its
-// leader's. storedRef is the model saved before this request.
+// leader's. On a harness a leader needs none either, so it is checked like a
+// member. storedRef is the model saved before this request.
 func (m *Mux) validateAgentModel(isLeader bool, ref, effort, storedRef string) error {
 	if m.configSvc == nil {
 		return nil

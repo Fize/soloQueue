@@ -30,6 +30,57 @@ type obj = map[string]any
 
 // Open starts the app server and starts or resumes the thread.
 func (Driver) Open(ctx context.Context, spec harness.SessionSpec, procs *harness.Processes) (harness.Conversation, error) {
+	c, err := start(spec, procs)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Handshake(ctx, func(ctx context.Context) error { return c.open(ctx, spec) }); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// Check implements harness.Driver.
+func (Driver) Check(ctx context.Context, path string, procs *harness.Processes) ([]harness.Model, error) {
+	c, err := start(harness.SessionSpec{Path: path, WorkDir: procs.Dir()}, procs)
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Data []struct {
+			Model       string `json:"model"`
+			DisplayName string `json:"displayName"`
+			Description string `json:"description"`
+			Hidden      bool   `json:"hidden"`
+			Efforts     []struct {
+				Effort string `json:"reasoningEffort"`
+			} `json:"supportedReasoningEfforts"`
+		} `json:"data"`
+	}
+	if err := c.Handshake(ctx, func(ctx context.Context) error {
+		if err := c.initialize(ctx); err != nil {
+			return err
+		}
+		return c.call(ctx, "model/list", obj{"limit": 200}, &list)
+	}); err != nil {
+		return nil, err
+	}
+	c.Close()
+	var models []harness.Model
+	for _, m := range list.Data {
+		if m.Hidden {
+			continue
+		}
+		model := harness.Model{ID: m.Model, Name: m.DisplayName, Description: m.Description}
+		for _, e := range m.Efforts {
+			model.Efforts = append(model.Efforts, e.Effort)
+		}
+		models = append(models, model)
+	}
+	return models, nil
+}
+
+func start(spec harness.SessionSpec, procs *harness.Processes) (*conversation, error) {
 	path, err := harness.Lookup(harness.Codex, spec.Path, "codex")
 	if err != nil {
 		return nil, err
@@ -45,9 +96,6 @@ func (Driver) Open(ctx context.Context, spec harness.SessionSpec, procs *harness
 	c := &conversation{Conn: wire.NewConn(harness.Codex, proc), effort: spec.Effort}
 	c.Explain = explain
 	go c.Read(c.handle)
-	if err := c.Handshake(ctx, func(ctx context.Context) error { return c.open(ctx, spec) }); err != nil {
-		return nil, err
-	}
 	return c, nil
 }
 
@@ -68,7 +116,8 @@ func (c *conversation) call(ctx context.Context, method string, params any, resu
 	return json.Unmarshal(raw, result)
 }
 
-func (c *conversation) open(ctx context.Context, spec harness.SessionSpec) error {
+// initialize ends the handshake with an account to work with.
+func (c *conversation) initialize(ctx context.Context) error {
 	client := obj{"clientInfo": obj{"name": "soloqueue", "title": "SoloQueue", "version": "1"}}
 	if err := c.call(ctx, "initialize", client, nil); err != nil {
 		return err
@@ -86,6 +135,13 @@ func (c *conversation) open(ctx context.Context, spec harness.SessionSpec) error
 	}
 	if account.RequiresOpenaiAuth && (len(account.Account) == 0 || string(account.Account) == "null") {
 		return notLoggedIn("no account")
+	}
+	return nil
+}
+
+func (c *conversation) open(ctx context.Context, spec harness.SessionSpec) error {
+	if err := c.initialize(ctx); err != nil {
+		return err
 	}
 	method, params := "thread/start", threadParams(spec)
 	if spec.ResumeID != "" {

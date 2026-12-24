@@ -15,6 +15,7 @@ export function SettingsLayout() {
     '/settings/models': t('sidebar.models'),
     '/settings/memory': t('sidebar.memory'),
     '/settings/safety': t('sidebar.safety'),
+    '/settings/harnesses': t('sidebar.harnesses'),
     '/settings/agents': t('sidebar.agents'),
     '/settings/capabilities': t('sidebar.capabilities'),
     '/settings/channels': t('sidebar.channels'),

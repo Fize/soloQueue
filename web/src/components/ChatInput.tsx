@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { ArrowUp, Plus, ChevronRight, Check, Palette } from 'lucide-react'
 import { uploadFile, getProjectBranches } from '@/lib/api'
-import type { Project } from '@/types'
+import type { HarnessRef, Project } from '@/types'
+import { isDraftSessionId } from '@/stores/chatStore'
 import type { SessionUsage, RewindFillDetail } from '@/types/chat'
 import { cn, pathsMatch } from '@/lib/utils'
 import { useRuntimeStore } from '@/stores/runtimeStore'
@@ -12,6 +13,7 @@ import { useChatStore } from '@/stores/chatStore'
 import { useWorkspaceCapabilities } from '@/hooks/useWorkspaceCapabilities'
 import { ChatInputAutocomplete, type ChatInputAutocompleteHandle } from './ChatInputAutocomplete'
 import { isSlashCommandName, slashCommandName } from '@/lib/slashCommands'
+import { EngineBadge } from './chat/EngineBadge'
 import { ModelPicker, type ComposerTier } from './chat/ModelPicker'
 import { CacheLossDialog } from './chat/CacheLossDialog'
 import { NEEDS_CONFIRMATION } from '@/hooks/useSessionModel'
@@ -64,6 +66,9 @@ export interface ChatInputProps {
   // Selected preview element
   selectedTarget?: any
   onClearSelectedTarget?: () => void
+
+  /** Local coding CLI the selected team uses for new chats. */
+  teamHarness?: HarnessRef
 }
 
 /** Segment text budgets per width tier (ui-spec §2.5). */
@@ -132,9 +137,12 @@ export function ChatInput({
   selectedTarget,
   onClearSelectedTarget,
   taskLevel,
+  teamHarness,
 }: ChatInputProps) {
   const { t } = useTranslation()
   const sessionModel = useSessionModel(activeSessionId)
+  const unstarted = !activeSessionId || isDraftSessionId(activeSessionId)
+  const harness = sessionModel.state?.harness ?? (unstarted ? teamHarness : undefined)
   const draftKey = activeSessionId || '__new_chat__'
   const currentDraftKey = useRef(draftKey)
   currentDraftKey.current = draftKey
@@ -1022,7 +1030,7 @@ export function ChatInput({
             </>
           ) : null}
 
-          <ModelPicker
+          {harness ? <EngineBadge harness={harness} tier={tier} /> : <ModelPicker
             state={sessionModel.state}
             saving={sessionModel.saving}
             tier={tier}
@@ -1036,7 +1044,7 @@ export function ChatInput({
               if (next === NEEDS_CONFIRMATION) return undefined
               return !!next
             }}
-          />
+          />}
           <CacheLossDialog
             cache={sessionModel.pendingCacheLoss?.cache ?? null}
             busy={sessionModel.saving}

@@ -14,6 +14,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/harness/mcpbridge"
 	"github.com/xiaobaitu/soloqueue/internal/iface"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
+	"github.com/xiaobaitu/soloqueue/internal/memory/timeline"
 )
 
 // ErrHarnessSession marks operations that an L2 session running on a local
@@ -30,6 +31,36 @@ type SessionHarness struct {
 	// a new one with the next message.
 	ExternalSessionID string `json:"external_session_id,omitempty"`
 	ContextWindow     int    `json:"context_window,omitempty"`
+}
+
+// Ref returns what the team had selected.
+func (h SessionHarness) Ref() harness.Ref {
+	return harness.Ref{ID: h.ID, Model: h.Model, Effort: h.Effort}
+}
+
+// ResolveHarness says who runs the turns of L2 session id: the harness it was
+// created with, or for a session without messages the one its leader selects
+// now. nil means the native engine.
+func ResolveHarness(workDir, id string, selected *harness.Ref) (*SessionHarness, error) {
+	// Metadata may exist before the first message (a chosen model or name); a
+	// timeline exists only once the session was used. BuildL2 records the harness
+	// before it opens the timeline, so the history is looked at first.
+	files, filesErr := timeline.ListTimelineFiles(timelineDirFor(workDir, id), "timeline")
+	if meta, err := LoadMeta(workDir, id); err == nil && meta.Harness != nil {
+		ref := *meta.Harness
+		return &ref, nil
+	}
+	chosen := selected.Clone()
+	if chosen == nil {
+		return nil, nil
+	}
+	if filesErr != nil {
+		return nil, fmt.Errorf("inspect session history: %w", filesErr)
+	}
+	if len(files) > 0 {
+		return nil, nil
+	}
+	return &SessionHarness{ID: chosen.ID, Model: chosen.Model, Effort: chosen.Effort}, nil
 }
 
 // historyBudget limits the earlier conversation handed to a new external
@@ -62,6 +93,12 @@ type harnessBinding struct {
 var _ harness.Engine = (*harnessBinding)(nil)
 
 func (b *harnessBinding) Name() string { return harness.DisplayName(b.ref.ID) }
+
+// Ref implements harness.Engine.
+func (b *harnessBinding) Ref() harness.Ref {
+	state, _ := b.state()
+	return state.Ref()
+}
 
 func (b *harnessBinding) state() (SessionHarness, int) {
 	b.mu.Lock()

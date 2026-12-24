@@ -1,5 +1,6 @@
 // ─── WebSocket Message Types ────────────────────────────────────────────────
 
+import type { HarnessRef } from './agent'
 import type { RuntimeStatus, AgentListResponse } from './agent'
 import type { ErrandChange } from './errand'
 import type {
@@ -173,14 +174,17 @@ export interface CacheAdvice {
 }
 
 export interface SessionModelState {
+  /** Set, with nothing else, when the session runs on a local coding CLI. */
+  harness?: HarnessRef;
   selection: SessionModelView | null;
   effective: SessionModelView | null;
   /**
    * `user`: a stored selection. Otherwise what auto mode runs on: `leader` (the
    * team leader's configured model), `leader_unavailable` (configured but missing
    * or disabled, so turns fail) or `default` (the configured default model).
+   * `harness`: see `harness`.
    */
-  source: 'user' | 'default' | 'leader' | 'leader_unavailable';
+  source: 'harness' | 'user' | 'default' | 'leader' | 'leader_unavailable';
 }
 
 export interface SessionUsage {

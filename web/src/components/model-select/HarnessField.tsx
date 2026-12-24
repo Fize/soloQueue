@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react'
+import { checkHarness } from '@/lib/api'
+import { HARNESSES, harnessName } from '@/lib/harness'
+import { useTranslation } from '@/lib/i18n'
+import { Select } from '@/components/ui/select'
+import type { HarnessRef, HarnessStatus } from '@/types'
+
+/** Select values for "nothing chosen"; the control has no empty value. */
+const BUILTIN = '__builtin__'
+const DEFAULT = '__default__'
+
+interface HarnessFieldProps {
+  /** null is the built-in engine. */
+  value: HarnessRef | null
+  onChange: (value: HarnessRef | null) => void
+}
+
+/** Keeps a stored value selectable that the CLI does not list (any more). */
+function withCurrent(options: { value: string; label: string }[], current?: string) {
+  return current && !options.some((o) => o.value === current) ? [...options, { value: current, label: current }] : options
+}
+
+/** Who does a team leader's work: the built-in engine or a CLI on this machine. */
+export function HarnessField({ value, onChange }: HarnessFieldProps) {
+  const { t } = useTranslation()
+  const id = value?.id
+  const [checked, setChecked] = useState<{ id: string; status?: HarnessStatus; error?: string } | null>(null)
+
+  useEffect(() => {
+    if (!id) return
+    let active = true
+    checkHarness(id)
+      .then((status) => active && setChecked({ id, status }))
+      .catch((err) => active && setChecked({ id, error: err instanceof Error ? err.message : String(err) }))
+    return () => {
+      active = false
+    }
+  }, [id])
+
+  const current = checked?.id === id ? checked : null
+  const models = current?.status?.models ?? []
+  const model = models.find((m) => m.id === value?.model)
+  const problem = current?.error ?? (current?.status && current.status.state !== 'ready' ? current.status.detail : undefined)
+  const name = id ? harnessName(id) : ''
+
+  const setModel = (next: string) => {
+    if (!value) return
+    if (next === DEFAULT) return onChange({ id: value.id })
+    const efforts = models.find((m) => m.id === next)?.efforts ?? []
+    onChange({ id: value.id, model: next, effort: value.effort && efforts.includes(value.effort) ? value.effort : undefined })
+  }
+
+  const modelOptions = withCurrent(models.map((m) => ({ value: m.id, label: m.name || m.id })), value?.model)
+  // Which efforts exist depends on the model.
+  const effortOptions = withCurrent((model?.efforts ?? []).map((e) => ({ value: e, label: e })), value?.effort)
+
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-xs font-semibold text-muted-foreground">{t('harness.engine')}</span>
+      <Select
+        aria-label={t('harness.engine')}
+        value={id ?? BUILTIN}
+        onChange={(next) => next !== (id ?? BUILTIN) && onChange(next === BUILTIN ? null : { id: next })}
+        options={[
+          { value: BUILTIN, label: t('harness.builtin') },
+          ...withCurrent(HARNESSES.map((h) => ({ value: h.id, label: h.name })), id),
+        ]}
+      />
+      {value && (
+        <>
+          <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-2">
+            <Select
+              aria-label={t('harness.model')}
+              value={value.model || DEFAULT}
+              onChange={setModel}
+              options={[{ value: DEFAULT, label: t('harness.modelDefault') }, ...modelOptions]}
+            />
+            <Select
+              aria-label={`${t('harness.model')}: ${t('config.modelRouteEffort')}`}
+              value={value.effort || DEFAULT}
+              onChange={(next) => onChange({ ...value, effort: next === DEFAULT ? undefined : next })}
+              disabled={effortOptions.length === 0}
+              options={[{ value: DEFAULT, label: t('harness.effortDefault') }, ...effortOptions]}
+            />
+          </div>
+          {!current && <p role="status" className="text-[10px] text-muted-foreground">{t('harness.checking')}</p>}
+          {problem && (
+            <p role="alert" className="text-[10px] leading-relaxed text-destructive">
+              {t('harness.unavailable', { name, detail: problem })}
+            </p>
+          )}
+          <p className="text-[10px] leading-relaxed text-muted-foreground">{t('harness.help', { name })}</p>
+        </>
+      )}
+    </div>
+  )
+}

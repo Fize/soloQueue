@@ -75,6 +75,10 @@ func main() {
 		time.Sleep(5 * time.Minute)
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("fake-cli 9.8.7 (test)")
+		return
+	}
 	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
 	case "claude":
 		fake = &claude{}

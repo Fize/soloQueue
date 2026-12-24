@@ -47,7 +47,18 @@ func (c *claude) serve() {
 			if msg.Request.Subtype == "interrupt" {
 				interrupt <- struct{}{}
 			}
-			send(obj{"type": "control_response", "response": obj{"subtype": "success", "request_id": msg.RequestID, "response": obj{}}})
+			info := obj{}
+			if msg.Request.Subtype == "initialize" {
+				account := obj{"subscriptionType": "max", "apiProvider": "firstParty"}
+				if pretends("loggedout") {
+					account = obj{"tokenSource": "none", "apiProvider": "firstParty"}
+				}
+				info = obj{"account": account, "models": []obj{
+					{"value": "default", "displayName": "Default (recommended)", "supportedEffortLevels": []string{"low"}},
+					{"value": "big", "displayName": "Big", "description": "For work", "supportedEffortLevels": []string{"low", "high"}},
+				}}
+			}
+			send(obj{"type": "control_response", "response": obj{"subtype": "success", "request_id": msg.RequestID, "response": info}})
 		case "control_response":
 			answers <- msg.Response.Response.Behavior
 		case "user":

@@ -188,6 +188,8 @@ export function ChatPage() {
 
   const [selectedGroup, setSelectedGroup] = useState<string>("");
   const [selectedProjectPath, setSelectedProjectPath] = useState<string>("");
+  // What a new chat of the selected team would run on.
+  const teamHarness = registeredAgents.find((a) => a.is_leader && a.team_name === selectedGroup)?.harness;
 
   // Load L2 groups, projects, teams. We depend on backendRunning so a
   // mount that races ahead of backend readiness gets a second chance once
@@ -770,6 +772,7 @@ export function ChatPage() {
               showL2Selectors={true}
               ctxwinUsed={0}
               ctxwinLimit={0}
+              teamHarness={teamHarness}
               atRootDir={selectedProjectPath || ""}
               processing={false}
             />
@@ -1027,6 +1030,7 @@ export function ChatPage() {
                       showL2Selectors={!isL1Session}
                       ctxwinUsed={requestContextUsed}
                       ctxwinLimit={requestContextLimit}
+                      teamHarness={teamHarness}
                       sessionUsage={activeSession?.usage}
                       atRootDir={activeSession?.project_path || ""}
                       processing={requestActive}
@@ -1140,6 +1144,7 @@ export function ChatPage() {
                       readOnlySelectors={true}
                       ctxwinUsed={requestContextUsed}
                       ctxwinLimit={requestContextLimit}
+                      teamHarness={teamHarness}
                       sessionUsage={activeSession?.usage}
                       atRootDir={activeSession?.project_path || ""}
                       processing={requestActive}

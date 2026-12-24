@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/xiaobaitu/soloqueue/internal/agent"
 	"github.com/xiaobaitu/soloqueue/internal/config"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
 )
 
@@ -435,6 +437,7 @@ type AgentInfoResponse struct {
 	State              string `json:"state"`
 	ModelID            string `json:"model_id"`
 	ProviderID         string `json:"provider_id"`
+	Engine             string `json:"engine,omitempty"` // the harness by name; empty is the native engine
 	Group              string `json:"group"`
 	IsLeader           bool   `json:"is_leader"`
 	TaskType           string `json:"task_type"`
@@ -890,11 +893,34 @@ func (m *Mux) handleUpdateAgentConfig(w http.ResponseWriter, r *http.Request) {
 
 // agentModelView reports the model an agent runs on: the current request's
 // override when one names a model, else the agent's own definition.
-func agentModelView(a *agent.Agent) (modelID, providerID string, thinking bool, effort string) {
+func (m *Mux) agentModelView(a *agent.Agent) (modelID, providerID string, thinking bool, effort string) {
 	if mp := a.ModelOverride(); mp != nil && mp.ModelID != "" {
 		return mp.ModelID, mp.ProviderID, mp.ThinkingEnabled, mp.ReasoningEffort
 	}
+	if h := m.agentHarness(a); h != nil {
+		return cmp.Or(h.Model, "default"), h.ID, false, h.Effort
+	}
 	return a.Def.ModelID, a.Def.ProviderID, a.Def.ThinkingEnabled, a.Def.ReasoningEffort
+}
+
+// agentHarness returns the harness a runs on, or nil. The agent of a session
+// keeps the engine of that session, whatever its team selects for new work.
+func (m *Mux) agentHarness(a *agent.Agent) *harness.Ref {
+	if h := a.ConversationHarness(); h != nil {
+		return h
+	}
+	if a.TaskHarness() == nil || (m.l2Store != nil && m.l2Store.FindByAgentInstanceID(a.InstanceID) != nil) {
+		return nil
+	}
+	return a.TaskHarness()
+}
+
+// agentEngine names the harness a runs on, or "" for the native engine.
+func (m *Mux) agentEngine(a *agent.Agent) string {
+	if h := m.agentHarness(a); h != nil {
+		return harness.DisplayName(h.ID)
+	}
+	return ""
 }
 
 // ─── Public Builders (shared by REST handlers and WebSocket Hub) ─────────────
@@ -1105,7 +1131,7 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 				lastLevel = sess.CurrentLevel()
 			}
 		}
-		modelID, providerID, te, re := agentModelView(a)
+		modelID, providerID, te, re := m.agentModelView(a)
 		info := AgentInfoResponse{
 			ID:                 a.Def.ID,
 			InstanceID:         a.InstanceID,
@@ -1113,6 +1139,7 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 			State:              a.State().String(),
 			ModelID:            modelID,
 			ProviderID:         providerID,
+			Engine:             m.agentEngine(a),
 			Group:              agentGroup[a.InstanceID],
 			IsLeader:           agentLeader[a.InstanceID],
 			TaskType:           a.EffectiveTaskType(),
@@ -1142,7 +1169,7 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 		}
 		if a := sv.Agent(); a != nil && a.State() != agent.StateStopped && !registeredIDs[a.InstanceID] {
 			high, normal := a.MailboxDepth()
-			modelID, providerID, te, re := agentModelView(a)
+			modelID, providerID, te, re := m.agentModelView(a)
 
 			isQBot := false
 			lastLevel := ""
@@ -1160,6 +1187,7 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 				State:              a.State().String(),
 				ModelID:            modelID,
 				ProviderID:         providerID,
+				Engine:             m.agentEngine(a),
 				Group:              agentGroup[a.InstanceID],
 				IsLeader:           agentLeader[a.InstanceID],
 				TaskType:           a.EffectiveTaskType(),
@@ -1181,7 +1209,7 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 				continue
 			}
 			high, normal := child.MailboxDepth()
-			childModelID, childProviderID, childThinking, childEffort := agentModelView(child)
+			childModelID, childProviderID, childThinking, childEffort := m.agentModelView(child)
 			info := AgentInfoResponse{
 				ID:                 child.Def.ID,
 				InstanceID:         child.InstanceID,
@@ -1189,6 +1217,7 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 				State:              child.State().String(),
 				ModelID:            childModelID,
 				ProviderID:         childProviderID,
+				Engine:             m.agentEngine(child),
 				ThinkingEnabled:    childThinking,
 				ReasoningEffort:    childEffort,
 				Group:              agentGroup[child.InstanceID],

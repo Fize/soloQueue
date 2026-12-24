@@ -28,6 +28,8 @@ import type {
   UserProfileDraftRequest,
   UserProfilePatchProposal,
   SaveUserProfileRequest,
+  HarnessInfo,
+  HarnessStatus,
 } from "@/types";
 import { request } from "./core";
 
@@ -334,4 +336,22 @@ export async function getCronHistory(
   execId: string,
 ): Promise<CronHistoryDetail> {
   return request<CronHistoryDetail>(`/cron/${taskId}/history/${execId}`);
+}
+
+// ─── Local coding CLIs ──────────────────────────────────────────────────────
+
+export async function listHarnesses(): Promise<HarnessInfo[]> {
+  const data = await request<{ harnesses: HarnessInfo[] }>("/harnesses");
+  return data.harnesses ?? [];
+}
+
+/** Starts the CLI to read its login and models. A good result is reused for a while unless `refresh` is set. */
+export async function checkHarness(id: string, refresh = false): Promise<HarnessStatus> {
+  return request<HarnessStatus>(`/harnesses/${encodeURIComponent(id)}/check${refresh ? "?refresh=1" : ""}`, {
+    method: "POST",
+  });
+}
+
+export async function updateHarnessPath(id: string, path: string): Promise<void> {
+  await request(`/harnesses/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ path }) });
 }

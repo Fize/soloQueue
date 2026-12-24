@@ -149,6 +149,18 @@ type Driver interface {
 	// Open starts the program. It returns ErrResumeRejected when ResumeID is
 	// definitely unknown to the harness.
 	Open(ctx context.Context, spec SessionSpec, procs *Processes) (Conversation, error)
+	// Check starts the program at path (see SessionSpec.Path), asks which
+	// models it offers and ends it. It sends no prompt and leaves no session. A
+	// missing login is a NotLoggedInError.
+	Check(ctx context.Context, path string, procs *Processes) ([]Model, error)
+}
+
+// Model is one model a harness offers.
+type Model struct {
+	ID          string   `json:"id"` // as Ref.Model takes it
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Efforts     []string `json:"efforts,omitempty"` // as Ref.Effort takes them
 }
 
 // Conversation is one running harness process holding one external session.
@@ -176,7 +188,7 @@ func (e *NotInstalledError) Error() string {
 	if e.Path != "" {
 		where = "at " + e.Path
 	}
-	return fmt.Sprintf("%s was not found %s. Install it, or set harnesses.%s.path in settings.yaml.", DisplayName(e.ID), where, e.ID)
+	return fmt.Sprintf("%s was not found %s. Install it, or set its path in Settings > Local Engines.", DisplayName(e.ID), where)
 }
 
 // NotLoggedInError reports a harness without a usable login.
@@ -205,6 +217,8 @@ type Turn struct {
 type Engine interface {
 	// Name is the user-facing name of the harness.
 	Name() string
+	// Ref is the harness with the model and effort it was given.
+	Ref() Ref
 	// RunTurn blocks until the turn ends or ctx is cancelled. After it
 	// returned, sink is no longer called.
 	RunTurn(ctx context.Context, turn Turn, sink func(Event)) (Result, error)

@@ -72,6 +72,53 @@ func arguments(spec harness.SessionSpec) []string {
 
 // Open starts the CLI and waits for its handshake.
 func (Driver) Open(ctx context.Context, spec harness.SessionSpec, procs *harness.Processes) (harness.Conversation, error) {
+	c, err := start(spec, procs)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Handshake(ctx, func(ctx context.Context) error { return c.control(ctx, "initialize", nil) }); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// Check implements harness.Driver.
+func (Driver) Check(ctx context.Context, path string, procs *harness.Processes) ([]harness.Model, error) {
+	c, err := start(harness.SessionSpec{Path: path, WorkDir: procs.Dir(), Ephemeral: true}, procs)
+	if err != nil {
+		return nil, err
+	}
+	var info struct {
+		Account struct {
+			TokenSource  string `json:"tokenSource"`
+			APIKeySource string `json:"apiKeySource"`
+			APIProvider  string `json:"apiProvider"`
+		} `json:"account"`
+		Models []struct {
+			Value       string   `json:"value"`
+			DisplayName string   `json:"displayName"`
+			Description string   `json:"description"`
+			Efforts     []string `json:"supportedEffortLevels"`
+		} `json:"models"`
+	}
+	if err := c.Handshake(ctx, func(ctx context.Context) error { return c.control(ctx, "initialize", &info) }); err != nil {
+		return nil, err
+	}
+	c.Close()
+	// Other providers (Bedrock, Vertex) bring their own credentials.
+	if a := info.Account; a.TokenSource == "none" && (a.APIKeySource == "" || a.APIKeySource == "none") && a.APIProvider == "firstParty" {
+		return nil, &harness.NotLoggedInError{ID: harness.Claude, Command: loginCommand, Detail: "no account"}
+	}
+	var models []harness.Model
+	for _, m := range info.Models {
+		if m.Value != "default" { // the same as selecting no model
+			models = append(models, harness.Model{ID: m.Value, Name: m.DisplayName, Description: m.Description, Efforts: m.Efforts})
+		}
+	}
+	return models, nil
+}
+
+func start(spec harness.SessionSpec, procs *harness.Processes) (*conversation, error) {
 	path, err := harness.Lookup(harness.Claude, spec.Path, "claude")
 	if err != nil {
 		return nil, err
@@ -87,9 +134,6 @@ func (Driver) Open(ctx context.Context, spec harness.SessionSpec, procs *harness
 	c := &conversation{Conn: wire.NewConn(harness.Claude, proc)}
 	c.Explain = c.explain
 	go c.Read(c.handle)
-	if err := c.Handshake(ctx, func(ctx context.Context) error { return c.control(ctx, "initialize") }); err != nil {
-		return nil, err
-	}
 	return c, nil
 }
 
@@ -101,12 +145,15 @@ type conversation struct {
 	failure error // terminal failure reported outside a turn
 }
 
-// control sends a control request and waits for its response.
-func (c *conversation) control(ctx context.Context, subtype string) error {
-	_, err := c.Request(ctx, func(id string) any {
+// control sends a control request and waits for its response. result may be nil.
+func (c *conversation) control(ctx context.Context, subtype string, result any) error {
+	raw, err := c.Request(ctx, func(id string) any {
 		return map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": subtype}}
 	})
-	return err
+	if err != nil || result == nil {
+		return err
+	}
+	return json.Unmarshal(raw, result)
 }
 
 // Prompt implements harness.Conversation.
@@ -140,7 +187,7 @@ func (c *conversation) interrupt(t *turn) {
 	if !t.waitingForBackground() {
 		ctx, cancel := context.WithTimeout(context.Background(), wire.InterruptGrace)
 		defer cancel()
-		if c.control(ctx, "interrupt") == nil && c.AwaitEnd(ctx, t.Turn) && !t.hadBackground() {
+		if c.control(ctx, "interrupt", nil) == nil && c.AwaitEnd(ctx, t.Turn) && !t.hadBackground() {
 			return
 		}
 	}
@@ -158,7 +205,7 @@ func (c *conversation) handle(line []byte) {
 		if msg.Response.Subtype != "success" {
 			err = fmt.Errorf("Claude Code rejected the request: %s", msg.Response.Error)
 		}
-		c.Reply(msg.Response.RequestID, nil, err)
+		c.Reply(msg.Response.RequestID, msg.Response.Response, err)
 		return
 	case "control_request":
 		c.answer(&msg)

@@ -62,20 +62,22 @@ func NewProcesses(dir string) *Processes {
 	return p
 }
 
+// Dir is an existing directory outside every project.
+func (p *Processes) Dir() string {
+	if p.dir != "" && os.MkdirAll(p.dir, 0o700) == nil {
+		return p.dir
+	}
+	return os.TempDir()
+}
+
 // File keeps data in a file a harness has to read at start, and returns its
 // path. The same data always gives the same file.
 func (p *Processes) File(ext string, data []byte) (string, error) {
-	dir := p.dir
-	if dir == "" {
-		dir = os.TempDir()
-	}
+	dir := p.Dir()
 	sum := sha256.Sum256(data)
 	path := filepath.Join(dir, "soloqueue-"+hex.EncodeToString(sum[:8])+ext)
 	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, data) {
 		return path, nil
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
 	}
 	tmp, err := os.CreateTemp(dir, "soloqueue-*.tmp")
 	if err != nil {

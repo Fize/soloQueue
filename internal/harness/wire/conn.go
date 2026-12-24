@@ -177,7 +177,7 @@ func (c *Conn) Handshake(ctx context.Context, open func(ctx context.Context) err
 	c.Close()
 	switch {
 	case errors.Is(cause, context.DeadlineExceeded):
-		return fmt.Errorf("%s did not start within %s", c.name, openTimeout)
+		return fmt.Errorf("%s did not start in time", c.name)
 	case cause != nil:
 		return cause
 	}

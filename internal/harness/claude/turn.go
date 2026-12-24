@@ -52,9 +52,10 @@ type message struct {
 		Input    json.RawMessage `json:"input"`
 	} `json:"request"`
 	Response struct {
-		RequestID string `json:"request_id"`
-		Subtype   string `json:"subtype"`
-		Error     string `json:"error"`
+		RequestID string          `json:"request_id"`
+		Subtype   string          `json:"subtype"`
+		Error     string          `json:"error"`
+		Response  json.RawMessage `json:"response"`
 	} `json:"response"`
 
 	// result

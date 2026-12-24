@@ -22,6 +22,8 @@ interface AgentModelFieldProps {
   isLeader: boolean
   value: AgentModelValue
   onChange: (value: AgentModelValue) => void
+  /** The leader's own work runs on a local CLI, so it needs no model. */
+  optional?: boolean
   /** Flag a leader that has no model yet (after a save attempt). */
   showRequired?: boolean
 }
@@ -31,7 +33,7 @@ interface AgentModelFieldProps {
  * model; a member may leave it empty to inherit its leader's model and effort,
  * so the effort is only offered once a model is chosen.
  */
-export function AgentModelField({ providers, models, isLeader, value, onChange, showRequired = false }: AgentModelFieldProps) {
+export function AgentModelField({ providers, models, isLeader, value, onChange, optional = false, showRequired = false }: AgentModelFieldProps) {
   const { t } = useTranslation()
   const chosen = value.model ? resolveRouteModel(providers, models, value.model) : undefined
   const chosenAvailable = !!chosen && `${chosen.providerId}:${chosen.id}` === value.model
@@ -45,12 +47,13 @@ export function AgentModelField({ providers, models, isLeader, value, onChange, 
     onChange({ model: next, effort: next ? keepEffort(value.effort, model) : '' })
   }
 
-  let hint = isLeader ? t('teams.modelLeaderHelp') : t('teams.modelMemberHelp')
+  const required = isLeader && !optional
+  let hint = isLeader && optional ? t('teams.modelHarnessHelp') : isLeader ? t('teams.modelLeaderHelp') : t('teams.modelMemberHelp')
   let hintIsError = false
   if (unavailable) {
     hint = t('teams.modelUnavailable', { model: value.model })
     hintIsError = true
-  } else if (isLeader && !value.model && showRequired) {
+  } else if (required && !value.model && showRequired) {
     hint = t('teams.modelLeaderRequired')
     hintIsError = true
   }
@@ -59,16 +62,16 @@ export function AgentModelField({ providers, models, isLeader, value, onChange, 
     <div className="grid gap-1.5">
       <span className="text-xs font-semibold text-muted-foreground">
         {t('teams.agentModel')}
-        {isLeader && <span className="text-destructive"> *</span>}
+        {required && <span className="text-destructive"> *</span>}
       </span>
       <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-2">
         <ModelSelectField
           aria-label={t('teams.agentModel')}
           providers={providers}
           models={models}
-          value={value.model || (isLeader ? '' : INHERIT)}
+          value={value.model || (required ? '' : INHERIT)}
           onChange={setModel}
-          extraOption={isLeader ? undefined : { value: INHERIT, label: t('teams.modelInherit') }}
+          extraOption={required ? undefined : { value: INHERIT, label: isLeader ? t('teams.modelGlobalDefault') : t('teams.modelInherit') }}
           placeholder={unavailable ? value.model : t('config.llmSelectModel')}
         />
         <Select

@@ -6,7 +6,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ### Added
 
-- Team leaders can run chats, delegated tasks and errands on a local Claude Code, Codex or Pi CLI; set `harness` in the agent file.
+- Team leaders can run chats, delegated tasks and errands on a local Claude Code, Codex or Pi CLI, chosen in the team settings.
 
 ### Fixed
 
@@ -16,7 +16,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ### 新增
 
-- 团队负责人的直聊、委派任务和差事可由本机的 Claude Code、Codex 或 Pi 执行，在 Agent 文件中设置 `harness`。
+- 团队负责人的直聊、委派任务和差事可由本机的 Claude Code、Codex 或 Pi 执行，在团队设置中选择。
 
 ### 修复
 

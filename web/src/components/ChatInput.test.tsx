@@ -63,6 +63,27 @@ function renderInput(overrides: Partial<React.ComponentProps<typeof ChatInput>> 
   return { ...render(<ChatInput {...props} />), props }
 }
 
+describe('ChatInput engine', () => {
+  it('names the local CLI of a chat instead of offering a model', async () => {
+    vi.mocked(getSessionModel).mockResolvedValueOnce({
+      selection: null, effective: null, source: 'harness', harness: { id: 'claude', model: 'opus', effort: 'high' },
+    })
+    renderInput({ activeSessionId: 'l2:harness-chat', teamHarness: { id: 'codex' } })
+    const badge = await screen.findByTestId('engine-badge')
+    expect(badge).toHaveTextContent('Claude Codeopus · high')
+    expect(screen.queryByRole('button', { name: 'Model' })).toBeNull()
+  })
+
+  it('shows what the team would use before the chat exists, and only then', async () => {
+    const { rerender, props } = renderInput({ teamHarness: { id: 'pi' } })
+    expect(screen.getByTestId('engine-badge')).toHaveTextContent('Pi')
+    // An existing chat reports its own engine, here the built-in one.
+    rerender(<ChatInput {...props} activeSessionId="l2:native-chat" />)
+    expect(await screen.findByRole('button', { name: 'Model' })).toBeInTheDocument()
+    expect(screen.queryByTestId('engine-badge')).toBeNull()
+  })
+})
+
 describe('ChatInput workspace selector', () => {
   it('refreshes read-only branches on session changes and visible polling, recovering after failure', async () => {
     vi.useFakeTimers()

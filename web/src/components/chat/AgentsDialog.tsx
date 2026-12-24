@@ -5,6 +5,7 @@ import { sortDelegations } from '@/lib/delegations'
 import type { LiveDelegation } from '@/hooks/useSessionDelegations'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DelegationTaskDetails } from '@/components/DelegationCard'
+import { AgentEngine } from './AgentEngine'
 import { DelegationStreamPane } from './DelegationStreamPane'
 import { DelegationStatusDot, delegationTimeText } from './delegationBits'
 
@@ -41,7 +42,7 @@ export function AgentsDialog({
       {selected && (
         <DialogContent size="xl" className="max-h-[85vh] flex flex-col overflow-hidden">
           <DialogHeader className="shrink-0 pr-8">
-            <DialogTitle>{selected.label}</DialogTitle>
+            <DialogTitle>{selected.label}<AgentEngine instanceId={selected.agentInstanceId} /></DialogTitle>
             <DialogDescription className="min-w-0 truncate">
               {(selected.task || selected.label).replace(/\s+/g, ' ')}
             </DialogDescription>

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -630,5 +631,32 @@ func TestErrandToolsAreNotOfferedElsewhere(t *testing.T) {
 	s := e.build("chat")
 	if got := ask(t, s, `CALL report_errand {"action":"done","summary":"x"}`); !strings.HasPrefix(got.done, "[] ") {
 		t.Fatalf("a chat was offered tools: %+v", got)
+	}
+}
+
+// The page asks for the engine while the first message still builds the
+// session. A timeline without a recorded harness would mean the native engine.
+func TestHarnessIsKnownWhileTheSessionIsBuilt(t *testing.T) {
+	e := newHarnessEnv(t)
+	selected := &harness.Ref{ID: harness.Claude}
+	done, wrong := make(chan struct{}), make(chan string, 1)
+	go func() {
+		defer close(wrong)
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			if h, err := ResolveHarness(e.builder.WorkDir, "building", selected); err != nil || h == nil {
+				wrong <- fmt.Sprintf("harness = %v, %v", h, err)
+				return
+			}
+		}
+	}()
+	e.build("building")
+	close(done)
+	if problem, ok := <-wrong; ok {
+		t.Fatal(problem)
 	}
 }

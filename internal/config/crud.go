@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 )
 
 // ErrInvalidModelRoutes marks model routes that were rejected by validation.
@@ -320,6 +321,24 @@ func (s *GlobalService) UpdateSession(sess SessionConfig) error {
 func (s *GlobalService) UpdateSpeech(speech SpeechConfig) error {
 	_, err := s.Set(func(st *Settings) {
 		st.Speech = speech
+	})
+	return err
+}
+
+// UpdateHarnessPath persists the executable of a harness; "" looks it up on
+// PATH again.
+func (s *GlobalService) UpdateHarnessPath(id, path string) error {
+	_, err := s.Set(func(st *Settings) {
+		next := maps.Clone(st.Harnesses)
+		if path == "" {
+			delete(next, id)
+		} else {
+			if next == nil {
+				next = make(map[string]HarnessConfig, 1)
+			}
+			next[id] = HarnessConfig{Path: path}
+		}
+		st.Harnesses = next
 	})
 	return err
 }

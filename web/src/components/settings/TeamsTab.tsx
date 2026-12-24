@@ -17,8 +17,10 @@ import {
   listModels,
   listProviders,
 } from '@/lib/api'
-import type { TeamResponse, AgentResponse, LLMModel, LLMProvider } from '@/types'
+import type { TeamResponse, AgentResponse, HarnessRef, LLMModel, LLMProvider } from '@/types'
 import { AgentModelField, type AgentModelValue } from '@/components/model-select/AgentModelField'
+import { HarnessField } from '@/components/model-select/HarnessField'
+import { harnessLabel } from '@/lib/harness'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -425,6 +427,7 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
     model: editAgent?.model || '',
     effort: editAgent?.reasoning_effort || '',
   }))
+  const [harness, setHarness] = useState<HarnessRef | null>(() => editAgent?.harness ?? null)
   const [modelRequired, setModelRequired] = useState(false)
   const [providers, setProviders] = useState<LLMProvider[]>([])
   const [models, setModels] = useState<LLMModel[]>([])
@@ -485,7 +488,7 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
       setError(t('teams.teamRequired'))
       return
     }
-    if (isLeader && !modelValue.model) {
+    if (isLeader && !harness && !modelValue.model) {
       setModelRequired(true)
       setError(t('teams.modelLeaderRequired'))
       return
@@ -508,6 +511,7 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
           is_leader: isLeader,
           model: modelValue.model,
           reasoning_effort: modelValue.effort,
+          harness: isLeader && harness ? harness : { id: '' },
           system_prompt: systemPrompt,
           mcp_servers: mcpServers,
           channels: channelsPayload,
@@ -521,6 +525,7 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
           is_leader: isLeader,
           model: modelValue.model,
           reasoning_effort: modelValue.effort,
+          harness: isLeader && harness ? harness : { id: '' },
           system_prompt: systemPrompt || undefined,
           mcp_servers: mcpServers.length > 0 ? mcpServers : undefined,
           channels: channelsPayload,
@@ -539,7 +544,7 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
     } finally {
       setSaving(false)
     }
-  }, [name, description, teamName, isLeader, modelValue, systemPrompt, mcpServers, qqChannel, wechatChannel, telegramChannel, wecomChannel, notifyChannel, isEdit, editAgent, t, onSave, onOpenChange])
+  }, [name, description, teamName, isLeader, modelValue, harness, systemPrompt, mcpServers, qqChannel, wechatChannel, telegramChannel, wecomChannel, notifyChannel, isEdit, editAgent, t, onSave, onOpenChange])
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -620,7 +625,10 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
 
           </div>
 
+          {isLeader && <HarnessField value={harness} onChange={setHarness} />}
+
           <AgentModelField
+            optional={!!harness}
             providers={providers}
             models={models}
             isLeader={isLeader}
@@ -1109,6 +1117,11 @@ export default function TeamsTab() {
                         {t('teams.leader')}
                       </Badge>
                     )}
+                    {agent.harness && (
+                      <Badge variant="outline" className="text-[10px] font-normal">
+                        {harnessLabel(agent.harness)}
+                      </Badge>
+                    )}
                     {agent.model ? (
                       <Badge variant="outline" className="text-[10px] font-normal" title={agent.model}>
                         {(() => {
@@ -1116,7 +1129,7 @@ export default function TeamsTab() {
                           return agent.reasoning_effort ? `${label} · ${agent.reasoning_effort}` : label
                         })()}
                       </Badge>
-                    ) : agent.is_leader ? (
+                    ) : agent.harness ? null : agent.is_leader ? (
                       <Badge variant="warning" className="text-[10px]">
                         {t('teams.modelNotConfigured')}
                       </Badge>

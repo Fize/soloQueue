@@ -35,6 +35,7 @@ describe('LeaderModelBanner', () => {
       { name: 'lead-a', team_name: 'alpha', is_leader: true, model: '' },
       { name: 'worker', team_name: 'alpha', is_leader: false, model: '' },
       { name: 'lead-b', team_name: 'beta', is_leader: true, model: 'deepseek:pro' },
+      { name: 'lead-c', team_name: 'gamma', is_leader: true, model: '', harness: { id: 'claude' } },
     ])
   })
   afterEach(() => vi.clearAllMocks())

@@ -40,7 +40,7 @@ export function LeaderModelBanner() {
     listAgents()
       .then((agents) => {
         if (cancelled) return
-        const missing = agents.filter((a) => a.is_leader && !a.model).map((a) => a.team_name || a.name)
+        const missing = agents.filter((a) => a.is_leader && !a.model && !a.harness).map((a) => a.team_name || a.name)
         setTeams(Array.from(new Set(missing)).sort())
       })
       .catch(() => {})

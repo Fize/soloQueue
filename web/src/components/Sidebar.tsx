@@ -19,8 +19,7 @@ import {
   Cpu,
   Brain,
   Shield,
-  PanelLeftClose,
-} from 'lucide-react'
+  PanelLeftClose, SquareTerminal } from 'lucide-react'
 import { cycleTheme } from '@/lib/theme'
 import { SessionTree } from './SessionTree'
 import { useUIStore } from '@/stores/uiStore'
@@ -42,6 +41,7 @@ const systemSettings = [
 const engineSettings = [
   { to: '/settings/models', icon: Cpu, key: 'sidebar.models' as const },
   { to: '/settings/memory', icon: Brain, key: 'sidebar.memory' as const },
+  { to: '/settings/harnesses', icon: SquareTerminal, key: 'sidebar.harnesses' as const },
   { to: '/settings/safety', icon: Shield, key: 'sidebar.safety' as const },
 ]
 

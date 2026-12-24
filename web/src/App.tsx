@@ -56,6 +56,7 @@ const ConnectionTab = lazy(() =>
 const StatsTab = lazy(() =>
   import('@/components/settings/StatsTab').then((m) => ({ default: m.StatsTab }))
 )
+const HarnessesTab = lazy(() => import('@/components/settings/HarnessesTab').then((m) => ({ default: m.HarnessesTab })))
 const StorageTab = lazy(() => import('@/components/settings/StorageTab').then((m) => ({ default: m.StorageTab })))
 const GeneralTab = lazy(() =>
   import('@/components/settings/GeneralTab').then((m) => ({ default: m.GeneralTab }))
@@ -383,6 +384,7 @@ function App() {
                     <Route path="models" element={<ModelsTab />} />
                     <Route path="memory" element={<MemoryTab />} />
                     <Route path="safety" element={<SafetyTab />} />
+                    <Route path="harnesses" element={<HarnessesTab />} />
                     <Route path="agents" element={<AgentsTab />} />
                     <Route path="capabilities" element={<CapabilitiesTab />} />
                     <Route path="channels" element={<ChannelsTab />} />

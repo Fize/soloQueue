@@ -108,6 +108,7 @@ type Mux struct {
 	errandDir         *errand.Directory // project/team resolution for errands
 	errandWorktrees   *errand.Worktrees // merge / push / cleanup; shared with the Runner for repository locks
 	previews          *preview.Manager  // p-<id> hostnames → local ports; nil disables previews
+	harnesses         harnessChecks
 }
 
 // FrontendMode controls which browser bundle is exposed by the API mux.
@@ -465,6 +466,7 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 	r.Delete("/api/teams/{name}", m.handleDeleteTeam)
 
 	m.registerPreviewRoutes(r)
+	m.registerHarnessRoutes(r)
 
 	// Projects CRUD (DB-backed)
 	r.Route("/api/projects", func(r chi.Router) {

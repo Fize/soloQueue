@@ -4,6 +4,7 @@ import { useTranslation } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { sortDelegations, type DelegationStatus } from '@/lib/delegations'
 import type { LiveDelegation } from '@/hooks/useSessionDelegations'
+import { AgentEngine } from './AgentEngine'
 import { DelegationTaskDetails } from '@/components/DelegationCard'
 import { DelegationStreamPane } from './DelegationStreamPane'
 import { DelegationStatusDot, delegationTimeText } from './delegationBits'
@@ -162,7 +163,10 @@ export function AgentsInspector({
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="flex h-10 shrink-0 items-center gap-2 px-3">
                 <DelegationStatusDot status={selected.status} pending={selected.status === 'running' && selected.startedAt == null} />
-                <span className="min-w-0 flex-1 truncate text-xs font-semibold" title={selected.label}>{selected.label}</span>
+                <span className="min-w-0 flex-1 truncate text-xs font-semibold" title={selected.label}>
+                  {selected.label}
+                  <AgentEngine instanceId={selected.agentInstanceId} />
+                </span>
                 <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
                   {t(STATUS_TEXT[selected.status])}
                   {delegationTimeText(selected, now) && ` · ${delegationTimeText(selected, now)}`}

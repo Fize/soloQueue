@@ -24,7 +24,7 @@ func (c *stubConversation) Prompt(context.Context, harness.Input, func(harness.E
 func (c *stubConversation) Alive() bool { return true }
 func (c *stubConversation) Close()      { close(c.closed) }
 
-type stubDriver struct{}
+type stubDriver struct{ harness.Driver }
 
 func (stubDriver) Open(context.Context, harness.SessionSpec, *harness.Processes) (harness.Conversation, error) {
 	return &stubConversation{closed: make(chan struct{})}, nil
