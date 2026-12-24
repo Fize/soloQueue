@@ -24,8 +24,8 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - Take over an errand by sending a message or pressing Stop; merge, push or remove its worktree from its details.
 - Projects have an optional worktree setup command.
 - An errand dispatcher assigns new errands, answers agents' questions and asks you only when needed.
-- Scheduled tasks can sync todos from other lists into errands with `sync_errands` ([docs](docs/errands.md)).
-- Previews: open dev servers run by agents at `p-<id>` addresses ([docs](docs/preview.md)).
+- Scheduled tasks can sync todos from other lists into errands with `sync_errands`; see docs/errands.md.
+- Previews: open dev servers run by agents at `p-<id>` addresses; see docs/preview.md.
 - Delegated agents are listed above the chat input, with live streams in the new **Agents** tab.
 
 ### Changed
@@ -38,7 +38,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - Empty project directories and repositories without commits can take errands.
 - The Teams agent list shows model display names; model ids can no longer be edited after creation.
 - A relative `working_directory` in `Bash` resolves against the session's working directory.
-- Slash commands work the same in the Web Console and all message channels; `/l0`–`/l3` are removed ([docs](docs/slash-commands.md)).
+- Slash commands work the same in the Web Console and all message channels, and `/l0`–`/l3` are removed; see docs/slash-commands.md.
 - `/cancel` lists running work and can cancel one item or all.
 - `/myid` answers users who are not on the allowlist in WeChat, WeCom and Telegram.
 - Scheduled task, errand and delegation prompts are no longer treated as commands.
@@ -57,8 +57,8 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - 发消息或按停止即可接手差事；在详情中可合并、推送或删除 worktree。
 - 项目可设置 worktree 初始化命令。
 - 差事调度员会分配新差事、回答智能体的问题，必要时才询问你。
-- 定时任务可用 `sync_errands` 把其他清单的待办同步为差事（[文档](docs/zh/errands.md)）。
-- 预览：通过 `p-<id>` 地址打开智能体运行的 dev server（[文档](docs/zh/preview.md)）。
+- 定时任务可用 `sync_errands` 把其他清单的待办同步为差事，见 docs/zh/errands.md。
+- 预览：通过 `p-<id>` 地址打开智能体运行的 dev server，见 docs/zh/preview.md。
 - 输入框上方列出委派的智能体，新增的「Agents」标签显示实时流。
 
 ### 变更
@@ -71,7 +71,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 - 空项目目录和没有提交的仓库可以承接差事。
 - 团队的智能体列表显示模型名称；模型创建后不能再修改 ID。
 - `Bash` 的相对 `working_directory` 以会话工作目录为准。
-- 斜杠命令在 Web 控制台和各消息渠道中行为一致；移除 `/l0`–`/l3`（[文档](docs/zh/slash-commands.md)）。
+- 斜杠命令在 Web 控制台和各消息渠道中行为一致；移除 `/l0`–`/l3`，见 docs/zh/slash-commands.md。
 - `/cancel` 会列出运行中的任务，可取消其中一项或全部。
 - 微信、企业微信和 Telegram 中，不在白名单的用户也能使用 `/myid`。
 - 定时任务、差事和委派的提示词不再被当作命令。
