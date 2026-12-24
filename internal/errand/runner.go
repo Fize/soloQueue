@@ -578,7 +578,11 @@ func (r *Runner) turn(ctx context.Context, e *Errand, first bool, s RunnerSettin
 		r.log.Warn("errand: record stall count", "errand", e.ID, "err", err)
 	}
 	if stall >= s.StallRounds {
-		r.block(ctx, e.ID, StatusBlocked, fmt.Sprintf("no progress reported in %d consecutive turns", stall))
+		reason := fmt.Sprintf("no progress reported in %d consecutive turns", stall)
+		if err != nil {
+			reason += "; the last turn failed: " + err.Error()
+		}
+		r.block(ctx, e.ID, StatusBlocked, reason)
 		return false
 	}
 	if err != nil {

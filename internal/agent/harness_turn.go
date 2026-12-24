@@ -57,10 +57,22 @@ func (a *Agent) runHarnessTurn(ctx context.Context, cw *ctxwin.ContextWindow, pr
 		a.emit(ctx, out, ErrorEvent{Err: errors.New("there is no message to send")})
 		return
 	}
+	a.driveHarness(ctx, a.harness, cw, turn, out)
+}
 
+// runHarnessTask runs a delegated task: no history, and nothing is recorded.
+func (a *Agent) runHarnessTask(ctx context.Context, prompt string, out chan<- AgentEvent) {
+	defer close(out)
+	defer a.recoverAndEmit(ctx, out)
+	a.driveHarness(ctx, a.harnessTask, nil, harness.Turn{Input: harness.Input{Text: prompt}}, out)
+}
+
+// driveHarness runs turn on engine and reports it on out. cw is nil when the
+// steps are not kept.
+func (a *Agent) driveHarness(ctx context.Context, engine harness.Engine, cw *ctxwin.ContextWindow, turn harness.Turn, out chan<- AgentEvent) {
 	turnCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	r := &harnessRecorder{a: a, ctx: ctx, out: out, cw: cw, cancel: cancel, started: time.Now()}
+	r := &harnessRecorder{a: a, engine: engine.Name(), ctx: ctx, out: out, cw: cw, cancel: cancel, started: time.Now()}
 	if parent := runwatch.HandleFromContext(ctx); parent != nil {
 		var err error
 		turnCtx, r.watch, err = parent.BeginLocalOperation(turnCtx, runwatch.KindTool, "harness:"+a.InstanceID, runwatch.Policy{OrphanIdle: harnessTurnIdle})
@@ -71,18 +83,20 @@ func (a *Agent) runHarnessTurn(ctx context.Context, cw *ctxwin.ContextWindow, pr
 		defer r.watch.Complete()
 	}
 
-	a.logInfo(ctx, logger.CatLLM, "harness turn start", "agent_id", a.Def.ID, "harness", a.harness.Name(), "prompt_len", len(turn.Input.Text))
-	res, err := a.harness.RunTurn(turnCtx, turn, r.handle)
+	a.logInfo(ctx, logger.CatLLM, "harness turn start", "agent_id", a.Def.ID, "harness", r.engine, "prompt_len", len(turn.Input.Text))
+	res, err := engine.RunTurn(turnCtx, turn, r.handle)
 	if err == nil && turnCtx.Err() != nil {
 		err = context.Cause(turnCtx)
 	}
 	// Show the real window from this turn on. Only grow it: shrinking evicts
 	// messages, and this window is just the visible record.
-	if _, current, _ := cw.TokenUsage(); res.ContextWindow > current {
-		cw.Resize(res.ContextWindow, 0, 0)
+	if cw != nil {
+		if _, current, _ := cw.TokenUsage(); res.ContextWindow > current {
+			cw.Resize(res.ContextWindow, 0, 0)
+		}
 	}
 	r.finish(err)
-	a.logInfo(ctx, logger.CatLLM, "harness turn end", "agent_id", a.Def.ID, "harness", a.harness.Name(),
+	a.logInfo(ctx, logger.CatLLM, "harness turn end", "agent_id", a.Def.ID, "harness", r.engine,
 		"iters", r.iter+1, "duration_ms", time.Since(r.started).Milliseconds(), "failed", err != nil)
 }
 
@@ -123,9 +137,10 @@ func harnessInput(payload []ctxwin.PayloadMessage, inputs int) (harness.Turn, bo
 // finished step the way the native loop persists an iteration.
 type harnessRecorder struct {
 	a      *Agent
+	engine string
 	ctx    context.Context
 	out    chan<- AgentEvent
-	cw     *ctxwin.ContextWindow
+	cw     *ctxwin.ContextWindow // nil when the steps are not kept
 	cancel context.CancelCauseFunc
 	watch  *runwatch.Handle
 
@@ -255,7 +270,9 @@ func (r *harnessRecorder) reportStep() {
 	if s.usage.PromptTokens == 0 {
 		return
 	}
-	r.cw.Calibrate(s.usage.PromptTokens)
+	if r.cw != nil {
+		r.cw.Calibrate(s.usage.PromptTokens)
+	}
 	// No usage type: these are not calls SoloQueue made, so they count as
 	// tokens but describe neither its prefix cache nor its prices.
 	if book := telemetryctx.FromContext(r.ctx).OnUsage; book != nil {
@@ -277,6 +294,16 @@ func (r *harnessRecorder) persistStep(missing error) {
 		}
 		calls[i] = c.call
 	}
+	if r.cw != nil {
+		r.push(calls)
+	}
+	r.iter++
+	r.a.setWorkIter(r.iter)
+	r.step = harnessStep{}
+}
+
+func (r *harnessRecorder) push(calls []llm.ToolCall) {
+	s := &r.step
 	opts := append(requestPushOptions(r.ctx), ctxwin.WithReasoningContent(s.reasoning.String()), ctxwin.WithIter(r.iter))
 	if len(calls) > 0 {
 		opts = append(opts, ctxwin.WithToolCalls(calls))
@@ -286,9 +313,6 @@ func (r *harnessRecorder) persistStep(missing error) {
 		r.cw.Push(ctxwin.RoleTool, c.result, append(requestPushOptions(r.ctx),
 			ctxwin.WithToolCallID(c.call.ID), ctxwin.WithToolName(c.call.Function.Name), ctxwin.WithEphemeral(true))...)
 	}
-	r.iter++
-	r.a.setWorkIter(r.iter)
-	r.step = harnessStep{}
 }
 
 // finish ends the turn with exactly one Done or Error event.
@@ -315,7 +339,7 @@ func (r *harnessRecorder) finish(err error) {
 		r.reportStep()
 	}
 	if err != nil {
-		r.a.logError(r.ctx, logger.CatLLM, "harness turn failed", err, "harness", r.a.harness.Name(), "iter", r.iter)
+		r.a.logError(r.ctx, logger.CatLLM, "harness turn failed", err, "harness", r.engine, "iter", r.iter)
 		r.a.RecordError(err)
 		r.a.emit(r.ctx, r.out, ErrorEvent{Err: err})
 		return

@@ -72,6 +72,8 @@ type Agent struct {
 
 	// harness runs conversation turns when set; nil means the native loop.
 	harness harness.Engine
+	// harnessTask runs delegated tasks when set.
+	harnessTask harness.Engine
 
 	// InstanceID is the unique identifier (UUID) for an Agent instance, separate from Def.ID (template/role identifier).
 	// Supports multiple Agent instances of the same template coexisting (parallel scheduling).

@@ -346,10 +346,13 @@ func (t *turn) assistantLocked(msg *message) {
 			}
 		case "tool_use":
 			t.conv.proc.TrackSoon()
-			t.emitLocked(harness.Event{Kind: harness.EventToolStart, CallID: b.ID, Name: b.Name, Args: compactJSON(b.Input)})
+			t.emitLocked(harness.Event{Kind: harness.EventToolStart, CallID: b.ID, Name: strings.TrimPrefix(b.Name, toolPrefix), Args: compactJSON(b.Input)})
 		}
 	}
 }
+
+// toolPrefix is what the CLI puts before the names of SoloQueue's own tools.
+const toolPrefix = "mcp__" + harness.ToolServerName + "__"
 
 func compactJSON(raw json.RawMessage) string {
 	if len(raw) == 0 {

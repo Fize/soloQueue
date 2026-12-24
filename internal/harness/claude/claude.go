@@ -65,6 +65,17 @@ func arguments(spec harness.SessionSpec) []string {
 	if spec.ResumeID != "" {
 		args = append(args, "--resume", spec.ResumeID)
 	}
+	if spec.Ephemeral {
+		args = append(args, "--no-session-persistence")
+	}
+	if t := spec.Tools; t.Enabled() {
+		// The secret is expanded from the environment by the CLI.
+		config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{harness.ToolServerName: map[string]any{
+			"type": "stdio", "command": t.Command, "args": []string{t.Arg},
+			"env": map[string]string{t.EnvName: "${" + t.EnvName + "}"}, "alwaysLoad": true,
+		}}})
+		args = append(args, "--mcp-config", string(config))
+	}
 	return args
 }
 
@@ -74,7 +85,11 @@ func (Driver) Open(ctx context.Context, spec harness.SessionSpec, procs *harness
 	if err != nil {
 		return nil, err
 	}
-	proc, err := procs.Start(path, arguments(spec), spec.WorkDir, harness.Environ(internalEnv...))
+	env := harness.Environ(internalEnv...)
+	if t := spec.Tools; t.Enabled() {
+		env = append(env, t.EnvName+"="+t.EnvValue)
+	}
+	proc, err := procs.Start(path, arguments(spec), spec.WorkDir, env)
 	if err != nil {
 		return nil, fmt.Errorf("start Claude Code: %w", err)
 	}

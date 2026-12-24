@@ -775,6 +775,11 @@ func (a *Agent) runOnceStream(ctx context.Context, prompt string, out chan<- Age
 	a.setWorkStart(prompt)
 	defer a.clearWork()
 
+	// Scheduled runs stay on the native engine throughout.
+	if a.harnessTask != nil && !iface.IsCronExecution(ctx) {
+		a.runHarnessTask(ctx, prompt, out)
+		return
+	}
 	a.streamLoop(ctx, out, a.newSimpleStrategy(ctx, prompt), 0)
 }
 

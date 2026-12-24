@@ -42,8 +42,8 @@ type AgentTemplate struct {
 	Channels map[string]string
 	// NotifyChannel is the channel_type for cron notifications. Defaults to first channel.
 	NotifyChannel string
-	// Harness runs this leader's direct conversations when set. Delegated
-	// tasks, errands and scheduled tasks use the native engine.
+	// Harness runs this leader's conversations, errands and delegated tasks
+	// when set. Scheduled tasks use the native engine.
 	Harness *harness.Ref
 }
 
@@ -168,6 +168,7 @@ type DefaultFactory struct {
 	exploreDir     string                      // exploration artifact directory (platform-appropriate)
 	teamstore      *store.Store                // DB-backed team/agent store (nil = disabled)
 	memoryEngine   *engine.Engine
+	harnessTasks   HarnessTasks
 }
 
 // NewDefaultFactory creates a DefaultFactory
@@ -940,6 +941,10 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 
 	// 5. Create Agent
 	a = NewAgent(def, llm, f.log, agentOpts...)
+	// L1 delegates to a copy of the leader template that is not marked as one.
+	if f.harnessTasks.Pool != nil && tmpl.Harness.Enabled() && isTeamLeader(tmpl, templates) {
+		a.harnessTask = f.harnessTasks.engine(a, tmpl)
+	}
 
 	// 7. Create ContextWindow
 	//   Use the context window size from the model config; fallback to DefaultContextWindow if not configured

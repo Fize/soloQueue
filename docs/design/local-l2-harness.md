@@ -1,6 +1,6 @@
 # 本地 L2 harness：用 Claude Code、Codex、Pi 执行 L2
 
-> 状态：里程碑 1（Claude 直聊）已实现，其余未实现 · 2026-12-24
+> 状态：里程碑 1、2（Claude 的直聊、委派和差事）已实现，其余未实现 · 2026-12-24
 > 范围：harness 与 SoloQueue 在同一台机器上。
 
 ## 1. 目标与边界
@@ -43,7 +43,7 @@
 
 ### 3.1 里程碑 0：本机实测
 
-2026-12-24 在 macOS 上，用临时 git worktree 测试。Codex 和 Pi 使用真实模型；当时 Claude CLI 未登录，表中结果来自真实的 `claude` 程序连接脚本化的假模型接口。登录后已用真实模型（Sonnet）在控制台补测直聊：写文件、停止长命令、重启后续接均正常。
+2026-12-24 在 macOS 上，用临时 git worktree 测试。Codex 和 Pi 使用真实模型；当时 Claude CLI 未登录，表中结果来自真实的 `claude` 程序连接脚本化的假模型接口。登录后已用真实模型（Sonnet）在控制台补测直聊：写文件、停止长命令、重启后续接均正常。里程碑 2 完成后又补测了差事（从领取到提交、报告完成）、L1 委派、`Preview` 和 `Remember`，均正常。
 
 | 检查项 | Claude Code 2.1.358 | Codex 0.178.0 | Pi 1.10.0 |
 |---|---|---|---|
@@ -105,17 +105,17 @@ L1 delegate ─> Adapter ─┘        │
                     claude / codex / pi         opencode、gemini 等
                               └──────────┬─────────────┘
                                          │ MCP（stdio）
-                              soloqueue harness-mcp
+                              soloqueue __internal_harness_mcp
                                          │ 127.0.0.1 + token
                                     SoloQueue 工具
 ```
 
 ### 4.1 执行引擎
 
-直聊和委派分别经过 `runOnceStreamWithHistory` 和 `AskStream`。里程碑 1 只在前者分流，所以委派仍由内置引擎执行；mailbox、取消、恢复和事件转发都沿用原有代码。
+直聊和委派分别经过 `runOnceStreamWithHistory` 和 `AskStream`。两处都会分流到 harness，定时任务除外；mailbox、取消、恢复和事件转发都沿用原有代码。
 
 ```go
-// internal/harness：Agent 调用它执行一轮，由 Session 实现
+// internal/harness：Agent 调用它执行一轮。直聊和差事由 Session 实现，委派由 internal/agent/harness_task.go 实现
 type Engine interface {
     Name() string
     RunTurn(ctx context.Context, turn Turn, sink func(Event)) (Result, error)
@@ -142,7 +142,7 @@ type Conversation interface {
 | 入口 | harness 会话 |
 |---|---|
 | `AskStreamWithHistory`（直聊、差事） | 持久会话，ID 存在该 L2 会话的 `meta.json` |
-| `AskStream`（委派、求助） | 每次新建，结束即关闭，不写入 `meta.json` |
+| `AskStream`（委派、求助） | 每次新建，结束即关闭，不写入 `meta.json`，Claude 也不保存它（`--no-session-persistence`） |
 
 `SessionMeta` 新增：
 
@@ -150,7 +150,7 @@ type Conversation interface {
 "harness": {"id": "claude", "external_session_id": "…", "model": "opus", "effort": "high"}
 ```
 
-`harness.id` 在创建会话时确定。以后修改 Team 配置只影响新会话；已有会话（包括没有此字段的旧会话）按原来的方式继续。里程碑 1 中，绑定差事的会话总是使用内置引擎。
+`harness.id` 在创建会话时确定。以后修改 Team 配置只影响新会话；已有会话（包括没有此字段的旧会话）按原来的方式继续。
 
 `/clear`、回退和删除消息会改变可见历史，而 harness 无法同步修改自己的上下文，所以都会丢弃 `external_session_id`。下一条消息新建外部会话，并附上最近的可见对话（最多 40 KB）；`/clear` 之后没有内容可附。
 
@@ -219,7 +219,7 @@ Team 配置的 Skill 和 `mcp_servers` 第一期不传给 harness，它使用自
 
 ### 6.2 MCP 工具
 
-新增隐藏子命令 `soloqueue harness-mcp`，作为 stdio MCP 服务器由 harness 启动，再连回主进程。选 stdio 是因为各家都支持；ACP 也只强制要求 stdio，HTTP 是可选能力。
+隐藏子命令 `soloqueue __internal_harness_mcp` 作为 stdio MCP 服务器由 harness 启动。它只在 harness 和主进程之间转发数据，协议和工具都在主进程中处理（`internal/harness/mcpbridge`）。工具直接使用该 Agent 已注册的实例，因此记忆范围、差事绑定等限制与内置引擎相同。选 stdio 是因为各家都支持；ACP 也只强制要求 stdio，HTTP 是可选能力。
 
 | 工具 | 直聊 | 委派 | 差事 |
 |---|---|---|---|
@@ -229,7 +229,7 @@ Team 配置的 Skill 和 `mcp_servers` 第一期不传给 harness，它使用自
 
 - **不提供** Bash、Read、Edit 等工具，harness 自带。
 - **不提供** `delegate`。harness 有自己的子 Agent，再开放会形成难以控制的嵌套。
-- 每个 harness 进程一个随机 token，经环境变量传入，进程结束即失效；服务只监听 `127.0.0.1`。
+- 每个会话或委派任务一个随机 token，经环境变量传入，不出现在命令行中；会话关闭或任务结束即失效。服务只监听 `127.0.0.1`。
 - 差事 ID、工作目录和记忆范围由服务端按 token 确定，不接受模型传入。
 - 调用必须对应一个正在执行的轮次，并使用该轮次的 `ctx`；否则拒绝。
 
@@ -345,7 +345,7 @@ SoloQueue 从服务进程的 PATH 查找 CLI。以服务方式启动时 PATH 可
 | `internal/session/builder.go` | `BuildL2` 按 meta 选引擎；不配置 Compactor；定时任务清除 harness |
 | `internal/session/` 其他 | meta 字段、`/clear`、`/compact`、续接 |
 | `internal/config/`、`internal/server/`、`web/` | 配置、状态 API 和界面 |
-| `cmd/soloqueue/cli/` | `harness-mcp` 子命令 |
+| `cmd/soloqueue/main.go` | `__internal_harness_mcp` 子命令 |
 
 L1 委派时会复制 leader 模板并设 `IsLeader=false`，所以运行时应判断 `Harness` 字段，不能判断 `IsLeader`。任务分类、会话命名等后台工作仍使用 SoloQueue 的模型，因此仍需配置一个默认模型。
 
@@ -357,15 +357,16 @@ L1 委派时会复制 leader 模板并设 `IsLeader=false`，所以运行时应�
 |---|---|---|
 | 0. 验证 | 已完成，见 3.1 | 三家都能对话、调用工具、停止和续接 |
 | 1. Claude 直聊 | 已完成：引擎分流、Claude driver、历史、停止、续接 | 重启后能继续对话；停止后无残留进程 |
-| 2. 委派与差事 | 一次性会话、MCP 工具、看门狗 | 一个差事能从领取做到提交并报告完成 |
+| 2. 委派与差事 | 已完成：一次性会话、MCP 工具 | 一个差事能从领取做到提交并报告完成 |
 | 3. Codex 与 Pi | 两个原生 driver | 三家通过同一套行为测试 |
 | 4. 界面 | 设置页、Team 选择、会话标识、文档 | 不改文件即可启用 |
 | 5. ACP | 通用 driver，先验证 OpenCode | 标为实验性 |
 
-里程碑 1 的已知限制：
+已知限制：
 
-- 委派、差事和定时任务仍使用内置引擎，即使 Team 已配置 harness。
-- 会话界面的模型选择器仍显示内置模型，修改会被拒绝；引擎标识在里程碑 4 加入。
+- 定时任务仍使用内置引擎，即使 Team 已配置 harness。
+- 委派任务没有 `Remember` 和 `RecallMemory`，与内置引擎相同。
+- 会话界面的模型选择器仍显示内置模型，修改会被拒绝；未配置内置模型的提示也照常出现；引擎标识在里程碑 4 加入。
 - Claude 在后台启动不会退出的服务时，本轮不会结束，需要手动停止。
 - 停止时尚未完成的工具调用不写入历史，刷新后看不到。
 - 不显示生成速度：CLI 会分批输出文字，从外部无法测准。

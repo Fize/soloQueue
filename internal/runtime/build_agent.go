@@ -4,10 +4,13 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/agent"
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/skill"
 	"github.com/xiaobaitu/soloqueue/internal/config"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
+	"github.com/xiaobaitu/soloqueue/internal/harness/mcpbridge"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
 	"github.com/xiaobaitu/soloqueue/internal/router"
 	"github.com/xiaobaitu/soloqueue/internal/router/laya"
+	"path/filepath"
 )
 
 // buildAgentInfra initializes the Agent Registry, Factory, Compactor, and Task Router.
@@ -25,6 +28,9 @@ func (bc *buildContext) buildAgentInfra() {
 	bc.modelResolver = BuildModelResolver(bc.cfg)
 	bc.exploreDir = prompt.ExploreDir(bc.workDir)
 
+	bc.harnesses = harness.NewPool(harness.NewProcesses(filepath.Join(bc.workDir, "harness", "processes")))
+	bc.harnessTools = mcpbridge.New("")
+
 	bc.agentFactory = agent.NewDefaultFactory(
 		bc.agentRegistry, bc.llmClient, bc.toolsCfg, bc.log,
 		agent.WithModelResolver(bc.modelResolver),
@@ -37,6 +43,10 @@ func (bc *buildContext) buildAgentInfra() {
 		agent.WithExploreDir(bc.exploreDir),
 		agent.WithTeamStore(bc.teamstore),
 		agent.WithMemoryEngine(bc.memoryEngine),
+		agent.WithHarnessTasks(agent.HarnessTasks{
+			Pool: bc.harnesses, Bridge: bc.harnessTools,
+			Path: func(id string) string { return bc.cfg.Get().Harnesses[id].Path },
+		}),
 	)
 	if bc.sharedDB != nil {
 		bc.agentFactory.ApplyOption(agent.WithSkillInvocationStats(skill.NewSQLiteInvocationStats(bc.sharedDB)))

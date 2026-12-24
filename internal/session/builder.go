@@ -14,6 +14,8 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/skill"
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/tools"
 	"github.com/xiaobaitu/soloqueue/internal/config"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
+	"github.com/xiaobaitu/soloqueue/internal/harness/drivers"
 	"github.com/xiaobaitu/soloqueue/internal/iface"
 	"github.com/xiaobaitu/soloqueue/internal/infra/db"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
@@ -1003,10 +1005,11 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	if agentWorkDir == "" {
 		agentWorkDir = b.WorkDir
 	}
-	binding, err := b.bindHarness(ctx, id, leaderTemplate, sessLog)
+	binding, err := b.bindHarness(id, leaderTemplate, sessLog)
 	if err != nil {
 		return nil, fmt.Errorf("team %q: %w", group, err)
 	}
+	var errandPrompt string
 	createGeneration := func(createCtx context.Context) (*agent.Agent, *agent.Supervisor, error) {
 		child, _, createErr := b.RT.AgentFactory.CreateWithOptions(createCtx, leaderTemplate, agentWorkDir, agent.CreateOptions{
 			MemoryPolicy:      agent.MemoryL2Group,
@@ -1039,20 +1042,30 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 						projectPath = p.Path
 					}
 				}
-				child.SetSystemPrompt(child.Def.SystemPrompt + "\n\n" + errandWorkspacePrompt(bound, workDir, projectPath))
+				errandPrompt = errandWorkspacePrompt(bound, workDir, projectPath)
+				child.SetSystemPrompt(child.Def.SystemPrompt + "\n\n" + errandPrompt)
 			}
+		}
+		if binding != nil {
+			binding.tools.SetTools(child.HarnessTools(harnessSessionTools...))
 		}
 		return child, supervisor, nil
 	}
 	childAgent, sv, err := createGeneration(ctx)
 	if err != nil {
+		binding.discard()
 		return nil, err
 	}
 	systemPrompt, projectInstructions := childAgent.Def.SystemPrompt, childAgent.Def.ProjectInstructions
 	if binding != nil {
 		// The factory resolved the directory of a session without a project.
 		binding.workDir = childAgent.WorkDir
-		binding.prompt = harnessSystemPrompt(leaderTemplate, childAgent.WorkDir)
+		var toolNames []string
+		for _, t := range childAgent.HarnessTools(harnessSessionTools...) {
+			toolNames = append(toolNames, t.Name())
+		}
+		binding.prompt = harness.SystemPrompt(harness.PromptSpec{Rules: leaderTemplate.SystemPrompt, Name: leaderTemplate.Name,
+			WorkDir: childAgent.WorkDir, Tools: toolNames, Extra: errandPrompt})
 		systemPrompt, projectInstructions = binding.prompt, ""
 	}
 
@@ -1060,6 +1073,7 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	tlDir := timelineDirFor(b.WorkDir, id)
 	tl, err := b.newTimelineWriter(tlDir, sessLog)
 	if err != nil {
+		binding.discard()
 		_ = childAgent.Stop(5 * time.Second)
 		b.RT.AgentRegistry.Unregister(childAgent.InstanceID)
 		b.RT.RemoveSupervisor(sv)
@@ -1086,6 +1100,7 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	}); err != nil {
 		if binding != nil {
 			// Without the record the session would come back on the native engine.
+			binding.discard()
 			b.discardL2Generation(childAgent, sv, tl)
 			return nil, fmt.Errorf("record the harness of session %q: %w", id, err)
 		}
@@ -1224,8 +1239,8 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 
 // bindHarness resolves who runs the turns of L2 session id: the harness it was
 // created with, or for a new session the one its leader selects now. nil means
-// the native engine, which also runs every errand.
-func (b *Builder) bindHarness(ctx context.Context, id string, leader agent.AgentTemplate, log *logger.Logger) (*harnessBinding, error) {
+// the native engine.
+func (b *Builder) bindHarness(id string, leader agent.AgentTemplate, log *logger.Logger) (*harnessBinding, error) {
 	var ref SessionHarness
 	if meta, err := LoadMeta(b.WorkDir, id); err == nil && meta.Harness != nil {
 		ref = *meta.Harness
@@ -1239,24 +1254,23 @@ func (b *Builder) bindHarness(ctx context.Context, id string, leader agent.Agent
 		if len(files) > 0 {
 			return nil, nil
 		}
-		if errands := b.RT.ReadToolsCfg().ErrandStore; errands != nil {
-			if _, err := errands.FindBySession(ctx, id); err == nil {
-				return nil, nil
-			}
-		}
 		ref = SessionHarness{ID: chosen.ID, Model: chosen.Model, Effort: chosen.Effort}
 	} else {
 		return nil, nil
 	}
-	driver, err := harnessDriver(ref.ID)
+	driver, err := drivers.Lookup(ref.ID)
 	if err != nil {
 		return nil, err
 	}
-	if b.RT.Harnesses == nil {
+	if b.RT.Harnesses == nil || b.RT.HarnessTools == nil {
 		return nil, errors.New("harness support is not running")
 	}
+	grant, err := b.RT.HarnessTools.Grant(nil) // filled with the agent's tools
+	if err != nil {
+		return nil, err
+	}
 	return &harnessBinding{
-		key: id, ref: ref, driver: driver, pool: b.RT.Harnesses, log: log, busy: make(chan struct{}, 1),
+		key: id, ref: ref, driver: driver, pool: b.RT.Harnesses, tools: grant, log: log, busy: make(chan struct{}, 1),
 		path: func() string {
 			if b.Cfg == nil {
 				return ""

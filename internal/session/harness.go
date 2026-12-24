@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/agent"
 	"github.com/xiaobaitu/soloqueue/internal/harness"
-	"github.com/xiaobaitu/soloqueue/internal/harness/claude"
+	"github.com/xiaobaitu/soloqueue/internal/harness/mcpbridge"
 	"github.com/xiaobaitu/soloqueue/internal/iface"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 )
@@ -31,24 +32,9 @@ type SessionHarness struct {
 	ContextWindow     int    `json:"context_window,omitempty"`
 }
 
-const (
-	// cancelReturn bounds how long a stopped turn holds the agent. The session
-	// replaces an agent that does not return within half a second; the rest of
-	// the cleanup goes on behind it and the next turn waits for it.
-	cancelReturn = 300 * time.Millisecond
-	// historyBudget limits the earlier conversation handed to a new external
-	// session, in bytes.
-	historyBudget = 40_000
-)
-
-func harnessDriver(id string) (harness.Driver, error) {
-	switch id {
-	case harness.Claude:
-		return claude.Driver{}, nil
-	default:
-		return nil, fmt.Errorf("harness %q is not supported; available: %s", id, harness.Claude)
-	}
-}
+// historyBudget limits the earlier conversation handed to a new external
+// session, in bytes.
+const historyBudget = 40_000
 
 // harnessBinding runs the turns of one L2 session on its external session. The
 // external session belongs to the conversation, not to the Agent: a delegation
@@ -62,6 +48,7 @@ type harnessBinding struct {
 	log    *logger.Logger
 	save   func(SessionHarness) error
 
+	tools   *mcpbridge.Grant
 	workDir string
 	prompt  string
 
@@ -124,6 +111,14 @@ func (b *harnessBinding) close(timeout time.Duration) {
 	case <-time.After(timeout):
 	}
 	b.pool.Drop(b.key)
+	b.tools.Revoke()
+}
+
+// discard ends a binding whose session was never completed. b may be nil.
+func (b *harnessBinding) discard() {
+	if b != nil {
+		b.tools.Revoke()
+	}
 }
 
 // RunTurn implements harness.Engine.
@@ -133,50 +128,11 @@ func (b *harnessBinding) RunTurn(ctx context.Context, turn harness.Turn, sink fu
 	case <-ctx.Done():
 		return harness.Result{}, context.Cause(ctx)
 	}
-	gate := &sinkGate{sink: sink}
-	defer gate.close()
-	type outcome struct {
-		res harness.Result
-		err error
-	}
-	done := make(chan outcome, 1)
-	go func() {
+	return harness.RunDetached(ctx, sink, func(sink func(harness.Event)) (harness.Result, error) {
 		defer func() { <-b.busy }()
-		res, err := b.run(ctx, turn, gate.emit)
-		done <- outcome{res, err}
-	}()
-	select {
-	case o := <-done:
-		return o.res, o.err
-	case <-ctx.Done():
-	}
-	select {
-	case o := <-done:
-		return o.res, o.err
-	case <-time.After(cancelReturn):
-		return harness.Result{}, context.Cause(ctx)
-	}
-}
-
-// sinkGate stops events of a turn whose caller already returned.
-type sinkGate struct {
-	mu     sync.Mutex
-	sink   func(harness.Event)
-	closed bool
-}
-
-func (g *sinkGate) emit(ev harness.Event) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if !g.closed {
-		g.sink(ev)
-	}
-}
-
-func (g *sinkGate) close() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.closed = true
+		defer b.tools.Begin(ctx)()
+		return b.run(ctx, turn, sink)
+	})
 }
 
 func (b *harnessBinding) run(ctx context.Context, turn harness.Turn, sink func(harness.Event)) (harness.Result, error) {
@@ -201,6 +157,7 @@ func (b *harnessBinding) attempt(ctx context.Context, turn harness.Turn, sink fu
 	spec := harness.SessionSpec{
 		Path: b.path(), WorkDir: b.workDir, SystemPrompt: b.prompt,
 		Model: state.Model, Effort: state.Effort, ResumeID: state.ExternalSessionID,
+		Tools: b.tools.Server(),
 	}
 	input := turn.Input
 	if spec.ResumeID == "" {
@@ -258,22 +215,9 @@ func withHistory(history []harness.HistoryMessage, text string) string {
 	return out.String()
 }
 
-// harnessSystemPrompt is appended to the harness's own prompt. The harness
-// reads AGENTS.md / CLAUDE.md itself and has none of the native L2 tools, so
-// neither is described here.
-func harnessSystemPrompt(tmpl agent.AgentTemplate, workDir string) string {
-	var out strings.Builder
-	if body := strings.TrimSpace(tmpl.SystemPrompt); body != "" {
-		out.WriteString(body)
-		out.WriteString("\n\n")
-	}
-	fmt.Fprintf(&out, "# Running inside SoloQueue\n\n"+
-		"- You are %q, talking to the user through SoloQueue's chat. Only the text of your replies reaches them; ask any question there.\n"+
-		"- Your working directory is %s.\n"+
-		"- Your turn stays open until your background tasks end. Do not leave a server or a watcher running in the background.\n",
-		tmpl.Name, workDir)
-	return out.String()
-}
+// harnessSessionTools are offered to a harness session, as far as its agent has
+// them. report_errand exists only in the session of an errand.
+var harnessSessionTools = append(slices.Clone(agent.HarnessTaskTools), "report_errand")
 
 // ── Session integration ──
 

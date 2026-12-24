@@ -135,7 +135,7 @@ model_routes:
 
 | YAML 字段 | 说明 |
 | --- | --- |
-| `harnesses.claude.path` | Claude Code CLI 的路径，可选，默认从 `PATH` 查找。供负责人文件设置了 `harness: {id: claude}`（可选 `model`、`effort`）的团队使用，只对新会话的直聊生效。CLI 需自行安装并登录。 |
+| `harnesses.claude.path` | Claude Code CLI 的路径，可选，默认从 `PATH` 查找。供负责人文件设置了 `harness: {id: claude}`（可选 `model`、`effort`）的团队使用，对委派任务，以及新会话中的直聊和差事生效；定时任务仍用内置引擎。CLI 需自行安装并登录。 |
 | `agent.builtin_mcp_servers`、`external_mcp_servers` | 内置与外部 MCP Server 白名单。省略表示加载全部；设置为 `[]` 表示不加载。 |
 | `qqbots[]` | QQ 账号字段：`id`、`name`、`enabled`、`app_id`、`app_secret`、`intents`、`sandbox`、`bind_type`、`bind_agent`、`whitelist_enabled`、`whitelist`。 |
 | `wechat_bots[]` | 微信 iLink 账号字段：`id`、`name`、`enabled`、`bot_token`、`bot_id`、`base_url`、`bot_agent`、`bind_type`、`bind_agent`、`whitelist_enabled`、`whitelist`。 |

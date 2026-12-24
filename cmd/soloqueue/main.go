@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/xiaobaitu/soloqueue/cmd/soloqueue/cli"
+	"github.com/xiaobaitu/soloqueue/internal/harness/mcpbridge"
 	"github.com/xiaobaitu/soloqueue/internal/infra/localonnx"
 )
 
@@ -20,6 +21,9 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "__internal_embedding" {
 		os.Exit(localonnx.InternalEmbeddingMain(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == mcpbridge.Subcommand {
+		os.Exit(mcpbridge.RelayMain())
 	}
 	if err := rootCmd().Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)

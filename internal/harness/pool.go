@@ -2,6 +2,8 @@ package harness
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,7 +23,7 @@ type Pool struct {
 
 	mu     sync.Mutex
 	parked map[string]*parked
-	inUse  map[Conversation]struct{}
+	inUse  map[Conversation]string // its working directory
 	closed bool
 	wg     sync.WaitGroup // conversations being closed
 }
@@ -36,7 +38,7 @@ type parked struct {
 // NewPool returns a pool that starts programs through procs.
 func NewPool(procs *Processes) *Pool {
 	return &Pool{Procs: procs, idle: defaultIdle, maxIdle: defaultMaxIdle,
-		parked: make(map[string]*parked), inUse: make(map[Conversation]struct{})}
+		parked: make(map[string]*parked), inUse: make(map[Conversation]string)}
 }
 
 // Acquire returns the parked conversation of key when it still matches spec,
@@ -53,7 +55,7 @@ func (p *Pool) Acquire(ctx context.Context, key string, driver Driver, spec Sess
 		// The parked process holds the session spec.ResumeID names; a
 		// different id means the conversation was reset meanwhile.
 		if e.conv.Alive() && e.spec.compatible(spec) && e.spec.ResumeID == spec.ResumeID {
-			p.inUse[e.conv] = struct{}{}
+			p.inUse[e.conv] = spec.WorkDir
 			p.mu.Unlock()
 			return e.conv, nil
 		}
@@ -73,7 +75,7 @@ func (p *Pool) Acquire(ctx context.Context, key string, driver Driver, spec Sess
 		conv.Close()
 		return nil, context.Canceled
 	}
-	p.inUse[conv] = struct{}{}
+	p.inUse[conv] = spec.WorkDir
 	p.mu.Unlock()
 	return conv, nil
 }
@@ -116,6 +118,31 @@ func (p *Pool) Drop(key string) {
 	}
 }
 
+// StopUnder closes every conversation working in dir or below it, before the
+// directory is removed.
+func (p *Pool) StopUnder(dir string) {
+	under := func(workDir string) bool {
+		rel, err := filepath.Rel(dir, workDir)
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	p.mu.Lock()
+	var all []Conversation
+	for key, e := range p.parked {
+		if under(e.spec.WorkDir) {
+			e.timer.Stop()
+			delete(p.parked, key)
+			all = append(all, e.conv)
+		}
+	}
+	for conv, workDir := range p.inUse {
+		if under(workDir) {
+			all = append(all, conv)
+		}
+	}
+	p.mu.Unlock()
+	p.closeAll(all)
+}
+
 func (p *Pool) evict(key string, e *parked) {
 	p.mu.Lock()
 	if p.parked[key] != e {
@@ -151,6 +178,11 @@ func (p *Pool) Close() {
 		all = append(all, conv)
 	}
 	p.mu.Unlock()
+	p.closeAll(all)
+	p.wg.Wait()
+}
+
+func (p *Pool) closeAll(all []Conversation) {
 	var wg sync.WaitGroup
 	for _, conv := range all {
 		wg.Add(1)
@@ -160,5 +192,4 @@ func (p *Pool) Close() {
 		}()
 	}
 	wg.Wait()
-	p.wg.Wait()
 }

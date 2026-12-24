@@ -54,7 +54,24 @@ type SessionSpec struct {
 	Model        string
 	Effort       string
 	ResumeID     string // external session to continue; empty starts a new one
+	// Ephemeral keeps no record of the session, so it can never be resumed.
+	Ephemeral bool
+	// Tools offers SoloQueue's own tools; the zero value offers none.
+	Tools ToolServer
 }
+
+// ToolServerName is the MCP server name under which SoloQueue's tools appear.
+const ToolServerName = "soloqueue"
+
+// ToolServer is the stdio MCP server a harness starts for SoloQueue's tools.
+// EnvValue holds a secret and must not appear on a command line.
+type ToolServer struct {
+	Command, Arg      string
+	EnvName, EnvValue string
+}
+
+// Enabled reports whether there is a server to start.
+func (t ToolServer) Enabled() bool { return t.Command != "" }
 
 func (s SessionSpec) compatible(other SessionSpec) bool {
 	s.ResumeID, other.ResumeID = "", ""

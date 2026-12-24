@@ -19,6 +19,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/tools"
 	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/harness"
+	"github.com/xiaobaitu/soloqueue/internal/harness/mcpbridge"
 	"github.com/xiaobaitu/soloqueue/internal/infra/db"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/infra/telemetry"
@@ -263,6 +264,8 @@ type buildContext struct {
 	compactorInstance *LLMCompactor
 	taskRouter        *router.Router
 	runWatch          *runwatch.Manager
+	harnesses         *harness.Pool
+	harnessTools      *mcpbridge.Bridge
 
 	// L1 channel bindings loaded from agents/main.md
 	l1Channels      map[string]string
@@ -371,7 +374,8 @@ func (bc *buildContext) assembleStack() *Stack {
 		L1Channels:        bc.l1Channels,
 		L1NotifyChannel:   bc.l1NotifyChannel,
 		RunWatch:          bc.runWatch,
-		Harnesses:         harness.NewPool(harness.NewProcesses(filepath.Join(bc.workDir, "harness", "processes"))),
+		Harnesses:         bc.harnesses,
+		HarnessTools:      bc.harnessTools,
 		compactorInstance: bc.compactorInstance,
 	}
 }

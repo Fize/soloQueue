@@ -16,6 +16,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/tools"
 	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/harness"
+	"github.com/xiaobaitu/soloqueue/internal/harness/mcpbridge"
 	"github.com/xiaobaitu/soloqueue/internal/infra/db"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/infra/telemetry"
@@ -66,6 +67,7 @@ type Stack struct {
 	LSPManager    *lsp.Manager      // Built-in LSP MCP server manager
 	RunWatch      *runwatch.Manager // Shared progress-aware execution supervisor
 	Harnesses     *harness.Pool     // Running local coding agents (Claude Code)
+	HarnessTools  *mcpbridge.Bridge // SoloQueue tools offered to them
 
 	TeamStore *store.Store // DB-backed team/agent store (nil = disabled)
 
@@ -195,6 +197,7 @@ func (s *Stack) Shutdown() {
 		_ = sv.ReapAll(5 * time.Second)
 	}
 	s.Harnesses.Close()
+	s.HarnessTools.Close()
 	if s.MCPManager != nil {
 		s.MCPManager.Shutdown()
 	}

@@ -11,6 +11,9 @@
 //	BGFOREVER starts a background task that never ends
 //	SUBAGENT  emits a subagent's messages between its own
 //	AUTH      fails the way an expired login does
+//	CALL t {} calls SoloQueue's MCP tool t with the JSON on the rest of the line;
+//	          several CALL lines run in order
+//	COMMIT    creates a file in the working directory and commits it first
 //	LONG      returns a tool result far larger than one pipe buffer
 package main
 
@@ -27,6 +30,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/xiaobaitu/soloqueue/internal/harness/mcpbridge"
 	"github.com/xiaobaitu/soloqueue/internal/infra/process"
 )
 
@@ -43,6 +47,9 @@ var (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == mcpbridge.Subcommand {
+		os.Exit(mcpbridge.RelayMain())
+	}
 	if len(os.Args) > 1 && os.Args[1] == "child" {
 		time.Sleep(5 * time.Minute)
 		return
@@ -120,7 +127,23 @@ func turn(text string, images int) {
 	}
 	appendFile(sessionID+".session", strings.ReplaceAll(text, "\n", " ")+"\n")
 	initialize()
+	if strings.Contains(text, "COMMIT") {
+		commit()
+	}
 	switch {
+	case strings.Contains(text, "CALL "):
+		var replies []string
+		for _, line := range strings.Split(text, "\n") {
+			if rest, ok := strings.CutPrefix(line, "CALL "); ok {
+				tool, args, _ := strings.Cut(rest, " ")
+				call := toolUse("", "mcp__soloqueue__"+tool)
+				reply := callTool(tool, args)
+				toolResult(call, reply)
+				replies = append(replies, reply)
+			}
+		}
+		say(strings.Join(replies, " | "))
+		result()
 	case strings.Contains(text, "BGFOREVER"):
 		call := toolUse("", "Bash")
 		child()
@@ -184,6 +207,77 @@ func turn(text string, images int) {
 		say(reply)
 		result()
 	}
+}
+
+func commit() {
+	if err := os.WriteFile("made.txt", []byte("made"), 0o644); err != nil {
+		panic(err)
+	}
+	for _, args := range [][]string{{"add", "made.txt"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "work"}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			panic(string(out))
+		}
+	}
+}
+
+// callTool starts the MCP server from --mcp-config and calls one tool. The
+// reply starts with the names of all offered tools.
+func callTool(tool, args string) string {
+	var config struct {
+		MCPServers map[string]struct {
+			Command string
+			Args    []string
+			Env     map[string]string
+		}
+	}
+	if err := json.Unmarshal([]byte(option("--mcp-config")), &config); err != nil {
+		return "no MCP server"
+	}
+	srv := config.MCPServers["soloqueue"]
+	cmd := exec.Command(srv.Command, srv.Args...)
+	for name, value := range srv.Env {
+		cmd.Env = append(os.Environ(), name+"="+os.ExpandEnv(value))
+	}
+	stdin, _ := cmd.StdinPipe()
+	stdout, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		return err.Error()
+	}
+	defer func() { _ = cmd.Wait() }()
+	defer stdin.Close()
+	replies := bufio.NewReader(stdout)
+	ask := func(id int, method string, params any) json.RawMessage {
+		data, _ := json.Marshal(obj{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+		_, _ = stdin.Write(append(data, '\n'))
+		line, err := replies.ReadBytes('\n')
+		if err != nil {
+			return nil
+		}
+		var reply struct{ Result json.RawMessage }
+		_ = json.Unmarshal(line, &reply)
+		return reply.Result
+	}
+	ask(1, "initialize", obj{"protocolVersion": "2025-06-18", "capabilities": obj{}, "clientInfo": obj{"name": "fake", "version": "1"}})
+	_, _ = stdin.Write([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n"))
+	var listed struct{ Tools []struct{ Name string } }
+	_ = json.Unmarshal(ask(2, "tools/list", obj{}), &listed)
+	var names []string
+	for _, t := range listed.Tools {
+		names = append(names, t.Name)
+	}
+	var called struct {
+		IsError bool
+		Content []struct{ Text string }
+	}
+	_ = json.Unmarshal(ask(3, "tools/call", obj{"name": tool, "arguments": json.RawMessage(args)}), &called)
+	text := "[" + strings.Join(names, ",") + "] "
+	if called.IsError {
+		text += "error: "
+	}
+	for _, c := range called.Content {
+		text += c.Text
+	}
+	return text
 }
 
 func initialize() {

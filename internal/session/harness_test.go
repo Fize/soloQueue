@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/errand"
 	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/harness/claude/claudetest"
+	"github.com/xiaobaitu/soloqueue/internal/harness/mcpbridge"
 	"github.com/xiaobaitu/soloqueue/internal/iface"
 	sqlitedb "github.com/xiaobaitu/soloqueue/internal/infra/db"
 	"github.com/xiaobaitu/soloqueue/internal/infra/telemetry"
@@ -54,22 +57,32 @@ func newHarnessEnv(t *testing.T) *harnessEnv {
 	e.errands = errand.NewStore(sdb)
 	toolsCfg := tools.Config{ErrandStore: e.errands}
 	rt.SetToolsCfg(toolsCfg)
-	rt.AgentFactory = agent.NewDefaultFactory(rt.AgentRegistry, e.native, toolsCfg, nil, agent.WithWorkDir(workDir))
+	rt.AgentFactory = agent.NewDefaultFactory(rt.AgentRegistry, e.native, toolsCfg, nil, agent.WithWorkDir(workDir), agent.WithTeamStore(rt.TeamStore))
 	rt.Compactor = &countingSessionCompactor{}
 	e.builder = NewBuilder(rt, workDir, cfg, false)
 	e.selectHarness(&harness.Ref{ID: "claude", Model: "opus"})
 	e.restart()
-	t.Cleanup(func() { rt.Harnesses.Close() })
+	t.Cleanup(func() {
+		rt.Harnesses.Close()
+		rt.HarnessTools.Close()
+	})
 	return e
 }
 
 func (e *harnessEnv) selectHarness(ref *harness.Ref) {
-	e.builder.RT.AllTemplates = []agent.AgentTemplate{{ID: "leader", Name: "Lead", Group: "dev", IsLeader: true, SystemPrompt: "TEAM RULES", Harness: ref}}
+	templates := []agent.AgentTemplate{{ID: "leader", Name: "Lead", Group: "dev", IsLeader: true, SystemPrompt: "TEAM RULES", Harness: ref}}
+	e.builder.RT.AllTemplates = templates
+	e.builder.RT.AgentFactory.ReplaceTeamCatalog(templates, nil)
 }
 
 func (e *harnessEnv) restart() {
-	e.builder.RT.Harnesses.Close()
-	e.builder.RT.Harnesses = harness.NewPool(harness.NewProcesses(filepath.Join(e.builder.WorkDir, "harness")))
+	rt := e.builder.RT
+	rt.Harnesses.Close()
+	rt.HarnessTools.Close()
+	rt.Harnesses = harness.NewPool(harness.NewProcesses(filepath.Join(e.builder.WorkDir, "harness")))
+	rt.HarnessTools = mcpbridge.New(e.fake.Path) // the fake also serves as the relay
+	rt.AgentFactory.ApplyOption(agent.WithHarnessTasks(agent.HarnessTasks{Pool: rt.Harnesses, Bridge: rt.HarnessTools,
+		Path: func(string) string { return e.fake.Path }}))
 }
 
 func (e *harnessEnv) build(id string) *Session {
@@ -393,31 +406,201 @@ func TestHarnessChoiceIsPinnedToTheSession(t *testing.T) {
 	}
 }
 
-func TestErrandsAndDelegationsStayNative(t *testing.T) {
+// delegate runs task the way L1 does: on an idle agent, or on a new one made
+// from a copy of the leader template that is not marked as a leader.
+func (e *harnessEnv) delegate(ctx context.Context, a *agent.Agent, task string) turnOutcome {
+	e.t.Helper()
+	if a == nil {
+		tmpl := e.builder.RT.AllTemplates[0]
+		tmpl.IsLeader = false
+		var err error
+		if a, _, err = e.builder.RT.AgentFactory.Create(ctx, tmpl, e.project); err != nil {
+			e.t.Fatal(err)
+		}
+		defer func() {
+			_ = a.Stop(time.Second)
+			e.builder.RT.AgentRegistry.Unregister(a.InstanceID)
+		}()
+	}
+	events, err := a.AskStream(ctx, task)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return consume(events)
+}
+
+func TestDelegatedTasksUseSessionsOfTheirOwn(t *testing.T) {
 	e := newHarnessEnv(t)
 	ctx := context.Background()
-	bound, err := e.errands.Create(ctx, errand.CreateInput{Title: "Work", ProjectID: "p", TargetTeam: "dev"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.errands.BindSession(ctx, bound.ID, "errand"); err != nil {
-		t.Fatal(err)
-	}
-	if got := ask(t, e.build("errand"), "go"); got.done != "native reply" {
-		t.Fatalf("errand session: %+v", got)
-	}
-
 	s := e.build("chat")
 	ask(t, s, "private")
-	// L1 may hand a task to this idle agent; it must not enter the chat.
-	events, err := s.CurrentAgent().AskStream(ctx, "delegated task")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := consume(events); got.done != "native reply" {
-		t.Fatalf("delegation: %+v", got)
+
+	// L1 may hand a task to the idle agent of a chat.
+	for _, a := range []*agent.Agent{s.CurrentAgent(), nil} {
+		for _, task := range []string{"first task", "second task"} {
+			if got := e.delegate(ctx, a, task); got.err != nil || got.done != "told: "+task {
+				t.Fatalf("%s: %+v", task, got)
+			}
+		}
 	}
 	if got := ask(t, s, "more").done; got != "told: private | more" {
 		t.Fatalf("chat after delegation: %q", got)
+	}
+	if got := roles(s); got != "system user assistant user assistant" {
+		t.Fatalf("history = %q", got)
+	}
+	starts := e.fake.Starts()
+	if len(starts) != 5 {
+		t.Fatalf("CLI starts = %d, want one for the chat and one per task", len(starts))
+	}
+	for i, start := range starts {
+		task := i > 0
+		if strings.Contains(start, "--no-session-persistence") != task || strings.Contains(start, "delegated one task to you") != task || !strings.Contains(start, "TEAM RULES") {
+			t.Fatalf("start %d = %q", i, start)
+		}
+	}
+	if got := e.delegate(ctx, nil, "TOOL"); got.done != "tool finished" || len(got.tools) != 1 {
+		t.Fatalf("task with a tool: %+v", got)
+	}
+	if got := e.delegate(ctx, nil, "AUTH"); got.err == nil || !strings.Contains(got.err.Error(), "claude auth login") {
+		t.Fatalf("task without a login: %+v", got)
+	}
+	if e.native.CallCount() != 0 {
+		t.Fatalf("native model was called %d times", e.native.CallCount())
+	}
+	// A scheduled run stays native, also through a delegation.
+	if got := e.delegate(iface.ContextWithCronExecution(ctx), nil, "scheduled"); got.done != "native reply" {
+		t.Fatalf("scheduled: %+v", got)
+	}
+}
+
+func TestStoppingADelegatedTaskEndsItsCommand(t *testing.T) {
+	e := newHarnessEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan turnOutcome, 1)
+	go func() { done <- e.delegate(ctx, nil, "HANG") }()
+	pid := e.fake.ChildPID(t)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the task did not stop")
+	}
+	claudetest.WaitGone(t, pid, 10*time.Second)
+}
+
+func TestErrandIsDoneByTheHarness(t *testing.T) {
+	e := newHarnessEnv(t)
+	ctx := context.Background()
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git(e.project, "init", "-q")
+	git(e.project, "add", ".")
+	git(e.project, "commit", "-qm", "base")
+
+	store := NewL2SessionStore(e.builder, e.builder.WorkDir, nil)
+	worktrees := errand.NewWorktrees(filepath.Join(e.builder.WorkDir, "worktrees"))
+	worktrees.SetBeforeRemove(e.builder.RT.Harnesses.StopUnder)
+	runner := errand.NewRunner(errand.RunnerOptions{
+		Store: e.errands, Host: NewErrandHost(store), Worktrees: worktrees, Tick: 50 * time.Millisecond,
+		Repo: func(context.Context, string) (errand.ProjectInfo, error) {
+			return errand.ProjectInfo{Path: e.project}, nil
+		},
+		Settings: func() errand.RunnerSettings {
+			return errand.RunnerSettings{Enabled: true, MaxParallel: 2, StallRounds: 2}
+		},
+	})
+	runner.Start()
+	t.Cleanup(func() {
+		stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		runner.Stop(stop)
+	})
+	start := func(title, notes string) string {
+		t.Helper()
+		created, err := e.errands.Create(ctx, errand.CreateInput{Title: title, Notes: notes, ProjectID: "p", TargetTeam: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if created.Status != errand.StatusTodo {
+			if _, err := e.errands.Transition(ctx, created.ID, errand.StatusTodo, errand.ActorUser, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return created.ID
+	}
+	wait := func(id string, want errand.Status) *errand.Errand {
+		t.Helper()
+		var got *errand.Errand
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(30 * time.Millisecond) {
+			got, _ = e.errands.Get(ctx, id)
+			if got != nil && got.Status == want {
+				return got
+			}
+		}
+		events, _ := e.errands.ListEvents(ctx, id, 0)
+		t.Fatalf("errand is %+v, want %s\n%+v", got, want, events)
+		return nil
+	}
+	body := func(id string) string {
+		events, _ := e.errands.ListEvents(ctx, id, 0)
+		var out strings.Builder
+		for _, ev := range events {
+			out.WriteString(string(ev.Kind) + ": " + ev.Body + "\n")
+		}
+		return out.String()
+	}
+
+	// The second report claims to be done; another errand asks a question.
+	made := start("Make a file", "COMMIT\nCALL report_errand {\"action\":\"progress\",\"summary\":\"half way\"}\nCALL report_errand {\"action\":\"done\",\"summary\":\"file made\"}")
+	asked := start("Unclear", "CALL report_errand {\"action\":\"done\",\"summary\":\"nothing committed\"}\nCALL report_errand {\"action\":\"blocked\",\"summary\":\"which colour?\"}")
+
+	done := wait(made, errand.StatusDone)
+	if log := git(e.project, "log", "--format=%s", done.Branch); log != "work\nbase" {
+		t.Fatalf("errand branch: %q", log)
+	}
+	if got := body(made); !strings.Contains(got, "half way") || !strings.Contains(got, "file made") || strings.Contains(got, "colour") {
+		t.Fatalf("events:\n%s", got)
+	}
+	wait(asked, errand.StatusBlocked)
+	if got := body(asked); !strings.Contains(got, "which colour?") || !strings.Contains(got, "not accepted") && !strings.Contains(got, errand.DoneRejectedPrefix) || strings.Contains(got, "half way") {
+		t.Fatalf("events:\n%s", got)
+	}
+	if e.native.CallCount() != 0 {
+		t.Fatalf("native model was called %d times", e.native.CallCount())
+	}
+	meta := e.meta(done.SessionID)
+	if meta == nil || meta.ID != harness.Claude || meta.ExternalSessionID == "" {
+		t.Fatalf("meta = %+v", meta)
+	}
+	for _, start := range e.fake.Starts() {
+		if !strings.Contains(start, "<errand_workspace>") || !strings.Contains(start, "- report_errand:") {
+			t.Fatalf("errand prompt: %q", start)
+		}
+		if token := regexp.MustCompile(`[0-9a-f]{64}`).FindString(start); token != "" {
+			t.Fatalf("the token is on the command line: %q", start)
+		}
+	}
+	// The next turn after the answer continues the same external session.
+	if _, err := e.errands.Transition(ctx, asked, errand.StatusDoing, errand.ActorUser, "answered"); err != nil {
+		t.Fatal(err)
+	}
+	wait(asked, errand.StatusBlocked) // two silent turns
+	if got := body(asked); !strings.Contains(got, "no progress reported in 2 consecutive turns") {
+		t.Fatalf("events:\n%s", got)
+	}
+}
+
+func TestErrandToolsAreNotOfferedElsewhere(t *testing.T) {
+	e := newHarnessEnv(t)
+	s := e.build("chat")
+	if got := ask(t, s, `CALL report_errand {"action":"done","summary":"x"}`); !strings.HasPrefix(got.done, "[] ") {
+		t.Fatalf("a chat was offered tools: %+v", got)
 	}
 }
