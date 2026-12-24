@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/harness/drivers"
 	"github.com/xiaobaitu/soloqueue/internal/harness/harnesstest"
@@ -75,6 +76,34 @@ func TestHarnessPathAndCheck(t *testing.T) {
 	requestJSON[anyJSON](t, m, http.MethodPut, "/api/harnesses/codex", `{"path":""}`, http.StatusOK)
 	if _, ok := m.configSvc.Get().Harnesses["codex"]; ok {
 		t.Error("the path was not removed")
+	}
+}
+
+func TestHarnessAddedInSettings(t *testing.T) {
+	f := harnesstest.New(t, "agent")
+	m, _ := newL2ModelTestMux(t)
+	m.harnesses.procs = harness.NewProcesses(t.TempDir())
+	if _, err := m.configSvc.Set(func(s *config.Settings) {
+		s.Harnesses = map[string]config.HarnessConfig{
+			"agent":      {Type: "acp", Command: []string{f.Path, "--acp"}},
+			"no-command": {Type: "acp"},
+			"no-type":    {Command: []string{f.Path}},
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list := requestJSON[struct{ Harnesses []harnessInfo }](t, m, http.MethodGet, "/api/harnesses", "", http.StatusOK).Harnesses
+	if n := len(drivers.IDs); len(list) != n+1 || list[n].ID != "agent" || !list[n].Experimental || len(list[n].Command) != 2 || !list[n-1].Experimental || list[0].Experimental {
+		t.Fatalf("list = %+v", list)
+	}
+	if s := requestJSON[drivers.Status](t, m, http.MethodPost, "/api/harnesses/agent/check", "", http.StatusOK); s.State != drivers.Ready {
+		t.Fatalf("check = %+v", s)
+	}
+	requestJSON[anyJSON](t, m, http.MethodPut, "/api/harnesses/agent", `{"path":"/x"}`, http.StatusNotFound)
+	for id, ok := range map[string]bool{"agent": true, "opencode": true, "no-command": false, "no-type": false} {
+		if err := m.validateAgentHarness(true, &harness.Ref{ID: id}); (err == nil) != ok {
+			t.Errorf("select %s: %v", id, err)
+		}
 	}
 }
 

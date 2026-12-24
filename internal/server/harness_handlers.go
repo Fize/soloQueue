@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -32,7 +33,7 @@ type harnessChecks struct {
 
 type harnessCheck struct {
 	mu         sync.Mutex // held while checking, so callers share one check
-	configured string
+	configured harness.Program
 	at         time.Time
 	status     drivers.Status
 }
@@ -60,6 +61,11 @@ type harnessInfo struct {
 	// BillingEnv lists variables of the service that make the harness bill an
 	// API account instead of the user's subscription. Names only.
 	BillingEnv []string `json:"billing_env"`
+	// Experimental marks the generic ACP driver.
+	Experimental bool `json:"experimental,omitempty"`
+	// Command starts a harness the user added in settings.yaml, which is also
+	// the only place to change it.
+	Command []string `json:"command,omitempty"`
 }
 
 var harnessBillingEnv = map[string][]string{
@@ -74,18 +80,38 @@ func (m *Mux) registerHarnessRoutes(r chi.Router) {
 	})
 }
 
-func (m *Mux) harnessPath(id string) string {
+func (m *Mux) harnessProgram(id string) harness.Program {
 	if m.configSvc == nil {
-		return ""
+		return harness.Program{}
 	}
-	return m.configSvc.Get().Harnesses[id].Path
+	return m.configSvc.Get().HarnessProgram(id)
+}
+
+// harnessIDs lists the built-in harnesses and those added in settings.yaml.
+func (m *Mux) harnessIDs() []string {
+	ids := slices.Clone(drivers.IDs)
+	if m.configSvc == nil {
+		return ids
+	}
+	settings := m.configSvc.Get()
+	for _, id := range drivers.Added(slices.Collect(maps.Keys(settings.Harnesses))) {
+		if len(settings.HarnessProgram(id).Command) > 0 {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // GET /api/harnesses
 func (m *Mux) handleListHarnesses(w http.ResponseWriter, _ *http.Request) {
-	list := make([]harnessInfo, 0, len(drivers.IDs))
-	for _, id := range drivers.IDs {
-		info := harnessInfo{ID: id, Name: harness.DisplayName(id), ConfiguredPath: m.harnessPath(id), BillingEnv: []string{}}
+	ids := m.harnessIDs()
+	list := make([]harnessInfo, 0, len(ids))
+	for _, id := range ids {
+		info := harnessInfo{ID: id, Name: harness.DisplayName(id), ConfiguredPath: m.harnessProgram(id).Path, BillingEnv: []string{},
+			Experimental: drivers.Experimental(id)}
+		if !slices.Contains(drivers.IDs, id) {
+			info.Command = m.harnessProgram(id).Command
+		}
 		for _, name := range harnessBillingEnv[id] {
 			if os.Getenv(name) != "" {
 				info.BillingEnv = append(info.BillingEnv, name)
@@ -101,7 +127,7 @@ func (m *Mux) handleListHarnesses(w http.ResponseWriter, _ *http.Request) {
 // A POST, because it starts a program.
 func (m *Mux) handleCheckHarness(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if !slices.Contains(drivers.IDs, id) {
+	if !slices.Contains(m.harnessIDs(), id) {
 		m.writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown harness"})
 		return
 	}
@@ -109,7 +135,7 @@ func (m *Mux) handleCheckHarness(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "harnesses are not available"})
 		return
 	}
-	status, err := m.harnesses.check(r.Context(), id, m.harnessPath(id), r.URL.Query().Get("refresh") != "")
+	status, err := m.harnesses.check(r.Context(), id, m.harnessProgram(id), r.URL.Query().Get("refresh") != "")
 	if err != nil {
 		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -117,7 +143,7 @@ func (m *Mux) handleCheckHarness(w http.ResponseWriter, r *http.Request) {
 	m.writeJSON(w, http.StatusOK, status)
 }
 
-func (h *harnessChecks) check(ctx context.Context, id, configured string, refresh bool) (drivers.Status, error) {
+func (h *harnessChecks) check(ctx context.Context, id string, configured harness.Program, refresh bool) (drivers.Status, error) {
 	asked := time.Now()
 	h.mu.Lock()
 	c := h.byID[id]
@@ -132,7 +158,7 @@ func (h *harnessChecks) check(ctx context.Context, id, configured string, refres
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.configured == configured {
+	if c.configured.Path == configured.Path && slices.Equal(c.configured.Command, configured.Command) {
 		fresh := c.status.State == drivers.Ready && time.Since(c.at) < harnessCheckTTL
 		// A check that ended while this one waited answers it as well.
 		if c.at.After(asked) || (fresh && !refresh) {

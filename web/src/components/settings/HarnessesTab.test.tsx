@@ -14,6 +14,7 @@ describe('HarnessesTab', () => {
     api.listHarnesses.mockResolvedValue([
       { id: 'claude', name: 'Claude Code', configured_path: '', billing_env: ['ANTHROPIC_API_KEY'] },
       { id: 'codex', name: 'Codex', configured_path: '/old/codex', billing_env: [] },
+      { id: 'agent', name: 'agent', configured_path: '', billing_env: [], experimental: true, command: ['agent', '--acp'] },
     ])
     api.checkHarness.mockImplementation(async (id: string) =>
       id === 'claude'
@@ -35,6 +36,15 @@ describe('HarnessesTab', () => {
     expect(await within(codex).findByText('Not signed in')).toBeInTheDocument()
     expect(within(codex).getByText('codex login')).toBeInTheDocument()
     expect(api.checkHarness).toHaveBeenCalledWith('codex', true)
+  })
+
+  it('marks experimental CLIs and shows how an added one is started', async () => {
+    render(<MemoryRouter><HarnessesTab /></MemoryRouter>)
+    const agent = await screen.findByRole('region', { name: 'agent' })
+    expect(within(agent).getByText('Experimental')).toBeInTheDocument()
+    expect(within(agent).getByText('agent --acp')).toBeInTheDocument()
+    expect(within(agent).queryByRole('textbox')).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Codex' })).queryByText('Experimental')).toBeNull()
   })
 
   it('saves a cleared path and checks again', async () => {

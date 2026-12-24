@@ -252,9 +252,12 @@ func (r *harnessRecorder) handle(ev harness.Event) {
 	case harness.EventUsage:
 		s.usage = llm.Usage{
 			PromptTokens: ev.Usage.InputTokens, CompletionTokens: ev.Usage.OutputTokens,
-			TotalTokens:          ev.Usage.InputTokens + ev.Usage.OutputTokens,
-			PromptCacheHitTokens: ev.Usage.CachedTokens, PromptCacheMissTokens: ev.Usage.InputTokens - ev.Usage.CachedTokens,
-			CacheDetailsReported: true,
+			TotalTokens: ev.Usage.InputTokens + ev.Usage.OutputTokens,
+		}
+		if !ev.Usage.CacheUnknown {
+			s.usage.CacheDetailsReported = true
+			s.usage.PromptCacheHitTokens = ev.Usage.CachedTokens
+			s.usage.PromptCacheMissTokens = ev.Usage.InputTokens - ev.Usage.CachedTokens
 		}
 		r.reportStep()
 	}

@@ -15,8 +15,8 @@ import (
 type HarnessTasks struct {
 	Pool   *harness.Pool
 	Bridge *mcpbridge.Bridge
-	// Path returns the configured executable of a harness, or "".
-	Path func(id string) string
+	// Program returns where the settings say a harness is found.
+	Program func(id string) harness.Program
 }
 
 // WithHarnessTasks enables harnesses for delegated tasks.
@@ -67,7 +67,8 @@ func (e *harnessTaskEngine) Name() string { return harness.DisplayName(e.ref.ID)
 func (e *harnessTaskEngine) Ref() harness.Ref { return e.ref }
 
 func (e *harnessTaskEngine) RunTurn(ctx context.Context, turn harness.Turn, sink func(harness.Event)) (harness.Result, error) {
-	driver, err := drivers.Lookup(e.ref.ID)
+	program := e.Program(e.ref.ID)
+	driver, err := drivers.Lookup(e.ref.ID, program.Command)
 	if err != nil {
 		return harness.Result{}, err
 	}
@@ -77,7 +78,7 @@ func (e *harnessTaskEngine) RunTurn(ctx context.Context, turn harness.Turn, sink
 		prompt.Tools = append(prompt.Tools, t.Name())
 	}
 	return harness.RunDetached(ctx, sink, func(sink func(harness.Event)) (harness.Result, error) {
-		spec := harness.SessionSpec{Path: e.Path(e.ref.ID), WorkDir: e.prompt.WorkDir, SystemPrompt: harness.SystemPrompt(prompt),
+		spec := harness.SessionSpec{Path: program.Path, WorkDir: e.prompt.WorkDir, SystemPrompt: harness.SystemPrompt(prompt),
 			Model: e.ref.Model, Effort: e.ref.Effort, Ephemeral: true}
 		if len(tools) > 0 {
 			grant, err := e.Bridge.Grant(tools)

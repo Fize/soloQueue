@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { checkHarness } from '@/lib/api'
-import { HARNESSES, harnessName } from '@/lib/harness'
+import { checkHarness, listHarnesses } from '@/lib/api'
+import { HARNESSES, harnessName, type HarnessOption } from '@/lib/harness'
 import { useTranslation } from '@/lib/i18n'
 import { Select } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
@@ -26,6 +26,18 @@ export function HarnessField({ value, onChange }: HarnessFieldProps) {
   const { t } = useTranslation()
   const id = value?.id
   const [checked, setChecked] = useState<{ id: string; status?: HarnessStatus; error?: string } | null>(null)
+
+  // More of them can be added in settings.yaml.
+  const [harnesses, setHarnesses] = useState<readonly HarnessOption[]>(HARNESSES)
+  useEffect(() => {
+    let active = true
+    listHarnesses()
+      .then((list) => active && setHarnesses(list))
+      .catch(() => {}) // the built-in ones stay on offer
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!id) return
@@ -64,7 +76,7 @@ export function HarnessField({ value, onChange }: HarnessFieldProps) {
         onChange={(next) => next !== (id ?? BUILTIN) && onChange(next === BUILTIN ? null : { id: next, cross_team: value?.cross_team })}
         options={[
           { value: BUILTIN, label: t('harness.builtin') },
-          ...withCurrent(HARNESSES.map((h) => ({ value: h.id, label: h.name })), id),
+          ...withCurrent(harnesses.map((h) => ({ value: h.id, label: h.experimental ? `${h.name} (${t('harness.experimental')})` : h.name })), id),
         ]}
       />
       {value && (

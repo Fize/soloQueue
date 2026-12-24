@@ -282,6 +282,10 @@ export interface HarnessInfo {
   configured_path: string;
   /** Service variables that make the CLI bill an API account. */
   billing_env: string[];
+  /** Runs on the generic ACP driver. */
+  experimental?: boolean;
+  /** Starts a CLI added in settings.yaml, where it is also changed. */
+  command?: string[];
 }
 
 export interface HarnessModel {

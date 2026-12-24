@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HarnessRef } from '@/types'
 import { HarnessField } from './HarnessField'
 
-const checkHarness = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/api', () => ({ checkHarness }))
+const { checkHarness, listHarnesses } = vi.hoisted(() => ({ checkHarness: vi.fn(), listHarnesses: vi.fn() }))
+vi.mock('@/lib/api', () => ({ checkHarness, listHarnesses }))
 
 const onChange = vi.fn()
 function Field({ initial }: { initial: HarnessRef | null }) {
@@ -22,6 +22,7 @@ async function pick(user: ReturnType<typeof userEvent.setup>, control: string | 
 describe('HarnessField', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    listHarnesses.mockRejectedValue(new Error('offline'))
     checkHarness.mockResolvedValue({
       state: 'ready',
       models: [
@@ -46,6 +47,15 @@ describe('HarnessField', () => {
     expect(onChange).toHaveBeenLastCalledWith({ id: 'claude', model: 'haiku', effort: undefined })
     await pick(user, 'Engine', 'SoloQueue (built-in)')
     expect(onChange).toHaveBeenLastCalledWith(null)
+  })
+
+  it('offers CLIs added in the settings', async () => {
+    listHarnesses.mockResolvedValue([{ id: 'claude', name: 'Claude Code' }, { id: 'agent', name: 'agent', experimental: true }])
+    const user = userEvent.setup()
+    render(<Field initial={null} />)
+    await vi.waitFor(() => expect(listHarnesses).toHaveBeenCalled())
+    await pick(user, 'Engine', 'agent (Experimental)')
+    expect(onChange).toHaveBeenLastCalledWith({ id: 'agent' })
   })
 
   it('lets the team ask others unless it is turned off, also after a model change', async () => {

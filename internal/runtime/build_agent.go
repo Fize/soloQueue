@@ -45,7 +45,7 @@ func (bc *buildContext) buildAgentInfra() {
 		agent.WithMemoryEngine(bc.memoryEngine),
 		agent.WithHarnessTasks(agent.HarnessTasks{
 			Pool: bc.harnesses, Bridge: bc.harnessTools,
-			Path: func(id string) string { return bc.cfg.Get().Harnesses[id].Path },
+			Program: func(id string) harness.Program { return bc.cfg.Get().HarnessProgram(id) },
 		}),
 	)
 	if bc.sharedDB != nil {

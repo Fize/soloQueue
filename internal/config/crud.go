@@ -330,13 +330,15 @@ func (s *GlobalService) UpdateSpeech(speech SpeechConfig) error {
 func (s *GlobalService) UpdateHarnessPath(id, path string) error {
 	_, err := s.Set(func(st *Settings) {
 		next := maps.Clone(st.Harnesses)
-		if path == "" {
+		h := next[id]
+		h.Path = path
+		if path == "" && h.Type == "" && len(h.Command) == 0 {
 			delete(next, id)
 		} else {
 			if next == nil {
 				next = make(map[string]HarnessConfig, 1)
 			}
-			next[id] = HarnessConfig{Path: path}
+			next[id] = h
 		}
 		st.Harnesses = next
 	})

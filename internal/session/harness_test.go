@@ -96,7 +96,7 @@ func (e *harnessEnv) restart() {
 	rt.Harnesses = harness.NewPool(harness.NewProcesses(filepath.Join(e.builder.WorkDir, "harness")))
 	rt.HarnessTools = mcpbridge.New(e.fake.Path) // the fake also serves as the relay
 	rt.AgentFactory.ApplyOption(agent.WithHarnessTasks(agent.HarnessTasks{Pool: rt.Harnesses, Bridge: rt.HarnessTools,
-		Path: func(string) string { return e.fake.Path }}))
+		Program: func(string) harness.Program { return harness.Program{Path: e.fake.Path} }}))
 }
 
 func (e *harnessEnv) build(id string) *Session {
@@ -227,7 +227,12 @@ func harnessToolStepsAreKeptInHistory(t *testing.T, e *harnessEnv) {
 		}
 	}
 	check(s)
-	if usage := s.UsageSnapshot().Lifetime; usage.InputTokens != 310 || usage.CacheHitTokens != 100 || usage.OutputTokens != 50 {
+	usage := s.UsageSnapshot().Lifetime
+	if e.id == harness.OpenCode { // ACP reports once per turn, without the cached share of a step
+		if usage.InputTokens != 155 || usage.OutputTokens != 25 {
+			t.Fatalf("usage = %+v", usage)
+		}
+	} else if usage.InputTokens != 310 || usage.CacheHitTokens != 100 || usage.OutputTokens != 50 {
 		t.Fatalf("usage = %+v", usage)
 	}
 	s.DisposeGeneration(time.Second)
@@ -255,7 +260,7 @@ func TestHarnessReportsOnlyWhatItCanMeasure(t *testing.T) {
 }
 
 func TestHarnessStopEndsTheCommandAndTheNextTurnWorks(t *testing.T) {
-	for _, run := range [][2]string{{harness.Claude, "HANG"}, {harness.Codex, "HANG"}, {harness.Pi, "HANG"}, {harness.Claude, "STUBBORN"}} {
+	for _, run := range [][2]string{{harness.Claude, "HANG"}, {harness.Codex, "HANG"}, {harness.Pi, "HANG"}, {harness.OpenCode, "HANG"}, {harness.Claude, "STUBBORN"}} {
 		kind := run[1]
 		t.Run(run[0]+"/"+kind, func(t *testing.T) {
 			e := newHarnessEnvOn(t, run[0])
@@ -477,6 +482,12 @@ func delegatedTasksUseSessionsOfTheirOwn(t *testing.T, e *harnessEnv) {
 		t.Fatalf("history = %q", got)
 	}
 	ephemeral := map[string]string{harness.Claude: "--no-session-persistence", harness.Codex: `"ephemeral":true`, harness.Pi: "--no-session"}[e.id]
+	if e.id == harness.OpenCode { // deletes the session of a task instead
+		if files, _ := filepath.Glob(filepath.Join(e.fake.State, "*.session")); len(files) != 1 {
+			t.Fatalf("external sessions = %v, want only that of the chat", files)
+		}
+		ephemeral = "delegated one task to you"
+	}
 	starts := e.fake.Starts()
 	if len(starts) != 5 {
 		t.Fatalf("CLI starts = %d, want one for the chat and one per task", len(starts))

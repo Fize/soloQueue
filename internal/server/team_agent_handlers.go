@@ -449,7 +449,7 @@ func (m *Mux) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Model, req.ReasoningEffort = config.NormalizeAgentModel(req.Model, req.ReasoningEffort)
-	if err := errors.Join(validateAgentHarness(req.IsLeader, req.Harness),
+	if err := errors.Join(m.validateAgentHarness(req.IsLeader, req.Harness),
 		m.validateAgentModel(req.IsLeader && !req.Harness.Enabled(), req.Model, req.ReasoningEffort, "")); err != nil {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -561,7 +561,7 @@ func (m *Mux) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Harness != nil {
 		existing.Harness = req.Harness.Clone()
-		if err := validateAgentHarness(existing.IsLeader, existing.Harness); err != nil {
+		if err := m.validateAgentHarness(existing.IsLeader, existing.Harness); err != nil {
 			m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
@@ -651,7 +651,7 @@ func (m *Mux) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 
 // validateAgentHarness checks the harness an agent selects. Its model and
 // effort are the harness's own names, which only that program can judge.
-func validateAgentHarness(isLeader bool, ref *harness.Ref) error {
+func (m *Mux) validateAgentHarness(isLeader bool, ref *harness.Ref) error {
 	chosen := ref.Clone()
 	if chosen == nil {
 		return nil
@@ -659,7 +659,7 @@ func validateAgentHarness(isLeader bool, ref *harness.Ref) error {
 	if !isLeader {
 		return errors.New("only a team leader can run on a local harness")
 	}
-	_, err := drivers.Lookup(chosen.ID)
+	_, err := drivers.Lookup(chosen.ID, m.harnessProgram(chosen.ID).Command)
 	return err
 }
 

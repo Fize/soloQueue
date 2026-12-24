@@ -1,5 +1,5 @@
 // Package harness runs L2 turns on coding agents installed on this machine
-// (Claude Code, Codex, Pi) instead of SoloQueue's own model loop. A harness owns its
+// (Claude Code, Codex, Pi, OpenCode and others that speak ACP) instead of SoloQueue's own model loop. A harness owns its
 // context, tools and compaction; SoloQueue starts the program, sends prompts
 // and records what it reports.
 //
@@ -17,9 +17,10 @@ import (
 
 // Harness ids, as used in agent files and settings.yaml.
 const (
-	Claude = "claude" // Claude Code
-	Codex  = "codex"
-	Pi     = "pi"
+	Claude   = "claude" // Claude Code
+	Codex    = "codex"
+	Pi       = "pi"
+	OpenCode = "opencode"
 )
 
 // Ref is the harness a team leader selects. An empty ID is the native engine.
@@ -38,6 +39,14 @@ type Ref struct {
 // the native engine always takes part.
 func (r *Ref) CrossTeam() bool {
 	return r == nil || r.WorksWithTeams == nil || *r.WorksWithTeams
+}
+
+// Program is where the settings say a harness is found.
+type Program struct {
+	Path string // executable; empty looks it up
+	// Command starts a harness the user added: a program and its arguments that
+	// speak the Agent Client Protocol. The built-in harnesses do not use it.
+	Command []string
 }
 
 // Enabled reports whether r selects a harness.
@@ -65,6 +74,8 @@ func DisplayName(id string) string {
 		return "Codex"
 	case Pi:
 		return "Pi"
+	case OpenCode:
+		return "OpenCode"
 	}
 	return id
 }
@@ -123,6 +134,8 @@ type Usage struct {
 	InputTokens  int // whole prompt, cached part included
 	CachedTokens int
 	OutputTokens int
+	// CacheUnknown means the harness does not tell CachedTokens.
+	CacheUnknown bool
 }
 
 // EventKind classifies an Event.
@@ -214,6 +227,9 @@ func (e *NotInstalledError) Error() string {
 type NotLoggedInError struct{ ID, Command, Detail string }
 
 func (e *NotLoggedInError) Error() string {
+	if e.Command == "" {
+		return fmt.Sprintf("%s is not logged in. Sign in with it in a terminal, then send the message again. (%s)", DisplayName(e.ID), e.Detail)
+	}
 	return fmt.Sprintf("%s is not logged in. Run `%s` in a terminal, then send the message again. (%s)", DisplayName(e.ID), e.Command, e.Detail)
 }
 

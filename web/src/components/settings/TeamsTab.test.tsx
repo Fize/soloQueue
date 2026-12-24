@@ -25,6 +25,7 @@ vi.mock('@/lib/api', () => ({
   getWeChatBotsConfig: vi.fn().mockResolvedValue([]),
   getTelegramBotsConfig: vi.fn().mockResolvedValue([]),
   getWecomBotsConfig: vi.fn().mockResolvedValue([]),
+  listHarnesses: vi.fn().mockResolvedValue([{ id: 'claude', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }, { id: 'pi', name: 'Pi' }]),
   checkHarness: vi.fn().mockResolvedValue({ state: 'ready', models: [] }),
   listModels: vi.fn().mockResolvedValue([]),
   listProviders: vi.fn().mockResolvedValue([]),

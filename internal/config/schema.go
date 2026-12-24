@@ -9,6 +9,7 @@ import (
 	qqbot "github.com/xiaobaitu/soloqueue/internal/channel/qq"
 	telegram "github.com/xiaobaitu/soloqueue/internal/channel/telegram"
 	"github.com/xiaobaitu/soloqueue/internal/channel/wechat"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"gopkg.in/yaml.v3"
 )
 
@@ -63,8 +64,9 @@ type Settings struct {
 	LSPMCP       LSPMCPConfig        `json:"lspmcp" yaml:"lspmcp,omitempty"`
 	Speech       SpeechConfig        `json:"speech" yaml:"speech,omitempty"`
 	Errands      ErrandsConfig       `json:"errands" yaml:"errands,omitempty"`
-	// Harnesses configures local coding agents by id: claude, codex or pi. A team
-	// leader selects one in its template; every field is optional here.
+	// Harnesses configures local coding agents by id: claude, codex, pi or
+	// opencode, where every field is optional, or one the user adds with type
+	// "acp" and a command. A team leader selects one in its template.
 	Harnesses map[string]HarnessConfig `json:"harnesses,omitempty" yaml:"harnesses,omitempty"`
 }
 
@@ -73,6 +75,20 @@ type HarnessConfig struct {
 	// Path is the executable. Empty looks it up on the service's PATH, which
 	// may differ from the PATH of a terminal.
 	Path string `json:"path,omitempty" yaml:"path,omitempty"`
+	// Type "acp" adds a CLI that speaks the Agent Client Protocol, started with
+	// Command: the program and its arguments.
+	Type    string   `json:"type,omitempty" yaml:"type,omitempty"`
+	Command []string `json:"command,omitempty" yaml:"command,omitempty"`
+}
+
+// HarnessProgram returns where harness id is found.
+func (s Settings) HarnessProgram(id string) harness.Program {
+	h := s.Harnesses[id]
+	p := harness.Program{Path: h.Path}
+	if h.Type == "acp" && len(h.Command) > 0 && h.Command[0] != "" {
+		p.Command = h.Command
+	}
+	return p
 }
 
 // WecomBotConfig mirrors channel account settings; API responses omit Secret.

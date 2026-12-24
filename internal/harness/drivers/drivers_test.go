@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,8 @@ var traits = map[string]struct {
 	harness.Pi: {permission: "cancelled", login: "pi auth login", update: "pi update self",
 		args:          []string{"--mode rpc", "--model opus", "--thinking high", "--append-system-prompt RULES"},
 		forbiddenArgs: []string{"--approve", "--no-session"}},
+	harness.OpenCode: {permission: "allow", login: "opencode auth login", update: "opencode upgrade",
+		args: []string{"acp session/new model=opus effort=high instructions=RULES"}},
 }
 
 // each runs test for every harness with a CLI that has no sessions yet.
@@ -39,7 +42,7 @@ func each(t *testing.T, test func(t *testing.T, id string, d harness.Driver, f *
 	for _, id := range harnesstest.IDs {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			d, err := Lookup(id)
+			d, err := Lookup(id, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -116,6 +119,12 @@ func TestToolCallIsReported(t *testing.T) {
 			t.Fatalf("tool end = %+v", end)
 		}
 		usage := r.Of(harness.EventUsage)
+		if id == harness.OpenCode {
+			if len(usage) != 1 || usage[0].Usage != (harness.Usage{InputTokens: 155, OutputTokens: 25, CacheUnknown: true}) {
+				t.Fatalf("usage = %+v", usage)
+			}
+			return
+		}
 		if len(usage) != 2 {
 			t.Fatalf("usage reports = %d, want one per step", len(usage))
 		}
@@ -267,7 +276,15 @@ func TestSoloQueueToolsAreOffered(t *testing.T) {
 func TestEphemeralSessionsAreNotKept(t *testing.T) {
 	flags := map[string]string{harness.Claude: "--no-session-persistence", harness.Codex: `"ephemeral":true`, harness.Pi: "--no-session"}
 	each(t, func(t *testing.T, id string, d harness.Driver, f *harnesstest.Fake) {
-		f.Open(t, d, harness.SessionSpec{Ephemeral: true})
+		conv := f.Open(t, d, harness.SessionSpec{Ephemeral: true})
+		if id == harness.OpenCode { // it has no such sessions, so they are deleted
+			harnesstest.Prompt(t, conv, "one")
+			conv.Close()
+			if files, _ := filepath.Glob(filepath.Join(f.State, "*.session")); len(files) != 0 {
+				t.Fatalf("sessions left: %v", files)
+			}
+			return
+		}
 		if start := f.Starts()[0]; !strings.Contains(start, flags[id]) {
 			t.Fatalf("start = %q", start)
 		}
@@ -275,11 +292,11 @@ func TestEphemeralSessionsAreNotKept(t *testing.T) {
 }
 
 func TestSubagentOutputIsOnlyActivity(t *testing.T) {
-	for _, id := range []string{harness.Claude, harness.Codex} {
+	for _, id := range []string{harness.Claude, harness.Codex, harness.OpenCode} {
 		t.Run(id, func(t *testing.T) {
-			d, _ := Lookup(id)
+			d, _ := Lookup(id, nil)
 			r := harnesstest.Prompt(t, harnesstest.New(t, id).Open(t, d, harness.SessionSpec{}), "SUBAGENT")
-			if got := r.Text(harness.EventText); got != "done" {
+			if got := r.Text(harness.EventText); got != "done" && got != "started|done" {
 				t.Fatalf("text = %q", got)
 			}
 		})
@@ -289,7 +306,7 @@ func TestSubagentOutputIsOnlyActivity(t *testing.T) {
 func TestLostModelConnectionDoesNotEndTheTurn(t *testing.T) {
 	for _, id := range []string{harness.Codex, harness.Pi} {
 		t.Run(id, func(t *testing.T) {
-			d, _ := Lookup(id)
+			d, _ := Lookup(id, nil)
 			r := harnesstest.Prompt(t, harnesstest.New(t, id).Open(t, d, harness.SessionSpec{}), "RETRY")
 			if got := r.Text(harness.EventText); got != "recovered" {
 				t.Fatalf("text = %q", got)

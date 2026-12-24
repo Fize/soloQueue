@@ -1245,7 +1245,13 @@ func (b *Builder) bindHarness(id string, leader agent.AgentTemplate, log *logger
 		return nil, err
 	}
 	ref := *resolved
-	driver, err := drivers.Lookup(ref.ID)
+	program := func() harness.Program {
+		if b.Cfg == nil {
+			return harness.Program{}
+		}
+		return b.Cfg.Get().HarnessProgram(ref.ID)
+	}
+	driver, err := drivers.Lookup(ref.ID, program().Command)
 	if err != nil {
 		return nil, err
 	}
@@ -1258,12 +1264,7 @@ func (b *Builder) bindHarness(id string, leader agent.AgentTemplate, log *logger
 	}
 	return &harnessBinding{
 		key: id, ref: ref, driver: driver, pool: b.RT.Harnesses, tools: grant, log: log, busy: make(chan struct{}, 1),
-		path: func() string {
-			if b.Cfg == nil {
-				return ""
-			}
-			return b.Cfg.Get().Harnesses[ref.ID].Path
-		},
+		path: func() string { return program().Path },
 		save: func(h SessionHarness) error {
 			return MergeAndSave(b.WorkDir, id, func(m *SessionMeta) { m.Harness = &h })
 		},

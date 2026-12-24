@@ -22,7 +22,7 @@ type Fake struct {
 }
 
 // IDs are the harnesses with a fake CLI.
-var IDs = []string{harness.Claude, harness.Codex, harness.Pi}
+var IDs = []string{harness.Claude, harness.Codex, harness.Pi, harness.OpenCode}
 
 // New builds the fake CLI of a harness. Its behaviour is chosen by keywords in
 // the prompt; see fakecli/main.go. It keeps its state beside the executable.

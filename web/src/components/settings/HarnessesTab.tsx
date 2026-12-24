@@ -47,6 +47,7 @@ export function HarnessesTab() {
       <div className="space-y-1 text-[11px] leading-relaxed text-muted-foreground">
         <p>{t('harness.noteAccess')}</p>
         <p>{t('harness.noteCodex')}</p>
+        <p>{t('harness.noteAcp')}</p>
       </div>
     </div>
   )
@@ -112,6 +113,7 @@ function HarnessCard({ info }: { info: HarnessInfo }) {
     <section aria-label={info.name} className="space-y-3 rounded-lg border border-border p-4">
       <div className="flex items-center gap-2">
         <h2 className="text-sm font-bold text-foreground">{info.name}</h2>
+        {info.experimental && <Badge variant="outline" className="text-[10px]">{t('harness.experimental')}</Badge>}
         {status && <Badge variant={BADGE[status.state]} className="text-[10px]">{t(`harness.state.${status.state}`)}</Badge>}
         <Button size="sm" variant="ghost" className="ml-auto gap-1.5" disabled={checking} onClick={() => void check()}>
           {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
@@ -163,7 +165,11 @@ function HarnessCard({ info }: { info: HarnessInfo }) {
         </p>
       )}
 
-      <form
+      {info.command ? (
+        <p className="text-[10px] leading-relaxed text-muted-foreground">
+          {t('harness.added')} <code className="break-all font-mono">{info.command.join(' ')}</code>
+        </p>
+      ) : <form
         className="space-y-1.5"
         onSubmit={(e) => {
           e.preventDefault()
@@ -184,7 +190,7 @@ function HarnessCard({ info }: { info: HarnessInfo }) {
           <Button type="submit" size="sm" disabled={saving || path.trim() === saved}>{t('common.save')}</Button>
         </div>
         <p className="text-[10px] leading-relaxed text-muted-foreground">{t('harness.pathHelp')}</p>
-      </form>
+      </form>}
     </section>
   )
 }

@@ -1,10 +1,13 @@
-import type { HarnessRef } from '@/types'
+import type { HarnessInfo, HarnessRef } from '@/types'
 
-/** Local coding CLIs a team can run on, in display order. */
-export const HARNESSES: readonly { id: string; name: string }[] = [
+export type HarnessOption = Pick<HarnessInfo, 'id' | 'name' | 'experimental'>
+
+/** Built-in local coding CLIs a team can run on, in display order. */
+export const HARNESSES: readonly HarnessOption[] = [
   { id: 'claude', name: 'Claude Code' },
   { id: 'codex', name: 'Codex' },
   { id: 'pi', name: 'Pi' },
+  { id: 'opencode', name: 'OpenCode', experimental: true },
 ]
 
 export function harnessName(id: string): string {

@@ -1,5 +1,6 @@
-// Command fakecli imitates Claude Code 2.1.358, Codex 0.178.0 or Pi 1.10.0 for
-// tests, depending on the name it is started under. The message shapes were
+// Command fakecli imitates Claude Code 2.1.358, Codex 0.178.0, Pi 1.10.0 or
+// OpenCode 2.6.7 for tests, depending on the name it is started under; any other
+// name is a plain ACP agent. The message shapes were
 // captured from the real CLIs. A keyword in the prompt selects what happens:
 //
 //	(none)    replies with everything the session has been told so far
@@ -15,9 +16,10 @@
 //
 // Only some CLIs:
 //
-//	BG        Claude: reports a first result while a background task runs
+//	BG        Claude, OpenCode: ends its first answer while a background task runs
+//	BGSHELL   OpenCode: the same with a command; BGSHELLFOREVER never ends
 //	BGFOREVER Claude: starts a background task that never ends
-//	SUBAGENT  Claude, Codex: emits a subagent's messages between its own
+//	SUBAGENT  Claude, Codex, OpenCode: emits a subagent's messages between its own
 //	PATCH     Codex: changes two files
 //	RETRY     Codex, Pi: loses the connection to the model once
 //	HANDLED   Pi: an extension answers the prompt without a run
@@ -87,7 +89,8 @@ func main() {
 	case "pi":
 		fake = &pi{}
 	default:
-		fail("unknown CLI name")
+		name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+		fake = &acp{opencode: name == "opencode", idle: true}
 	}
 	fake.serve()
 	time.Sleep(20 * time.Millisecond)

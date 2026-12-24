@@ -6,14 +6,12 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/infra/process"
 )
-
-// IDs are the supported harnesses, in display order.
-var IDs = []string{harness.Claude, harness.Codex, harness.Pi}
 
 // State says whether a harness can be used.
 type State string
@@ -38,19 +36,26 @@ type Status struct {
 }
 
 // Check finds out whether a harness is installed and signed in, and what it
-// offers. It costs no usage: no model is called. configured is the path from
-// the settings, or "".
-func Check(ctx context.Context, id, configured string, procs *harness.Processes) (Status, error) {
-	driver, err := Lookup(id)
+// offers. It costs no usage: no model is called.
+func Check(ctx context.Context, id string, program harness.Program, procs *harness.Processes) (Status, error) {
+	driver, err := Lookup(id, program.Command)
 	if err != nil {
 		return Status{}, err
 	}
-	path, err := harness.Lookup(id, configured, id) // ids are the program names
+	builtin, name := slices.Contains(IDs, id), id // built-in ids are the program names
+	if !builtin {
+		name = program.Command[0]
+	}
+	path, err := harness.Lookup(id, program.Path, name)
 	if err != nil {
 		return Status{State: NotInstalled, Detail: err.Error(), Models: []harness.Model{}}, nil
 	}
 	version := make(chan string, 1)
-	go func() { version <- programVersion(ctx, path, procs.Dir()) }()
+	if builtin {
+		go func() { version <- programVersion(ctx, path, procs.Dir()) }()
+	} else {
+		version <- "" // the program may be a launcher such as npx
+	}
 	models, err := driver.Check(ctx, path, procs)
 	status := Status{State: Ready, Path: path, Version: <-version, Models: models}
 	if status.Models == nil {
@@ -62,7 +67,7 @@ func Check(ctx context.Context, id, configured string, procs *harness.Processes)
 		status.State, status.Command, status.Detail = NotSignedIn, login.Command, err.Error()
 	case err != nil:
 		status.State, status.Detail = Failed, err.Error()
-	case len(models) == 0:
+	case len(models) == 0 && builtin:
 		status.State, status.Detail = Failed, fmt.Sprintf("%s reports no models", harness.DisplayName(id))
 	}
 	return status, nil

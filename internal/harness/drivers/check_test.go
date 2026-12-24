@@ -13,12 +13,12 @@ import (
 func TestCheck(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // nothing installed; not parallel for that reason
 	for _, id := range IDs {
-		s, err := Check(t.Context(), id, "", harness.NewProcesses(t.TempDir()))
+		s, err := Check(t.Context(), id, harness.Program{}, harness.NewProcesses(t.TempDir()))
 		if err != nil || s.State != NotInstalled || !strings.Contains(s.Detail, harness.DisplayName(id)) || s.Models == nil {
 			t.Errorf("%s without a program: %+v, %v", id, s, err)
 		}
 	}
-	if _, err := Check(t.Context(), "other", "", harness.NewProcesses("")); err == nil {
+	if _, err := Check(t.Context(), "other", harness.Program{}, harness.NewProcesses("")); err == nil {
 		t.Error("an unknown harness was checked")
 	}
 }
@@ -28,7 +28,7 @@ func TestCheckReportsLoginVersionAndModels(t *testing.T) {
 		dir := t.TempDir()
 		check := func() Status {
 			t.Helper()
-			s, err := Check(t.Context(), id, f.Path, harness.NewProcesses(dir))
+			s, err := Check(t.Context(), id, harness.Program{Path: f.Path}, harness.NewProcesses(dir))
 			if err != nil {
 				t.Fatal(err)
 			}
