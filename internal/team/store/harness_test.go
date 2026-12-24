@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/xiaobaitu/soloqueue/internal/harness"
@@ -15,7 +16,8 @@ func TestSavingAnAgentKeepsItsHarness(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(filepath.Join(dir, "groups"), filepath.Join(dir, "agents"), nil)
 	ctx := context.Background()
-	want := harness.Ref{ID: "claude", Model: "opus", Effort: "high"}
+	off := false
+	want := harness.Ref{ID: "claude", Model: "opus", Effort: "high", DelegateToTeams: &off}
 	if err := s.CreateAgent(ctx, &Agent{Name: "lead", TeamName: "dev", IsLeader: true, SystemPrompt: "body", Harness: &want}); err != nil {
 		t.Fatal(err)
 	}
@@ -31,10 +33,10 @@ func TestSavingAnAgentKeepsItsHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := file.Frontmatter.Harness; got == nil || *got != want {
+	if got := file.Frontmatter.Harness; !reflect.DeepEqual(got, &want) {
 		t.Fatalf("harness after saving = %+v, want %+v", got, want)
 	}
-	if got := loaded.ToAgentTemplate().Harness; got == nil || *got != want {
+	if got := loaded.ToAgentTemplate().Harness; !reflect.DeepEqual(got, &want) {
 		t.Fatalf("template harness = %+v", got)
 	}
 }

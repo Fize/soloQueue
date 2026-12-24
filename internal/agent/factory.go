@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -45,6 +46,9 @@ type AgentTemplate struct {
 	// Harness runs this leader's conversations, errands and delegated tasks
 	// when set. Scheduled tasks use the native engine.
 	Harness *harness.Ref
+	// TaskPrompt is the caller's instructions for one delegated task. They are
+	// also part of SystemPrompt, which a harness does not get.
+	TaskPrompt string
 }
 
 // ModelInfo holds resolved model configuration.
@@ -941,6 +945,10 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 
 	// 5. Create Agent
 	a = NewAgent(def, llm, f.log, agentOpts...)
+	if tmpl.IsLeader {
+		a.peerTeams = VisibleLeaderTargets(templates, tmpl)
+		slices.SortFunc(a.peerTeams, func(x, y TargetRef) int { return strings.Compare(x.ID, y.ID) })
+	}
 	// L1 delegates to a copy of the leader template that is not marked as one.
 	if f.harnessTasks.Pool != nil && tmpl.Harness.Enabled() && isTeamLeader(tmpl, templates) {
 		a.harnessTask = f.harnessTasks.engine(a, tmpl)

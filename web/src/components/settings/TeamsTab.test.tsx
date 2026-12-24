@@ -96,7 +96,7 @@ describe('TeamsTab agent dialog', () => {
       'design-maker', expect.objectContaining({ harness: { id: 'claude', model: 'opus' }, model: '' })))
 
     // A member cannot have one.
-    fireEvent.click(within(dialog).getByRole('switch'))
+    fireEvent.click(within(dialog).getAllByRole('switch')[0])
     fireEvent.click(await within(dialog).findByRole('button', { name: 'teams.saveChanges' }))
     await waitFor(() => expect(mocks.updateAgent).toHaveBeenLastCalledWith(
       'design-maker', expect.objectContaining({ is_leader: false, harness: { id: '' } })))

@@ -30,6 +30,7 @@ const (
 	handshakeTimeout = 5 * time.Second
 	maxTokenLine     = 256
 	maxMessage       = 8 << 20
+	callTimeout      = 10 * time.Minute
 )
 
 // Tool is what can be offered; tools.Tool satisfies it.
@@ -295,6 +296,11 @@ func (g *Grant) call(ctx context.Context, req mcp.CallToolRequest) (res *mcp.Cal
 	callCtx, cancel := context.WithCancel(turn)
 	defer cancel()
 	defer context.AfterFunc(ctx, cancel)()
+	if s, ok := tool.(interface{ ProgressSupervised() bool }); !ok || !s.ProgressSupervised() {
+		var stop context.CancelFunc
+		callCtx, stop = context.WithTimeout(callCtx, callTimeout)
+		defer stop()
+	}
 
 	args := []byte("{}")
 	if req.Params.Arguments != nil {

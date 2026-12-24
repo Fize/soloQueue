@@ -3,6 +3,7 @@ import { checkHarness } from '@/lib/api'
 import { HARNESSES, harnessName } from '@/lib/harness'
 import { useTranslation } from '@/lib/i18n'
 import { Select } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import type { HarnessRef, HarnessStatus } from '@/types'
 
 /** Select values for "nothing chosen"; the control has no empty value. */
@@ -45,9 +46,9 @@ export function HarnessField({ value, onChange }: HarnessFieldProps) {
 
   const setModel = (next: string) => {
     if (!value) return
-    if (next === DEFAULT) return onChange({ id: value.id })
+    if (next === DEFAULT) return onChange({ ...value, model: undefined, effort: undefined })
     const efforts = models.find((m) => m.id === next)?.efforts ?? []
-    onChange({ id: value.id, model: next, effort: value.effort && efforts.includes(value.effort) ? value.effort : undefined })
+    onChange({ ...value, model: next, effort: value.effort && efforts.includes(value.effort) ? value.effort : undefined })
   }
 
   const modelOptions = withCurrent(models.map((m) => ({ value: m.id, label: m.name || m.id })), value?.model)
@@ -60,7 +61,7 @@ export function HarnessField({ value, onChange }: HarnessFieldProps) {
       <Select
         aria-label={t('harness.engine')}
         value={id ?? BUILTIN}
-        onChange={(next) => next !== (id ?? BUILTIN) && onChange(next === BUILTIN ? null : { id: next })}
+        onChange={(next) => next !== (id ?? BUILTIN) && onChange(next === BUILTIN ? null : { id: next, delegate_to_teams: value?.delegate_to_teams })}
         options={[
           { value: BUILTIN, label: t('harness.builtin') },
           ...withCurrent(HARNESSES.map((h) => ({ value: h.id, label: h.name })), id),
@@ -90,6 +91,17 @@ export function HarnessField({ value, onChange }: HarnessFieldProps) {
             </p>
           )}
           <p className="text-[10px] leading-relaxed text-muted-foreground">{t('harness.help', { name })}</p>
+          <div className="flex items-start justify-between gap-3 rounded-md border border-border/60 px-3 py-2">
+            <div className="grid gap-0.5">
+              <span className="text-xs font-medium">{t('harness.delegate')}</span>
+              <span className="text-[10px] leading-relaxed text-muted-foreground">{t('harness.delegateHelp')}</span>
+            </div>
+            <Switch
+              aria-label={t('harness.delegate')}
+              checked={value.delegate_to_teams !== false}
+              onCheckedChange={(on) => onChange({ ...value, delegate_to_teams: on ? undefined : false })}
+            />
+          </div>
         </>
       )}
     </div>

@@ -332,7 +332,9 @@ export const translations = {
       model: 'Engine model',
       modelDefault: "The CLI's default model",
       effortDefault: 'Default effort',
-      help: 'Applies to new chats and errands, and to every delegated task. {{name}} uses its own instructions, skills and MCP servers, not the system prompt, skills and MCP servers set here. Members and other teams are not used. Scheduled tasks stay on the built-in engine.',
+      help: 'Applies to new chats and errands, and to every delegated task. {{name}} uses its own instructions, skills and MCP servers, not the system prompt, skills and MCP servers set here. For work inside the team it uses its own subagents instead of the members. Scheduled tasks stay on the built-in engine.',
+      delegate: 'Can ask other teams',
+      delegateHelp: 'It may hand sub-tasks to the leaders of other teams and wait for the answer. Other teams can ask this one either way.',
       unavailable: '{{name}} cannot be used right now: {{detail}}',
     },
     channels: {
@@ -2056,7 +2058,9 @@ export const translations = {
       model: '引擎模型',
       modelDefault: 'CLI 的默认模型',
       effortDefault: '默认强度',
-      help: '对新会话、新差事和所有委派任务生效。{{name}} 使用它自己的指令、技能和 MCP 服务，不使用此处的系统提示词、技能和 MCP 配置，也不会调用团队成员或其他团队。定时任务仍由内置引擎执行。',
+      help: '对新会话、新差事和所有委派任务生效。{{name}} 使用它自己的指令、技能和 MCP 服务，不使用此处的系统提示词、技能和 MCP 配置，团队内部的分工由它自带的子 Agent 完成，不会调用团队成员。定时任务仍由内置引擎执行。',
+      delegate: '允许委派给其他团队',
+      delegateHelp: '可以把子任务交给其他团队的负责人，并等待结果。关闭后，其他团队仍可委派给本团队。',
       unavailable: '{{name}} 目前无法使用：{{detail}}',
     },
     channels: {

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Harness ids, as used in agent files and settings.yaml.
@@ -27,6 +28,14 @@ type Ref struct {
 	ID     string `yaml:"id" json:"id"`
 	Model  string `yaml:"model,omitempty" json:"model,omitempty"`
 	Effort string `yaml:"effort,omitempty" json:"effort,omitempty"`
+	// DelegateToTeams says whether the harness may hand sub-tasks to other
+	// teams. Unset means yes. Being asked by other teams does not depend on it.
+	DelegateToTeams *bool `yaml:"delegate_to_teams,omitempty" json:"delegate_to_teams,omitempty"`
+}
+
+// MayDelegate reports whether other teams are offered to the harness.
+func (r *Ref) MayDelegate() bool {
+	return r == nil || r.DelegateToTeams == nil || *r.DelegateToTeams
 }
 
 // Enabled reports whether r selects a harness.
@@ -38,6 +47,10 @@ func (r *Ref) Clone() *Ref {
 		return nil
 	}
 	c := Ref{ID: strings.ToLower(strings.TrimSpace(r.ID)), Model: strings.TrimSpace(r.Model), Effort: strings.TrimSpace(r.Effort)}
+	if !r.MayDelegate() {
+		off := false
+		c.DelegateToTeams = &off
+	}
 	return &c
 }
 
@@ -71,6 +84,10 @@ type SessionSpec struct {
 
 // ToolServerName is the MCP server name under which SoloQueue's tools appear.
 const ToolServerName = "soloqueue"
+
+// ToolTimeout is how long a harness must wait for one of these tools. Only a
+// delegation takes this long; the bridge limits the others itself.
+const ToolTimeout = 2 * time.Hour
 
 // ToolServer is the stdio MCP server a harness starts for SoloQueue's tools.
 // EnvValue holds a secret and must not appear on a command line.

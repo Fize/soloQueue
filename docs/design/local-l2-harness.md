@@ -218,6 +218,8 @@ Codex 不标明一次模型调用从哪里开始，由 driver 推断：每次用
 | Codex | `thread/start` 的 `developerInstructions` |
 | ACP | 没有标准字段，放在首轮消息开头 |
 
+负责人模板之外，Assistant 为某次委派附带的专用说明仍会发送。
+
 提示词要求 harness 等后台任务完成后再结束回复，且不要把服务留在后台运行；需要服务时用 `Preview`。
 
 Team 配置的 Skill 和 `mcp_servers` 第一期不传给 harness，它使用自己的配置。Team 设置页须写明这一点。
@@ -231,9 +233,10 @@ Team 配置的 Skill 和 `mcp_servers` 第一期不传给 harness，它使用自
 | `RecallMemory`、`Remember` | 按现有 `MemoryPolicy` | 按现有 `MemoryPolicy` | 按现有 `MemoryPolicy` |
 | `Preview` | ✓ | ✓ | ✓ |
 | `report_errand` | | | ✓ |
+| `delegate`（其他 Team） | ✓ | 仅由其他 Team 发起时 | ✓ |
 
 - **不提供** Bash、Read、Edit 等工具，harness 自带。
-- **不提供** `delegate`。harness 有自己的子 Agent，再开放会形成难以控制的嵌套。
+- **不提供**自己的成员：Team 内部的分工由 harness 自带的子 Agent 完成。`delegate` 只能找其他 Team，见 6.3。
 - 每个会话或委派任务一个随机 token，经环境变量传入，不出现在命令行中；会话关闭或任务结束即失效。服务只监听 `127.0.0.1`。
 - 差事 ID、工作目录和记忆范围由服务端按 token 确定，不接受模型传入。
 - 调用必须对应一个正在执行的轮次，并使用该轮次的 `ctx`；否则拒绝。
@@ -246,6 +249,17 @@ Team 配置的 Skill 和 `mcp_servers` 第一期不传给 harness，它使用自
 | Codex | `thread/start` 的 `config` |
 | Pi | 用 `--extension` 加载一个临时生成的小扩展，密钥仍只在环境变量中；调用 `pi.registerMcpServer`，并设 `exposure: "direct"`；需要 Pi 0.99.0 以上 |
 | ACP | `session/new` 的 `mcpServers` |
+
+### 6.3 委派给其他 Team
+
+harness 通过 MCP 工具 `delegate` 委派给其他 Team 的负责人，等待并取回最终回复。它复用内置引擎的委派工具，所以会话中的委派卡片、停止、循环检查和最多两层的限制都相同。与内置引擎的区别：
+
+- 只能选择其他 Team，不提供自己的成员和动态 Worker。
+- 对方使用自己的模型，不继承 harness 的模型。
+- 委派记录要对上 harness 上报的工具调用。MCP 请求不带调用 ID，因此按工具名和参数匹配（`harness.ClaimCall`）。
+- 三家 CLI 的工具时限都设为 2 小时。其他 SoloQueue 工具由工具桥限制为 10 分钟。
+
+负责人设置 `harness.delegate_to_teams: false` 后不再提供该工具，其他 Team 仍可委派给它。与内置引擎相同，Assistant 新建的委派任务不能继续向外委派。
 
 ## 7. 进程、取消与恢复
 
@@ -323,6 +337,7 @@ harness:
   id: claude        # 省略即为内置引擎
   model: opus       # 省略则使用 harness 默认值
   effort: high
+  delegate_to_teams: false   # 不委派给其他 Team；省略即允许
 ```
 
 harness 的模型和 effort 不使用 SoloQueue 的 `provider:id`，两者不能混用。只有 leader 模板可设置 `harness`，其他模板中的设置会被忽略并记录警告。
@@ -332,7 +347,7 @@ SoloQueue 从服务进程的 PATH 查找 CLI。以服务方式启动时 PATH 可
 | 界面 | 改动 |
 |---|---|
 | 设置 → 本机引擎 | 状态、版本、程序位置、可用模型、重新检测；可填写程序路径 |
-| Team 设置 → 负责人 | 执行引擎、模型、effort 选择，列表来自检测结果；选了本机引擎后，内置模型可留空 |
+| Team 设置 → 负责人 | 执行引擎、模型、effort 选择，列表来自检测结果；「允许委派给其他团队」开关；选了本机引擎后，内置模型可留空 |
 | 会话 | 输入框下方的模型选择器换成引擎标识，显示引擎、模型和 effort |
 | 委派详情 | Agent 运行期间显示引擎名 |
 
@@ -382,7 +397,8 @@ L1 委派时会复制 leader 模板并设 `IsLeader=false`，所以运行时应�
 - 定时任务仍使用内置引擎，即使 Team 已配置 harness。
 - 委派任务没有 `Remember` 和 `RecallMemory`，与内置引擎相同。
 - 委派结束后，详情中不再显示引擎名。
-- 使用 harness 的 Team 可以接受其他 Team 的委派，但不能向自己的成员或其他 Team 委派。
+- 使用 harness 的 Team 不调用自己的成员，内部分工由 harness 自带的子 Agent 完成。
+- 委派给其他 Team 时，一次最多等待 2 小时。
 - Claude 在后台启动不会退出的服务时，本轮不会结束，需要手动停止。提示词已要求避免，但不能保证。
 - Codex 每次停止后都要重新启动进程，下一轮会稍慢。
 - Pi 低于 0.99.0 时无法接入 SoloQueue 工具，会报错并提示升级。

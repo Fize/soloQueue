@@ -11,9 +11,10 @@ export interface SwitchProps {
   className?: string
   id?: string
   title?: string
+  'aria-label'?: string
 }
 
-function Switch({ className, checked, onCheckedChange, disabled, id, title }: SwitchProps) {
+function Switch({ className, checked, onCheckedChange, disabled, id, title, 'aria-label': ariaLabel }: SwitchProps) {
   return (
     <SwitchPrimitive.Root
       id={id}
@@ -21,6 +22,7 @@ function Switch({ className, checked, onCheckedChange, disabled, id, title }: Sw
       onCheckedChange={onCheckedChange}
       disabled={disabled}
       title={title}
+      aria-label={ariaLabel}
       data-slot="switch"
       className={cn(
         'peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors outline-none',

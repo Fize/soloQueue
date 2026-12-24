@@ -135,7 +135,7 @@ model_routes:
 
 | YAML 字段 | 说明 |
 | --- | --- |
-| `harnesses.<id>.path` | 本机编程 CLI 的路径，可选，默认从 `PATH` 查找。`<id>` 为 `claude`（Claude Code）、`codex`（Codex）或 `pi`（Pi 0.99.0 及以上）。可在「设置 → 本机引擎」中填写，该页也显示各 CLI 是否可用。供负责人在团队设置中选择了该引擎的团队使用（保存为 `harness: {id: <id>}`，可选 `model`、`effort`），对委派任务，以及新会话中的直聊和差事生效；定时任务仍用内置引擎。CLI 需自行安装并登录。 |
+| `harnesses.<id>.path` | 本机编程 CLI 的路径，可选，默认从 `PATH` 查找。`<id>` 为 `claude`（Claude Code）、`codex`（Codex）或 `pi`（Pi 0.99.0 及以上）。可在「设置 → 本机引擎」中填写，该页也显示各 CLI 是否可用。供负责人在团队设置中选择了该引擎的团队使用（保存为 `harness: {id: <id>}`，可选 `model`、`effort`，以及禁止它委派给其他团队的 `delegate_to_teams: false`），对委派任务，以及新会话中的直聊和差事生效；定时任务仍用内置引擎。CLI 需自行安装并登录。 |
 | `agent.builtin_mcp_servers`、`external_mcp_servers` | 内置与外部 MCP Server 白名单。省略表示加载全部；设置为 `[]` 表示不加载。 |
 | `qqbots[]` | QQ 账号字段：`id`、`name`、`enabled`、`app_id`、`app_secret`、`intents`、`sandbox`、`bind_type`、`bind_agent`、`whitelist_enabled`、`whitelist`。 |
 | `wechat_bots[]` | 微信 iLink 账号字段：`id`、`name`、`enabled`、`bot_token`、`bot_id`、`base_url`、`bot_agent`、`bind_type`、`bind_agent`、`whitelist_enabled`、`whitelist`。 |

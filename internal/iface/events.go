@@ -188,6 +188,12 @@ func ContextWithModelOverride(ctx context.Context, params *ModelOverrideParams) 
 	return context.WithValue(ctx, modelOverrideCtxKey{}, params)
 }
 
+// ContextWithoutModelOverride drops a propagated override, so a delegated agent
+// runs on its own configuration.
+func ContextWithoutModelOverride(ctx context.Context) context.Context {
+	return context.WithValue(ctx, modelOverrideCtxKey{}, (*ModelOverrideParams)(nil))
+}
+
 // ModelOverrideFromContext extracts model override params from context.
 // Returns nil if no override was propagated.
 func ModelOverrideFromContext(ctx context.Context) *ModelOverrideParams {

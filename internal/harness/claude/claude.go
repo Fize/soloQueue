@@ -64,6 +64,7 @@ func arguments(spec harness.SessionSpec) []string {
 		config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{harness.ToolServerName: map[string]any{
 			"type": "stdio", "command": t.Command, "args": []string{t.Arg},
 			"env": map[string]string{t.EnvName: "${" + t.EnvName + "}"}, "alwaysLoad": true,
+			"timeout": harness.ToolTimeout.Milliseconds(),
 		}}})
 		args = append(args, "--mcp-config", string(config))
 	}

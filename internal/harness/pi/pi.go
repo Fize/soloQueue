@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -37,7 +38,7 @@ func extension(t harness.ToolServer) []byte {
     args: [` + text(t.Arg) + `],
     env: { ` + text(t.EnvName) + `: process.env[` + text(t.EnvName) + `] },
     exposure: "direct",
-    timeout: 600,
+    timeout: ` + strconv.Itoa(int(harness.ToolTimeout.Seconds())) + `,
   });
 }
 `)

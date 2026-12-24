@@ -18,9 +18,6 @@ import (
 
 const loginCommand = "codex login"
 
-// toolTimeoutSec bounds one call of a SoloQueue tool; Codex allows a minute.
-const toolTimeoutSec = 600
-
 // Driver implements harness.Driver.
 type Driver struct{}
 
@@ -171,7 +168,7 @@ func threadParams(spec harness.SessionSpec) obj {
 	if t := spec.Tools; t.Enabled() {
 		// env_vars passes the secret on by name; nothing holds its value.
 		config["mcp_servers"] = obj{harness.ToolServerName: obj{
-			"command": t.Command, "args": []string{t.Arg}, "env_vars": []string{t.EnvName}, "tool_timeout_sec": toolTimeoutSec,
+			"command": t.Command, "args": []string{t.Arg}, "env_vars": []string{t.EnvName}, "tool_timeout_sec": int(harness.ToolTimeout.Seconds()),
 		}}
 	}
 	params := obj{"cwd": spec.WorkDir, "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": config}

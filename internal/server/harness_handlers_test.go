@@ -113,6 +113,14 @@ func TestTeamSelectsAHarness(t *testing.T) {
 		t.Error("an unrelated update dropped the harness")
 	}
 
+	// Asking other teams is allowed unless it is turned off.
+	if got := agent(http.MethodPut, "/api/agents/lead", `{"harness":{"id":"claude","delegate_to_teams":false}}`, http.StatusOK); got.Harness.MayDelegate() {
+		t.Error("turning it off was not saved")
+	}
+	if got := agent(http.MethodPut, "/api/agents/lead", `{"harness":{"id":"claude","delegate_to_teams":true}}`, http.StatusOK); !got.Harness.MayDelegate() {
+		t.Error("turning it on was not saved")
+	}
+
 	// A session with a harness keeps it.
 	if err := session.MergeAndSave(workDir, "abc", func(meta *session.SessionMeta) {
 		meta.Harness = &session.SessionHarness{ID: "claude", ExternalSessionID: "x"}

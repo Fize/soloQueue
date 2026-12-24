@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -32,6 +33,12 @@ func (a *Agent) HarnessTools(names ...string) []mcpbridge.Tool {
 		if a.tools == nil {
 			break
 		}
+		if name == harness.DelegateTool {
+			if t, ok := a.harnessDelegate(); ok {
+				out = append(out, t)
+			}
+			continue
+		}
 		if t, ok := a.tools.Get(name); ok {
 			out = append(out, t)
 		}
@@ -52,13 +59,17 @@ type harnessTaskEngine struct {
 }
 
 func (h HarnessTasks) engine(a *Agent, tmpl AgentTemplate) harness.Engine {
-	tools := a.HarnessTools(HarnessTaskTools...)
+	offered := HarnessTaskTools
+	if tmpl.Harness.MayDelegate() {
+		offered = append(slices.Clone(offered), harness.DelegateTool)
+	}
+	tools := a.HarnessTools(offered...)
 	names := make([]string, len(tools))
 	for i, t := range tools {
 		names[i] = t.Name()
 	}
 	return &harnessTaskEngine{HarnessTasks: h, ref: *tmpl.Harness.Clone(), tools: tools,
-		prompt: harness.PromptSpec{Name: tmpl.Name, WorkDir: a.WorkDir, Tools: names, Task: true}}
+		prompt: harness.PromptSpec{Name: tmpl.Name, WorkDir: a.WorkDir, Tools: names, Task: true, Extra: tmpl.TaskPrompt}}
 }
 
 func (e *harnessTaskEngine) Name() string { return harness.DisplayName(e.ref.ID) }

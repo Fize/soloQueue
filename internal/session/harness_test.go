@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/agent/agenttest"
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/tools"
 	"github.com/xiaobaitu/soloqueue/internal/config"
+	"github.com/xiaobaitu/soloqueue/internal/dispatch"
 	"github.com/xiaobaitu/soloqueue/internal/errand"
 	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/harness/harnesstest"
@@ -658,5 +660,125 @@ func TestHarnessIsKnownWhileTheSessionIsBuilt(t *testing.T) {
 	close(done)
 	if problem, ok := <-wrong; ok {
 		t.Fatal(problem)
+	}
+}
+
+// addTeam adds a team "ops" whose leader runs on ref, or natively.
+func (e *harnessEnv) addTeam(ref *harness.Ref) {
+	rt := e.builder.RT
+	templates := append(slices.Clone(rt.AllTemplates[:1]), agent.AgentTemplate{ID: "ops-lead", Name: "Ops", Group: "ops",
+		Description: "runs the servers", IsLeader: true, SystemPrompt: "OPS", Harness: ref},
+		agent.AgentTemplate{ID: "member", Name: "Member", Group: "dev"})
+	rt.AllTemplates = templates
+	rt.AgentFactory.ReplaceTeamCatalog(templates, nil)
+}
+
+const askOps = `CALL delegate {"target":"ops-lead","task_name":"check","task":"check it"}`
+
+func TestHarnessAsksAnotherTeam(t *testing.T) { eachHarness(t, harnessAsksAnotherTeam) }
+
+func harnessAsksAnotherTeam(t *testing.T, e *harnessEnv) {
+	var models []string
+	e.native.Hook = func(req agent.LLMRequest) { models = append(models, req.Model) }
+	e.addTeam(nil)
+	s := e.build("chat")
+	events, err := s.AskStream(askCtx("req"), askOps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var callID, answer string
+	for ev := range events {
+		switch ev := ev.(type) {
+		case agent.ToolExecDoneEvent:
+			callID, answer = ev.CallID, ev.Name+": "+ev.Result
+		case agent.ErrorEvent:
+			t.Fatal(ev.Err)
+		}
+	}
+	if answer != "delegate: [delegate] native reply" { // the fake lists the tools first
+		t.Fatalf("answer = %q", answer)
+	}
+	if len(models) != 1 || models[0] == "opus" {
+		t.Fatalf("the native team ran on %q", models)
+	}
+	records := s.dispatchManager.List()
+	if len(records) != 1 || records[0].ToolCallID != callID || records[0].Status != dispatch.StatusCompleted || records[0].Kind != dispatch.KindPeerHelp {
+		t.Fatalf("records = %+v, call %q", records, callID)
+	}
+	// Members are not reachable: the harness has subagents of its own.
+	if got := ask(t, s, `CALL delegate {"target":"member","task_name":"x","task":"y","dynamic_worker":true}`).done; !strings.Contains(got, "not another team") {
+		t.Fatalf("member: %q", got)
+	}
+}
+
+func TestTeamsOnHarnessesAskEachOther(t *testing.T) {
+	e := newHarnessEnv(t)
+	e.addTeam(&harness.Ref{ID: e.id})
+	s := e.build("chat")
+	if got := ask(t, s, askOps); got.done != "[delegate] told: check it" {
+		t.Fatalf("answer = %+v", got)
+	}
+	// Asking back would be a loop.
+	back := `CALL delegate {"target":"ops-lead","task_name":"loop","task":"CALL delegate {\"target\":\"leader\",\"task_name\":\"back\",\"task\":\"x\"}"}`
+	if got := ask(t, s, back).done; !strings.Contains(got, "cycle") {
+		t.Fatalf("loop: %q", got)
+	}
+	if e.native.CallCount() != 0 {
+		t.Fatal("a native model was used")
+	}
+}
+
+func TestStoppingAHarnessStopsTheTeamItAsked(t *testing.T) {
+	e := newHarnessEnv(t)
+	e.addTeam(&harness.Ref{ID: e.id})
+	s := e.build("chat")
+	events, err := s.AskStream(askCtx("req"), `CALL delegate {"target":"ops-lead","task_name":"hang","task":"HANG"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan turnOutcome, 1)
+	go func() { done <- consume(events) }()
+	pid := e.fake.ChildPID(t)
+	if err := s.CancelCurrent("stop"); err != nil {
+		t.Fatal(err)
+	}
+	harnesstest.WaitGone(t, pid, 5*time.Second)
+	<-done
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		records := s.dispatchManager.List()
+		if len(records) == 1 && records[0].Status != dispatch.StatusRunning {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("records = %+v", records)
+		}
+	}
+}
+
+func TestAskingOtherTeamsCanBeTurnedOff(t *testing.T) {
+	e := newHarnessEnv(t)
+	off := false
+	e.selectHarness(&harness.Ref{ID: e.id, DelegateToTeams: &off})
+	e.addTeam(nil)
+	if got := ask(t, e.build("chat"), askOps).done; !strings.HasPrefix(got, "[] ") || strings.Contains(got, "native reply") {
+		t.Fatalf("turned off: %q", got)
+	}
+	if strings.Contains(e.fake.Starts()[0], "delegate") {
+		t.Fatal("the prompt offers a tool that is turned off")
+	}
+}
+
+func TestInstructionsForOneTaskReachTheHarness(t *testing.T) {
+	e := newHarnessEnv(t)
+	tmpl := e.builder.RT.AllTemplates[0]
+	tmpl.IsLeader, tmpl.TaskPrompt = false, "ONLY FOR THIS TASK"
+	a, _, err := e.builder.RT.AgentFactory.Create(context.Background(), tmpl, e.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Stop(time.Second) })
+	e.delegate(context.Background(), a, "go")
+	if start := e.fake.Starts()[0]; !strings.Contains(start, "ONLY FOR THIS TASK") || strings.Contains(start, "TEAM RULES") {
+		t.Fatalf("start = %q", start)
 	}
 }

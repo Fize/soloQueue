@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -88,6 +90,7 @@ func (a *Agent) driveHarness(ctx context.Context, engine harness.Engine, cw *ctx
 	turnCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	r := &harnessRecorder{a: a, engine: engine.Name(), ctx: ctx, out: out, cw: cw, cancel: cancel, started: time.Now()}
+	turnCtx = harness.WithCallClaim(turnCtx, r.claim)
 	if parent := runwatch.HandleFromContext(ctx); parent != nil {
 		var err error
 		turnCtx, r.watch, err = parent.BeginLocalOperation(turnCtx, runwatch.KindTool, "harness:"+a.InstanceID, runwatch.Policy{OrphanIdle: harnessTurnIdle})
@@ -180,6 +183,7 @@ type harnessCall struct {
 	started time.Time
 	watch   *runwatch.Handle
 	done    bool
+	claimed bool // a SoloQueue tool serves this call
 	result  string
 }
 
@@ -254,6 +258,53 @@ func (r *harnessRecorder) handle(ev harness.Event) {
 		}
 		r.reportStep()
 	}
+}
+
+// claimWait bounds the wait for a harness to report a call it already made.
+const claimWait = 2 * time.Second
+
+// claim finds the reported call of tool name that a tool is about to serve. Of
+// several unserved ones it prefers the one with the same arguments.
+func (r *harnessRecorder) claim(ctx context.Context, name, args string) string {
+	for deadline := time.Now().Add(claimWait); ; {
+		last := time.Now().After(deadline)
+		if id := r.tryClaim(name, args, last); id != "" || last {
+			return id
+		}
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+func (r *harnessRecorder) tryClaim(name, args string, any bool) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var found *harnessCall
+	for _, c := range r.step.calls {
+		if c.claimed || c.done || c.call.Function.Name != name {
+			continue
+		}
+		if sameJSON(c.call.Function.Arguments, args) {
+			found = c
+			break
+		}
+		if any && found == nil {
+			found = c
+		}
+	}
+	if found == nil {
+		return ""
+	}
+	found.claimed = true
+	return found.call.ID
+}
+
+func sameJSON(a, b string) bool {
+	var x, y any
+	return json.Unmarshal([]byte(a), &x) == nil && json.Unmarshal([]byte(b), &y) == nil && reflect.DeepEqual(x, y)
 }
 
 func (r *harnessRecorder) endCall(c *harnessCall, result string, err error) {

@@ -48,6 +48,20 @@ describe('HarnessField', () => {
     expect(onChange).toHaveBeenLastCalledWith(null)
   })
 
+  it('lets the team ask others unless it is turned off, also after a model change', async () => {
+    const user = userEvent.setup()
+    render(<Field initial={{ id: 'claude' }} />)
+    await vi.waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    const ask = screen.getByRole('switch', { name: 'Can ask other teams' })
+    expect(ask).toBeChecked()
+    await user.click(ask)
+    expect(onChange).toHaveBeenLastCalledWith({ id: 'claude', delegate_to_teams: false })
+    await pick(user, 'Engine model', 'Haiku')
+    expect(onChange).toHaveBeenLastCalledWith({ id: 'claude', model: 'haiku', delegate_to_teams: false })
+    await user.click(ask)
+    expect(onChange).toHaveBeenLastCalledWith({ id: 'claude', model: 'haiku' })
+  })
+
   it('keeps a stored choice and says why the CLI cannot be used', async () => {
     checkHarness.mockResolvedValue({ state: 'not_signed_in', detail: 'Codex is not signed in.', models: [] })
     render(<Field initial={{ id: 'codex', model: 'gpt-x', effort: 'high' }} />)
