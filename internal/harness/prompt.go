@@ -8,7 +8,6 @@ import (
 
 // PromptSpec describes who a harness is and what it runs for.
 type PromptSpec struct {
-	Rules   string // the team's own rules
 	Name    string
 	WorkDir string
 	Tools   []string // SoloQueue tools it can call
@@ -28,12 +27,10 @@ var toolHints = []struct{ name, hint string }{
 
 // SystemPrompt is appended to the harness's own prompt. The harness reads
 // AGENTS.md / CLAUDE.md itself and has none of the native L2 tools, so neither
-// is described here.
+// is described here. The prompt of the team leader is left out too: it is
+// written for coordinating team members, which a harness cannot reach.
 func SystemPrompt(p PromptSpec) string {
 	var out strings.Builder
-	if rules := strings.TrimSpace(p.Rules); rules != "" {
-		out.WriteString(rules + "\n\n")
-	}
 	out.WriteString("# Running inside SoloQueue\n\n")
 	if p.Task {
 		fmt.Fprintf(&out, "- You are %q. Another SoloQueue agent delegated one task to you and receives only the text of your final message.\n"+

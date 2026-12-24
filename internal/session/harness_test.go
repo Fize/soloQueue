@@ -192,7 +192,7 @@ func harnessConversationContinuesAfterRestart(t *testing.T, e *harnessEnv) {
 	if len(starts) != 2 || !strings.Contains(starts[1], first.ExternalSessionID) {
 		t.Fatalf("starts = %q", starts)
 	}
-	if !strings.Contains(starts[0], "TEAM RULES") || !strings.Contains(starts[0], e.project) || strings.Contains(starts[0], "PROJECT RULES") || strings.Contains(starts[0], "delegate") {
+	if strings.Contains(starts[0], "TEAM RULES") || !strings.Contains(starts[0], e.project) || strings.Contains(starts[0], "PROJECT RULES") || strings.Contains(starts[0], "delegate") {
 		t.Fatalf("system prompt: %q", starts[0])
 	}
 	if got := roles(s); got != "system user assistant user assistant user assistant" {
@@ -480,7 +480,7 @@ func delegatedTasksUseSessionsOfTheirOwn(t *testing.T, e *harnessEnv) {
 	}
 	for i, start := range starts {
 		task := i > 0
-		if strings.Contains(start, ephemeral) != task || strings.Contains(start, "delegated one task to you") != task || !strings.Contains(start, "TEAM RULES") {
+		if strings.Contains(start, ephemeral) != task || strings.Contains(start, "delegated one task to you") != task || strings.Contains(start, "TEAM RULES") {
 			t.Fatalf("start %d = %q", i, start)
 		}
 	}

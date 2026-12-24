@@ -58,7 +58,7 @@ func (h HarnessTasks) engine(a *Agent, tmpl AgentTemplate) harness.Engine {
 		names[i] = t.Name()
 	}
 	return &harnessTaskEngine{HarnessTasks: h, ref: *tmpl.Harness.Clone(), tools: tools,
-		prompt: harness.PromptSpec{Rules: tmpl.SystemPrompt, Name: tmpl.Name, WorkDir: a.WorkDir, Tools: names, Task: true}}
+		prompt: harness.PromptSpec{Name: tmpl.Name, WorkDir: a.WorkDir, Tools: names, Task: true}}
 }
 
 func (e *harnessTaskEngine) Name() string { return harness.DisplayName(e.ref.ID) }

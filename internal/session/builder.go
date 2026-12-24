@@ -1064,7 +1064,7 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 		for _, t := range childAgent.HarnessTools(harnessSessionTools...) {
 			toolNames = append(toolNames, t.Name())
 		}
-		binding.prompt = harness.SystemPrompt(harness.PromptSpec{Rules: leaderTemplate.SystemPrompt, Name: leaderTemplate.Name,
+		binding.prompt = harness.SystemPrompt(harness.PromptSpec{Name: leaderTemplate.Name,
 			WorkDir: childAgent.WorkDir, Tools: toolNames, Extra: errandPrompt})
 		systemPrompt, projectInstructions = binding.prompt, ""
 	}

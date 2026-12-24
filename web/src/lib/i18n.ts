@@ -332,7 +332,7 @@ export const translations = {
       model: 'Engine model',
       modelDefault: "The CLI's default model",
       effortDefault: 'Default effort',
-      help: 'Applies to new chats and errands, and to every delegated task. {{name}} uses its own skills and MCP servers, not the ones of this team. Members are not used. Scheduled tasks stay on the built-in engine.',
+      help: 'Applies to new chats and errands, and to every delegated task. {{name}} uses its own instructions, skills and MCP servers, not the system prompt, skills and MCP servers set here. Members and other teams are not used. Scheduled tasks stay on the built-in engine.',
       unavailable: '{{name}} cannot be used right now: {{detail}}',
     },
     channels: {
@@ -2056,7 +2056,7 @@ export const translations = {
       model: '引擎模型',
       modelDefault: 'CLI 的默认模型',
       effortDefault: '默认强度',
-      help: '对新会话、新差事和所有委派任务生效。{{name}} 使用它自己的技能和 MCP 服务，不使用本团队的配置，也不会调用团队成员。定时任务仍由内置引擎执行。',
+      help: '对新会话、新差事和所有委派任务生效。{{name}} 使用它自己的指令、技能和 MCP 服务，不使用此处的系统提示词、技能和 MCP 配置，也不会调用团队成员或其他团队。定时任务仍由内置引擎执行。',
       unavailable: '{{name}} 目前无法使用：{{detail}}',
     },
     channels: {
