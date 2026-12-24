@@ -54,6 +54,8 @@ jobs:
             system: Windows
             machine: AMD64
     runs-on: ${{ matrix.os }}
+    # The macos-result job decides whether a macOS failure counts.
+    continue-on-error: ${{ matrix.system == 'Darwin' }}
     timeout-minutes: 45
     defaults:
       run:
@@ -136,6 +138,17 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: go test -race ./internal/memory/engine/... ./internal/config/...
+      # Derived from the pinned digests, not hashFiles: Windows checks out CRLF and would
+      # compute a different key for the same source.
+      - name: Compute Laya model cache key
+        id: laya-key
+        run: |
+          python - <<'PYTHON'
+          import hashlib,os,pathlib,re
+          pins=re.findall(r'"([0-9a-f]{40}|[0-9a-f]{64})"',pathlib.Path('internal/router/laya/laya.go').read_text(encoding='utf-8'))
+          if len(pins)<2: raise RuntimeError('no pinned model digests found')
+          with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output: output.write('key=laya-model-v1-'+hashlib.sha256('\n'.join(pins).encode()).hexdigest()+'\n')
+          PYTHON
       # The checkpoint is 1.3GB and identical everywhere, so all platforms share one cache
       # entry: hence the relative path and the platform-independent key. Files are verified
       # against their pinned hashes before use, so an older entry is safe to start from.
@@ -144,7 +157,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/laya-model
-          key: laya-model-v1-${{ hashFiles('internal/router/laya/laya.go') }}
+          key: ${{ steps.laya-key.outputs.key }}
           restore-keys: laya-model-v1-
           enableCrossOsArchive: true
       # If the download host stays unavailable through every retry, the real model checks are
@@ -198,3 +211,20 @@ jobs:
           else
             go test internal/server/changes_open_unix.go internal/server/changes_open_test.go -v
           fi
+  macos-result:
+    needs: native
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail on a real macOS failure, warn when no runner was available
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          python3 .github/scripts/check_macos_job.py < "$RUNNER_TEMP/jobs.json"
