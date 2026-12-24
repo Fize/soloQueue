@@ -6,13 +6,13 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ### Fixed
 
-- A `settings.yaml` written in several steps is reloaded once the write is complete, instead of sometimes applying a half-written file.
-- Downloads of local models and ONNX Runtime are retried when the host fails temporarily (for example HTTP 504) or the connection drops, instead of failing at once.
+- `settings.yaml` is no longer reloaded half-written.
+- Local model and ONNX Runtime downloads retry temporary failures.
 
 ### 修复
 
-- 分多步写入的 `settings.yaml` 现在会等写入完成后再重新加载，不再偶尔应用只写了一半的文件。
-- 下载本地模型和 ONNX Runtime 时，遇到服务器临时故障（例如 HTTP 504）或连接中断会自动重试，不再直接失败。
+- 不再加载只写了一半的 `settings.yaml`。
+- 下载本地模型和 ONNX Runtime 遇到临时故障会自动重试。
 
 ## [0.6.0-rc.1] - 2026-12-23
 
