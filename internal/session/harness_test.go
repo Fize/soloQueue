@@ -86,6 +86,7 @@ type turnOutcome struct {
 	text  string
 	done  string
 	tools []string
+	steps []agent.IterationDoneEvent
 	err   error
 }
 
@@ -96,6 +97,8 @@ func consume[E iface.AgentEvent](events <-chan E) (o turnOutcome) {
 			o.text += e.Delta
 		case agent.ToolExecDoneEvent:
 			o.tools = append(o.tools, e.Name+": "+e.Result)
+		case agent.IterationDoneEvent:
+			o.steps = append(o.steps, e)
 		case agent.DoneEvent:
 			o.done = e.Content
 		case agent.ErrorEvent:
@@ -196,6 +199,26 @@ func TestHarnessToolStepsAreKeptInHistory(t *testing.T) {
 	}
 	s.DisposeGeneration(time.Second)
 	check(e.build("chat")) // replayed from the timeline
+}
+
+func TestHarnessReportsOnlyWhatItCanMeasure(t *testing.T) {
+	e := newHarnessEnv(t)
+	s := e.build("chat")
+	if _, limit, _ := s.cw.TokenUsage(); limit != defaultHarnessWindow {
+		t.Fatalf("window before the first turn = %d", limit)
+	}
+	got := ask(t, s, "SUBAGENT")
+	if got.err != nil || len(got.steps) != 2 {
+		t.Fatalf("turn: %+v", got)
+	}
+	for i, step := range got.steps {
+		if step.Usage.CompletionTokens == 0 || step.GenMs != 0 {
+			t.Fatalf("step %d: want tokens and no generation time: %+v", i, step)
+		}
+	}
+	if _, limit, _ := s.cw.TokenUsage(); limit != 1_000_000 {
+		t.Fatalf("window after the first turn = %d", limit)
+	}
 }
 
 func TestHarnessStopEndsTheCommandAndTheNextTurnWorks(t *testing.T) {

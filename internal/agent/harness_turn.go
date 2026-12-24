@@ -60,7 +60,7 @@ func (a *Agent) runHarnessTurn(ctx context.Context, cw *ctxwin.ContextWindow, pr
 
 	turnCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	r := &harnessRecorder{a: a, ctx: ctx, out: out, cw: cw, cancel: cancel}
+	r := &harnessRecorder{a: a, ctx: ctx, out: out, cw: cw, cancel: cancel, started: time.Now()}
 	if parent := runwatch.HandleFromContext(ctx); parent != nil {
 		var err error
 		turnCtx, r.watch, err = parent.BeginLocalOperation(turnCtx, runwatch.KindTool, "harness:"+a.InstanceID, runwatch.Policy{OrphanIdle: harnessTurnIdle})
@@ -72,14 +72,18 @@ func (a *Agent) runHarnessTurn(ctx context.Context, cw *ctxwin.ContextWindow, pr
 	}
 
 	a.logInfo(ctx, logger.CatLLM, "harness turn start", "agent_id", a.Def.ID, "harness", a.harness.Name(), "prompt_len", len(turn.Input.Text))
-	start := time.Now()
-	_, err := a.harness.RunTurn(turnCtx, turn, r.handle)
+	res, err := a.harness.RunTurn(turnCtx, turn, r.handle)
 	if err == nil && turnCtx.Err() != nil {
 		err = context.Cause(turnCtx)
 	}
+	// Show the real window from this turn on. Only grow it: shrinking evicts
+	// messages, and this window is just the visible record.
+	if _, current, _ := cw.TokenUsage(); res.ContextWindow > current {
+		cw.Resize(res.ContextWindow, 0, 0)
+	}
 	r.finish(err)
 	a.logInfo(ctx, logger.CatLLM, "harness turn end", "agent_id", a.Def.ID, "harness", a.harness.Name(),
-		"iters", r.iter+1, "duration_ms", time.Since(start).Milliseconds(), "failed", err != nil)
+		"iters", r.iter+1, "duration_ms", time.Since(r.started).Milliseconds(), "failed", err != nil)
 }
 
 // harnessInput splits the visible conversation into the last inputs user
@@ -125,6 +129,8 @@ type harnessRecorder struct {
 	cancel context.CancelCauseFunc
 	watch  *runwatch.Handle
 
+	started time.Time
+
 	mu     sync.Mutex // events arrive on the driver's goroutine
 	closed bool
 	iter   int
@@ -135,7 +141,6 @@ type harnessStep struct {
 	content, reasoning strings.Builder
 	calls              []*harnessCall
 	usage              llm.Usage
-	started            time.Time
 	firstToken         time.Time
 	reported           bool // IterationDoneEvent sent
 }
@@ -173,7 +178,7 @@ func (r *harnessRecorder) handle(ev harness.Event) {
 		if !s.empty() {
 			r.persistStep(errHarnessToolInterrupted)
 		}
-		r.step = harnessStep{started: time.Now()}
+		r.step = harnessStep{}
 	case harness.EventText, harness.EventThinking:
 		if ev.Text == "" {
 			return
@@ -241,9 +246,10 @@ func (r *harnessRecorder) reportStep() {
 		finish = llm.FinishToolCalls
 	}
 	ev := IterationDoneEvent{Iter: r.iter, FinishReason: finish, Usage: s.usage}
-	if !s.firstToken.IsZero() && !s.started.IsZero() {
-		ev.TTFTMs = s.firstToken.Sub(s.started).Milliseconds()
-		ev.GenMs = time.Since(s.firstToken).Milliseconds()
+	// GenMs stays unset: a CLI passes its output on in bursts, so a speed
+	// computed from here would be fiction.
+	if r.iter == 0 && !s.firstToken.IsZero() {
+		ev.TTFTMs = s.firstToken.Sub(r.started).Milliseconds()
 	}
 	r.a.emit(r.ctx, r.out, ev)
 	if s.usage.PromptTokens == 0 {
@@ -282,7 +288,7 @@ func (r *harnessRecorder) persistStep(missing error) {
 	}
 	r.iter++
 	r.a.setWorkIter(r.iter)
-	r.step = harnessStep{started: time.Now()}
+	r.step = harnessStep{}
 }
 
 // finish ends the turn with exactly one Done or Error event.
