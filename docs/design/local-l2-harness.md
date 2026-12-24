@@ -1,6 +1,6 @@
 # 本地 L2 harness：用 Claude Code、Codex、Pi 执行 L2
 
-> 状态：里程碑 1–5 已实现（Claude Code、Codex、Pi 的原生 driver，通用 ACP driver 与 OpenCode，界面）；ACP 为实验性 · 2026-12-24
+> 状态：里程碑 1–5 已实现（Claude Code、Codex、Pi 的原生 driver，通用 ACP driver 与 OpenCode、Antigravity CLI、CodeBuddy Code，界面）；ACP 为实验性 · 2026-12-24
 > 范围：harness 与 SoloQueue 在同一台机器上。
 
 ## 1. 目标与边界
@@ -13,7 +13,7 @@
 | L2 直聊（多轮、重启后续接） | 同一会话中途更换 harness |
 | L1 委派、L2 之间求助 | 定时任务（仍用内置引擎，界面需写明） |
 | 差事（worktree、`report_errand`） | 逐次权限审批 |
-| 内置 OpenCode，其他 ACP harness 通过配置接入（实验性） | 代用户安装或登录 harness |
+| 内置 OpenCode、Antigravity CLI、CodeBuddy Code，其他 ACP harness 通过配置接入（实验性） | 代用户安装或登录 harness |
 
 ## 2. 核心决定
 
@@ -69,7 +69,7 @@
 - Pi 会加载用户的 Skill 和扩展。同样的小任务，Pi 因额外的待办操作用了 57 秒，Codex 用了 21 秒；两者模型不同，不能直接比较。
 - 以环境变量标记查找进程不可行：测试中的 `/bin/zsh` 和 `/bin/sleep` 都读不到标记。
 
-**OpenCode 2.6.7（`opencode acp`，2026-12-24 实测）**：握手声明支持 `session/load`、`session/resume`、`session/delete`，模型和思考强度通过 `configOptions` 提供；`session/new` 后可以切换模型和 effort。用真实模型走通了工具调用、子 Agent、停止、续接、图片和一次性会话删除，也验证了 SoloQueue 的 MCP 工具和跨团队委派。停止后 1.4 秒内结束，命令退出，会话还能继续。CodeBuddy Code 2.191.6（`codebuddy --acp`）只验证了初始化握手和设置页热加载，未发送消息。
+**OpenCode 2.6.7（`opencode acp`，2026-12-24 实测）**：握手声明支持 `session/load`、`session/resume`、`session/delete`，模型和思考强度通过 `configOptions` 提供；`session/new` 后可以切换模型和 effort。用真实模型走通了工具调用、子 Agent、停止、续接、图片和一次性会话删除，也验证了 SoloQueue 的 MCP 工具和跨团队委派。停止后 1.4 秒内结束，命令退出，会话还能继续。**Antigravity CLI 1.5.20（`agy acp`，2026-12-24 实测）与 CodeBuddy Code 2.191.6（`codebuddy --acp`，2026-12-24 实测）**：两者都已作为内置 ACP harness 显示在设置页，可填写路径、检测版本和模型列表；实测了初始化、`session/new`、模型/思考强度切换（`session/set_config_option`），未发送真实模型消息。两者都不支持 `session/delete`，所以委派任务等一次性会话暂时无法在对方存储中删除。
 
 其他发现：
 
@@ -311,6 +311,7 @@ harness 通过 MCP 工具 `delegate` 委派给其他 Team 的负责人，等待�
 - Codex 的权限请求只同意当前这次或本轮；MCP 请求只同意工具调用的确认，其他表单一律拒绝。
 - Pi 没有内置的权限确认，会直接执行。扩展弹出的对话框一律按取消答复。是否信任项目沿用用户在 Pi 中的决定。
 - ACP 的权限请求只选择 `allow_once`，不选择长期授权；其他请求返回取消。
+- Antigravity CLI 的登录命令是 `agy acp --login`；CodeBuddy Code 运行 `codebuddy` 后在交互界面登录。
 - 首次启用时提示：harness 以当前用户的权限运行，工作目录不是沙箱。
 
 **Codex 沙箱**：使用 `workspace-write`、`network_access: true` 和 `on-request`。实测可以在 worktree 中提交，也能联网，不需要完全访问。Multica 因 openai/codex#10390 在 macOS 上改用完全访问，但 0.178.0 没有重现这个联网问题。
@@ -338,12 +339,14 @@ harnesses:
   codex: {}
   pi: {}
   opencode: {}                       # 内置，实验性；可填写 path
-  codebuddy:                         # 自定义 ACP harness（实验性）
+  agy: {}                            # 内置 Antigravity CLI，实验性；可填写 path
+  codebuddy: {}                      # 内置 CodeBuddy Code，实验性；可填写 path
+  custom:                            # 自定义 ACP harness（实验性）
     type: acp
-    command: [codebuddy, --acp]
+    command: [custom, --acp]
 ```
 
-只有内置的四个引擎可以在「设置 → 本机引擎」中修改程序路径；在 `settings.yaml` 添加的 ACP CLI 显示启动命令，只能在那里修改。
+只有内置的六个引擎可以在「设置 → 本机引擎」中修改程序路径；在 `settings.yaml` 添加的 ACP CLI 显示启动命令，只能在那里修改。
 
 Team leader 模板：
 
@@ -363,7 +366,7 @@ SoloQueue 从服务进程的 PATH 查找 CLI。以服务方式启动时 PATH 可
 
 | 界面 | 改动 |
 |---|---|
-| 设置 → 本机引擎 | 状态、版本、程序位置、可用模型、重新检测；可填写内置引擎的程序路径；OpenCode 标为实验性；`settings.yaml` 添加的 CLI 只显示启动命令 |
+| 设置 → 本机引擎 | 状态、版本、程序位置、可用模型、重新检测；可填写内置引擎的程序路径；OpenCode、Antigravity CLI、CodeBuddy Code 标为实验性；`settings.yaml` 添加的 CLI 只显示启动命令 |
 | Team 设置 → 负责人 | 执行引擎、模型、effort 选择，列表来自检测结果；「跨团队委派」开关（双向）；选了本机引擎后，内置模型可留空 |
 | 会话 | 输入框下方的模型选择器换成引擎标识，显示引擎、模型和 effort |
 | 委派详情 | Agent 运行期间显示引擎名 |
@@ -384,7 +387,7 @@ SoloQueue 从服务进程的 PATH 查找 CLI。以服务方式启动时 PATH 可
 | `internal/harness/{claude,codex,pi}/`（新） | 三个原生 driver；Pi 另带 MCP 扩展 |
 | `internal/harness/wire/`（新） | 三个 driver 共用的 JSON 行进程、请求应答、停止和一轮的事件状态 |
 | `internal/harness/harnesstest/`、`drivers/`（新） | 假 CLI，以及三家共用的行为测试 |
-| `internal/harness/acp/`（新） | 通用 ACP driver；OpenCode 的后台任务等待和 MCP 配置注入 |
+| `internal/harness/acp/`（新） | 通用 ACP driver；OpenCode 的后台任务等待和 MCP 配置注入；Antigravity CLI、CodeBuddy Code 的内置定义 |
 | `internal/harness/mcpbridge/`（新） | 工具桥和 token |
 | `internal/agent/{stream,harness_turn}.go` | 分流到 `harness.Engine`，记录每一步 |
 | `internal/agent/factory.go` | 模板字段；按 harness 组装提示词，跳过 LLM 模型解析 |

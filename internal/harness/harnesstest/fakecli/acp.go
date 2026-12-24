@@ -12,10 +12,12 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/infra/process"
 )
 
-// acp speaks the Agent Client Protocol. Under the name opencode it behaves like
-// OpenCode 2.6.7; under any other name it is an agent with only the basics.
+// acp speaks the Agent Client Protocol. Under the names opencode, agy and
+// codebuddy it behaves like those built-in CLIs; under any other name it is an
+// agent with only the basics.
 type acp struct {
-	opencode bool
+	kind string // opencode, agy or codebuddy for a built-in harness
+
 	prompt   json.RawMessage // id of the running prompt
 	servers  json.RawMessage
 	callNo   int
@@ -30,6 +32,8 @@ type acp struct {
 	logged  bool
 }
 
+func (a *acp) builtin() bool { return a.kind != "" }
+
 func (a *acp) record(part string) { a.openlog += part }
 
 func (a *acp) flush() {
@@ -41,7 +45,7 @@ func (a *acp) flush() {
 }
 
 func (a *acp) serve() {
-	if pretends("old") && !a.opencode {
+	if pretends("old") && !a.builtin() {
 		fail("unknown option acp")
 	}
 	_ = os.WriteFile(filepath.Join(state, "config.json"), []byte(os.Getenv("OPENCODE_CONFIG_CONTENT")), 0o644)
@@ -73,11 +77,21 @@ func (a *acp) serve() {
 			answers <- map[string]string{"once": "allow", "always": "allow for ever"}[m.Result.Outcome.OptionID]
 		case "initialize":
 			version, sessions := "2.6.7", obj{"resume": obj{}, "delete": obj{}}
-			if pretends("old") {
-				version = "1.19.5"
-			}
-			if !a.opencode {
+			switch a.kind {
+			case "opencode":
+			case "agy":
+				version, sessions = "1.5.20", obj{"resume": obj{}}
+			case "codebuddy":
+				version, sessions = "2.191.6", nil
+			default:
 				sessions = nil
+			}
+			if pretends("old") {
+				if a.kind == "opencode" {
+					version = "1.19.5"
+				} else {
+					version = "0.9.0"
+				}
 			}
 			reply(obj{"protocolVersion": 1, "agentInfo": obj{"name": "fake", "version": version},
 				"agentCapabilities": obj{"loadSession": true, "promptCapabilities": obj{"image": true}, "sessionCapabilities": sessions}})
@@ -147,15 +161,19 @@ func (a *acp) serve() {
 
 func (a *acp) options() obj {
 	models := []obj{{"value": "big", "name": "Big", "description": "For work"}}
-	if !a.opencode {
+	if !a.builtin() {
 		return obj{"models": obj{"currentModelId": "big", "availableModels": []obj{{"modelId": "big", "name": "Big", "description": "For work"}}}}
 	}
 	list := []obj{{"id": "model", "category": "model", "type": "select", "currentValue": "other", "options": []obj{{"group": "g", "name": "G", "options": models}}}}
+	effort := "effort"
+	if a.kind != "opencode" {
+		effort = "thought_level"
+	}
 	if a.model != "" {
-		list = append(list, obj{"id": "effort", "category": "thought_level", "type": "select", "currentValue": "default",
+		list = append(list, obj{"id": effort, "category": "thought_level", "type": "select", "currentValue": "default",
 			"options": []obj{{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}, {"value": "default", "name": "Default"}}})
 	} else {
-		list = append(list, obj{"id": "effort", "category": "thought_level", "type": "select", "currentValue": "default", "options": []obj{}})
+		list = append(list, obj{"id": effort, "category": "thought_level", "type": "select", "currentValue": "default", "options": []obj{}})
 	}
 	return obj{"configOptions": list}
 }
@@ -200,7 +218,7 @@ func (a *acp) toolUse(text, name string) string {
 		name, kind = strings.Replace(strings.TrimPrefix(name, "mcp__"), "__", "_", 1), "other"
 	}
 	call := obj{"toolCallId": id, "title": "ls", "kind": kind, "rawInput": obj{"command": "ls"}}
-	if a.opencode {
+	if a.kind == "opencode" {
 		call["name"] = name
 	} else if kind == "other" {
 		call["title"] = name
@@ -284,7 +302,7 @@ func (a *acp) wake() {
 }
 
 func (a *acp) toolServer() (command string, args, env []string) {
-	if a.opencode {
+	if a.kind == "opencode" {
 		var config struct {
 			MCP struct {
 				Servers map[string]struct {

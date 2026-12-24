@@ -8,6 +8,8 @@ export const HARNESSES: readonly HarnessOption[] = [
   { id: 'codex', name: 'Codex' },
   { id: 'pi', name: 'Pi' },
   { id: 'opencode', name: 'OpenCode', experimental: true },
+  { id: 'agy', name: 'Antigravity CLI', experimental: true },
+  { id: 'codebuddy', name: 'CodeBuddy Code', experimental: true },
 ]
 
 export function harnessName(id: string): string {

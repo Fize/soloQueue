@@ -1,5 +1,5 @@
 // Package harness runs L2 turns on coding agents installed on this machine
-// (Claude Code, Codex, Pi, OpenCode and others that speak ACP) instead of SoloQueue's own model loop. A harness owns its
+// (Claude Code, Codex, Pi, OpenCode, Antigravity CLI, CodeBuddy Code and others that speak ACP) instead of SoloQueue's own model loop. A harness owns its
 // context, tools and compaction; SoloQueue starts the program, sends prompts
 // and records what it reports.
 //
@@ -17,10 +17,12 @@ import (
 
 // Harness ids, as used in agent files and settings.yaml.
 const (
-	Claude   = "claude" // Claude Code
-	Codex    = "codex"
-	Pi       = "pi"
-	OpenCode = "opencode"
+	Claude    = "claude" // Claude Code
+	Codex     = "codex"
+	Pi        = "pi"
+	OpenCode  = "opencode"
+	Agy       = "agy"       // Antigravity CLI
+	CodeBuddy = "codebuddy" // CodeBuddy Code
 )
 
 // Ref is the harness a team leader selects. An empty ID is the native engine.
@@ -76,6 +78,10 @@ func DisplayName(id string) string {
 		return "Pi"
 	case OpenCode:
 		return "OpenCode"
+	case Agy:
+		return "Antigravity CLI"
+	case CodeBuddy:
+		return "CodeBuddy Code"
 	}
 	return id
 }

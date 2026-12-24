@@ -157,6 +157,10 @@ func (e *harnessEnv) meta(id string) *SessionHarness {
 	return m.Harness
 }
 
+func acpHarness(id string) bool {
+	return id == harness.OpenCode || id == harness.Agy || id == harness.CodeBuddy
+}
+
 func roles(s *Session) string {
 	var out []string
 	for _, m := range s.cw.BuildPayload() {
@@ -228,7 +232,7 @@ func harnessToolStepsAreKeptInHistory(t *testing.T, e *harnessEnv) {
 	}
 	check(s)
 	usage := s.UsageSnapshot().Lifetime
-	if e.id == harness.OpenCode { // ACP reports once per turn, without the cached share of a step
+	if acpHarness(e.id) { // ACP reports once per turn, without the cached share of a step
 		if usage.InputTokens != 155 || usage.OutputTokens != 25 {
 			t.Fatalf("usage = %+v", usage)
 		}
@@ -482,9 +486,11 @@ func delegatedTasksUseSessionsOfTheirOwn(t *testing.T, e *harnessEnv) {
 		t.Fatalf("history = %q", got)
 	}
 	ephemeral := map[string]string{harness.Claude: "--no-session-persistence", harness.Codex: `"ephemeral":true`, harness.Pi: "--no-session"}[e.id]
-	if e.id == harness.OpenCode { // deletes the session of a task instead
-		if files, _ := filepath.Glob(filepath.Join(e.fake.State, "*.session")); len(files) != 1 {
-			t.Fatalf("external sessions = %v, want only that of the chat", files)
+	if acpHarness(e.id) {
+		if e.id == harness.OpenCode { // deletes the session of a task instead
+			if files, _ := filepath.Glob(filepath.Join(e.fake.State, "*.session")); len(files) != 1 {
+				t.Fatalf("external sessions = %v, want only that of the chat", files)
+			}
 		}
 		ephemeral = "delegated one task to you"
 	}

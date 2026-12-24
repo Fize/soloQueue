@@ -35,6 +35,10 @@ var traits = map[string]struct {
 		forbiddenArgs: []string{"--approve", "--no-session"}},
 	harness.OpenCode: {permission: "allow", login: "opencode auth login", update: "opencode upgrade",
 		args: []string{"acp session/new model=opus effort=high instructions=RULES"}},
+	harness.Agy: {permission: "allow", login: "agy acp --login", update: "agy update",
+		args: []string{"acp session/new model=opus thought_level=high instructions=RULES"}},
+	harness.CodeBuddy: {permission: "allow", login: "codebuddy", update: "codebuddy update",
+		args: []string{"--acp session/new model=opus thought_level=high instructions=RULES"}},
 }
 
 // each runs test for every harness with a CLI that has no sessions yet.
@@ -119,7 +123,7 @@ func TestToolCallIsReported(t *testing.T) {
 			t.Fatalf("tool end = %+v", end)
 		}
 		usage := r.Of(harness.EventUsage)
-		if id == harness.OpenCode {
+		if Experimental(id) { // ACP reports once per turn
 			if len(usage) != 1 || usage[0].Usage != (harness.Usage{InputTokens: 155, OutputTokens: 25, CacheUnknown: true}) {
 				t.Fatalf("usage = %+v", usage)
 			}
@@ -283,6 +287,11 @@ func TestEphemeralSessionsAreNotKept(t *testing.T) {
 			if files, _ := filepath.Glob(filepath.Join(f.State, "*.session")); len(files) != 0 {
 				t.Fatalf("sessions left: %v", files)
 			}
+			return
+		}
+		if id == harness.Agy || id == harness.CodeBuddy { // can open, but cannot delete a temporary session
+			harnesstest.Prompt(t, conv, "one")
+			conv.Close()
 			return
 		}
 		if start := f.Starts()[0]; !strings.Contains(start, flags[id]) {

@@ -1,6 +1,6 @@
-// Command fakecli imitates Claude Code 2.1.358, Codex 0.178.0, Pi 1.10.0 or
-// OpenCode 2.6.7 for tests, depending on the name it is started under; any other
-// name is a plain ACP agent. The message shapes were
+// Command fakecli imitates Claude Code 2.1.358, Codex 0.178.0, Pi 1.10.0,
+// OpenCode 2.6.7, Antigravity CLI 1.5.20 or CodeBuddy Code 2.191.6 for tests,
+// depending on the name it is started under; any other name is a plain ACP agent. The message shapes were
 // captured from the real CLIs. A keyword in the prompt selects what happens:
 //
 //	(none)    replies with everything the session has been told so far
@@ -90,7 +90,11 @@ func main() {
 		fake = &pi{}
 	default:
 		name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
-		fake = &acp{opencode: name == "opencode", idle: true}
+		kind := ""
+		if name == "opencode" || name == "agy" || name == "codebuddy" {
+			kind = name
+		}
+		fake = &acp{kind: kind, idle: true}
 	}
 	fake.serve()
 	time.Sleep(20 * time.Millisecond)

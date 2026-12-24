@@ -14,7 +14,7 @@ import (
 )
 
 // IDs are the built-in harnesses, in display order.
-var IDs = []string{harness.Claude, harness.Codex, harness.Pi, harness.OpenCode}
+var IDs = []string{harness.Claude, harness.Codex, harness.Pi, harness.OpenCode, harness.Agy, harness.CodeBuddy}
 
 // Experimental reports whether a harness runs on the generic ACP driver.
 func Experimental(id string) bool {
@@ -33,6 +33,10 @@ func Lookup(id string, command []string) (harness.Driver, error) {
 		return pi.Driver{}, nil
 	case harness.OpenCode:
 		return acp.OpenCode(), nil
+	case harness.Agy:
+		return acp.Agy(), nil
+	case harness.CodeBuddy:
+		return acp.CodeBuddy(), nil
 	}
 	if len(command) > 0 {
 		return acp.New(id, command), nil

@@ -1,7 +1,8 @@
 // Package acp drives any coding CLI that speaks the Agent Client Protocol
 // (version 1): JSON-RPC lines over stdio. Experimental.
 //
-// Verified with OpenCode 2.6.7; see docs/design/local-l2-harness.md.
+// Verified with OpenCode 2.6.7, Antigravity CLI 1.5.20 and CodeBuddy Code
+// 2.191.6; see docs/design/local-l2-harness.md.
 package acp
 
 import (

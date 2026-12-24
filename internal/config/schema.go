@@ -64,9 +64,9 @@ type Settings struct {
 	LSPMCP       LSPMCPConfig        `json:"lspmcp" yaml:"lspmcp,omitempty"`
 	Speech       SpeechConfig        `json:"speech" yaml:"speech,omitempty"`
 	Errands      ErrandsConfig       `json:"errands" yaml:"errands,omitempty"`
-	// Harnesses configures local coding agents by id: claude, codex, pi or
-	// opencode, where every field is optional, or one the user adds with type
-	// "acp" and a command. A team leader selects one in its template.
+	// Harnesses configures local coding agents by id: claude, codex, pi,
+	// opencode, agy or codebuddy, where every field is optional, or one the
+	// user adds with type "acp" and a command. A team leader selects one in its template.
 	Harnesses map[string]HarnessConfig `json:"harnesses,omitempty" yaml:"harnesses,omitempty"`
 }
 
