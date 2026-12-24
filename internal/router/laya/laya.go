@@ -42,7 +42,8 @@ var errInvalidRequest = errors.New("invalid local classifier request")
 var stopGrace = 60 * time.Second
 
 // A 2-core Linux container under load measured p95 894ms and 1.2s worst case, so 2s left no room.
-const decideTimeout = 5 * time.Second
+// A variable so that tests of the real model do not depend on the speed of a shared CI machine.
+var decideTimeout = 5 * time.Second
 
 const (
 	modelRepo     = "onnx-community/laya-multilingual-ONNX"
