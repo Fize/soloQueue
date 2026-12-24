@@ -1,4 +1,4 @@
-package claudetest
+package harnesstest
 
 import "golang.org/x/sys/windows"
 

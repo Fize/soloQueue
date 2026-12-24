@@ -5,27 +5,18 @@
 package claude
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/harness"
+	"github.com/xiaobaitu/soloqueue/internal/harness/wire"
 )
 
-const (
-	openTimeout = 60 * time.Second
-	// interruptGrace is how long an interrupted turn may take to report its
-	// end before the program is closed instead.
-	interruptGrace = 5 * time.Second
-	loginCommand   = "claude auth login"
-)
+const loginCommand = "claude auth login"
 
 // followUpGrace is how long to wait, after a result, for the turn Claude starts
 // by itself when a background task ended. That turn begins within milliseconds.
@@ -93,116 +84,42 @@ func (Driver) Open(ctx context.Context, spec harness.SessionSpec, procs *harness
 	if err != nil {
 		return nil, fmt.Errorf("start Claude Code: %w", err)
 	}
-	c := &conversation{proc: proc, replies: make(map[string]chan error), readerDone: make(chan struct{})}
-	go c.read()
-
-	ctx, cancel := context.WithTimeout(ctx, openTimeout)
-	defer cancel()
-	if err := c.request(ctx, map[string]any{"subtype": "initialize"}); err != nil {
-		cause := context.Cause(ctx)
-		c.Close()
-		if startup := c.startupError(); startup != nil {
-			return nil, startup
-		}
-		if errors.Is(cause, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("Claude Code did not start within %s", openTimeout)
-		}
-		if cause != nil {
-			return nil, cause
-		}
-		return nil, fmt.Errorf("Claude Code handshake failed: %w", err)
+	c := &conversation{Conn: wire.NewConn(harness.Claude, proc)}
+	c.Explain = c.explain
+	go c.Read(c.handle)
+	if err := c.Handshake(ctx, func(ctx context.Context) error { return c.control(ctx, "initialize") }); err != nil {
+		return nil, err
 	}
 	return c, nil
 }
 
 type conversation struct {
-	proc *harness.Process
+	*wire.Conn
 
-	writeMu sync.Mutex
-
-	mu         sync.Mutex
-	turn       *turn
-	replies    map[string]chan error
-	seq        int
-	dead       bool
-	failure    error // terminal failure reported outside a turn
-	readerDone chan struct{}
+	mu      sync.Mutex
+	turn    *turn
+	failure error // terminal failure reported outside a turn
 }
 
-func (c *conversation) Alive() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return !c.dead
-}
-
-func (c *conversation) Close() {
-	c.mu.Lock()
-	c.dead = true
-	c.mu.Unlock()
-	c.proc.Stop()
-	<-c.readerDone
-}
-
-func (c *conversation) send(v any) error {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_, err = c.proc.Stdin.Write(append(data, '\n'))
+// control sends a control request and waits for its response.
+func (c *conversation) control(ctx context.Context, subtype string) error {
+	_, err := c.Request(ctx, func(id string) any {
+		return map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": subtype}}
+	})
 	return err
-}
-
-// request sends a control request and waits for its response.
-func (c *conversation) request(ctx context.Context, body map[string]any) error {
-	reply := make(chan error, 1)
-	c.mu.Lock()
-	c.seq++
-	id := "soloqueue-" + strconv.Itoa(c.seq)
-	c.replies[id] = reply
-	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		delete(c.replies, id)
-		c.mu.Unlock()
-	}()
-	sent := make(chan error, 1)
-	go func() {
-		sent <- c.send(map[string]any{"type": "control_request", "request_id": id, "request": body})
-	}()
-	for {
-		select {
-		case err := <-sent:
-			if err != nil {
-				return err
-			}
-			sent = nil
-		case err := <-reply:
-			return err
-		case <-c.readerDone:
-			return c.exitError()
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
 }
 
 // Prompt implements harness.Conversation.
 func (c *conversation) Prompt(ctx context.Context, in harness.Input, sink func(harness.Event)) (harness.Result, error) {
-	t := newTurn(c, sink)
+	t := newTurn(c.Proc, sink)
 	c.mu.Lock()
-	if c.dead {
-		c.mu.Unlock()
-		return harness.Result{}, c.exitError()
-	}
 	c.turn = t
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
 		c.turn = nil
 		c.mu.Unlock()
-		t.detach()
+		t.stopTimer()
 	}()
 
 	content := make([]map[string]any, 0, len(in.Images)+1)
@@ -212,94 +129,39 @@ func (c *conversation) Prompt(ctx context.Context, in harness.Input, sink func(h
 		}})
 	}
 	content = append(content, map[string]any{"type": "text", "text": in.Text})
-	// Written beside the reader: a long prompt and pending output could fill
-	// both pipes otherwise.
-	go func() {
-		if err := c.send(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}}); err != nil {
-			select {
-			case <-c.readerDone: // the exit explains more than a broken pipe
-			case <-time.After(2 * time.Second):
-				t.finish(fmt.Errorf("send the message to Claude Code: %w", err))
-			}
-		}
-	}()
-
-	select {
-	case <-t.done:
-	case <-c.readerDone:
-		t.finish(c.exitError())
-	case <-ctx.Done():
-		c.interrupt(t)
-		return t.result(), context.Cause(ctx)
-	}
-	return t.result(), t.err()
+	return c.Run(ctx, t.Turn, func(context.Context) error {
+		return c.SendPrompt(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
+	}, func() { c.interrupt(t) })
 }
 
 // interrupt stops the running turn. Between a result and the end of its
 // background tasks no turn is active in the CLI, so only closing stops those.
 func (c *conversation) interrupt(t *turn) {
 	if !t.waitingForBackground() {
-		ctx, cancel := context.WithTimeout(context.Background(), interruptGrace)
+		ctx, cancel := context.WithTimeout(context.Background(), wire.InterruptGrace)
 		defer cancel()
-		if c.request(ctx, map[string]any{"subtype": "interrupt"}) == nil {
-			select {
-			case <-t.done:
-				if !t.hadBackground() {
-					return
-				}
-			case <-c.readerDone:
-			case <-ctx.Done():
-			}
+		if c.control(ctx, "interrupt") == nil && c.AwaitEnd(ctx, t.Turn) && !t.hadBackground() {
+			return
 		}
 	}
 	c.Close()
 }
 
-func (c *conversation) read() {
-	defer close(c.readerDone)
-	reader := bufio.NewReaderSize(c.proc.Stdout, 64<<10)
-	for {
-		line, err := reader.ReadBytes('\n')
-		if line = bytes.TrimSpace(line); len(line) > 0 && line[0] == '{' {
-			var msg message
-			if json.Unmarshal(line, &msg) == nil {
-				c.handle(&msg)
-			}
-		}
-		if err != nil {
-			break
-		}
+func (c *conversation) handle(line []byte) {
+	var msg message
+	if json.Unmarshal(line, &msg) != nil {
+		return
 	}
-	c.mu.Lock()
-	c.dead = true
-	c.mu.Unlock()
-	// Commands of a crashed CLI would stay behind.
-	go c.proc.Stop()
-	select {
-	case <-c.proc.Done():
-	case <-time.After(2 * time.Second):
-	}
-}
-
-func (c *conversation) handle(msg *message) {
 	switch msg.Type {
 	case "control_response":
-		c.mu.Lock()
-		reply := c.replies[msg.Response.RequestID]
-		c.mu.Unlock()
-		if reply != nil {
-			var err error
-			if msg.Response.Subtype != "success" {
-				err = fmt.Errorf("Claude Code rejected the request: %s", msg.Response.Error)
-			}
-			select {
-			case reply <- err:
-			default:
-			}
+		var err error
+		if msg.Response.Subtype != "success" {
+			err = fmt.Errorf("Claude Code rejected the request: %s", msg.Response.Error)
 		}
+		c.Reply(msg.Response.RequestID, nil, err)
 		return
 	case "control_request":
-		c.answer(msg)
+		c.answer(&msg)
 	}
 	c.mu.Lock()
 	t := c.turn
@@ -308,7 +170,7 @@ func (c *conversation) handle(msg *message) {
 	}
 	c.mu.Unlock()
 	if t != nil {
-		t.handle(msg)
+		t.handle(&msg)
 	}
 }
 
@@ -325,37 +187,21 @@ func (c *conversation) answer(msg *message) {
 	} else {
 		response["subtype"], response["error"] = "error", "not supported by SoloQueue"
 	}
-	go func() { _ = c.send(map[string]any{"type": "control_response", "response": response}) }()
+	go func() { _ = c.Send(map[string]any{"type": "control_response", "response": response}) }()
 }
 
-// startupError explains a CLI that ended before a prompt was sent.
-func (c *conversation) startupError() error {
+// explain names the reason a CLI ended, when it is a known one.
+func (c *conversation) explain(stderr string) error {
 	c.mu.Lock()
 	failure := c.failure
 	c.mu.Unlock()
-	if failure != nil {
-		return failure
-	}
-	stderr := c.proc.Stderr()
 	switch {
+	case failure != nil:
+		return failure
 	case strings.Contains(stderr, "No conversation found with session ID"):
 		return harness.ErrResumeRejected
 	case strings.Contains(stderr, "unknown option"):
-		return fmt.Errorf("this version of Claude Code is not supported (%s). Update it with `claude update`; SoloQueue was tested with 2.1.358", firstLine(stderr))
-	case stderr != "":
-		return fmt.Errorf("Claude Code did not start: %s", stderr)
+		return fmt.Errorf("this version of Claude Code is not supported (%s). Update it with `claude update`; SoloQueue was tested with 2.1.358", wire.FirstLine(stderr))
 	}
 	return nil
-}
-
-func (c *conversation) exitError() error {
-	if err := c.startupError(); err != nil {
-		return err
-	}
-	return fmt.Errorf("Claude Code ended unexpectedly (%s). Files may already have been changed; nothing was run again", c.proc.ExitState())
-}
-
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
-	return strings.TrimSpace(line)
 }

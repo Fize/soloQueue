@@ -135,7 +135,7 @@ Conversation replay continues to use timeline JSONL. System instructions are sto
 
 | YAML key | Purpose |
 | --- | --- |
-| `harnesses.claude.path` | Optional path of the Claude Code CLI, looked up on `PATH` by default. Used by teams whose leader file sets `harness: {id: claude}` (optional `model`, `effort`); applies to delegated tasks, and to chats and errands in new sessions. Scheduled tasks keep using the built-in engine. Install and sign in to the CLI yourself. |
+| `harnesses.<id>.path` | Optional path of a local coding CLI, looked up on `PATH` by default. `<id>` is `claude` (Claude Code), `codex` (Codex) or `pi` (Pi 0.99.0 or later). Used by teams whose leader file sets `harness: {id: <id>}` (optional `model`, `effort`); applies to delegated tasks, and to chats and errands in new sessions. Scheduled tasks keep using the built-in engine. Install and sign in to the CLI yourself. |
 | `agent.builtin_mcp_servers`, `external_mcp_servers` | Optional allowlists for built-in and external MCP servers. Omitted means load all; `[]` means load none. |
 | `qqbots[]` | QQ account fields: `id`, `name`, `enabled`, `app_id`, `app_secret`, `intents`, `sandbox`, `bind_type`, `bind_agent`, `whitelist_enabled`, and `whitelist`. |
 | `wechat_bots[]` | WeChat iLink account fields: `id`, `name`, `enabled`, `bot_token`, `bot_id`, `base_url`, `bot_agent`, `bind_type`, `bind_agent`, `whitelist_enabled`, and `whitelist`. |

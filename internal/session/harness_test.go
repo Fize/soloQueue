@@ -17,7 +17,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/errand"
 	"github.com/xiaobaitu/soloqueue/internal/harness"
-	"github.com/xiaobaitu/soloqueue/internal/harness/claude/claudetest"
+	"github.com/xiaobaitu/soloqueue/internal/harness/harnesstest"
 	"github.com/xiaobaitu/soloqueue/internal/harness/mcpbridge"
 	"github.com/xiaobaitu/soloqueue/internal/iface"
 	sqlitedb "github.com/xiaobaitu/soloqueue/internal/infra/db"
@@ -26,26 +26,36 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 )
 
-// harnessEnv is one work directory whose "dev" team runs on the fake Claude
-// CLI. restart simulates a new SoloQueue process on the same directory.
+// harnessEnv is one work directory whose "dev" team runs on the fake CLI
+// of a harness. restart simulates a new SoloQueue process on the same directory.
 type harnessEnv struct {
 	t       *testing.T
-	fake    *claudetest.Fake
+	id      string
+	fake    *harnesstest.Fake
 	native  *agenttest.FakeLLM
 	builder *Builder
 	project string
 	errands *errand.Store
 }
 
-func newHarnessEnv(t *testing.T) *harnessEnv {
+// eachHarness runs test on every harness.
+func eachHarness(t *testing.T, test func(t *testing.T, e *harnessEnv)) {
+	for _, id := range harnesstest.IDs {
+		t.Run(id, func(t *testing.T) { test(t, newHarnessEnvOn(t, id)) })
+	}
+}
+
+func newHarnessEnv(t *testing.T) *harnessEnv { return newHarnessEnvOn(t, harness.Claude) }
+
+func newHarnessEnvOn(t *testing.T, id string) *harnessEnv {
 	t.Helper()
 	workDir, cfg, rt := newBuilderRegistryTestHarness(t)
-	e := &harnessEnv{t: t, fake: claudetest.New(t), native: &agenttest.FakeLLM{Responses: []string{"native reply"}}, project: t.TempDir()}
+	e := &harnessEnv{t: t, id: id, fake: harnesstest.New(t, id), native: &agenttest.FakeLLM{Responses: []string{"native reply"}}, project: t.TempDir()}
 	if err := os.WriteFile(filepath.Join(e.project, "AGENTS.md"), []byte("PROJECT RULES"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cfg.Set(func(s *config.Settings) {
-		s.Harnesses = map[string]config.HarnessConfig{harness.Claude: {Path: e.fake.Path}}
+		s.Harnesses = map[string]config.HarnessConfig{id: {Path: e.fake.Path}}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +70,7 @@ func newHarnessEnv(t *testing.T) *harnessEnv {
 	rt.AgentFactory = agent.NewDefaultFactory(rt.AgentRegistry, e.native, toolsCfg, nil, agent.WithWorkDir(workDir), agent.WithTeamStore(rt.TeamStore))
 	rt.Compactor = &countingSessionCompactor{}
 	e.builder = NewBuilder(rt, workDir, cfg, false)
-	e.selectHarness(&harness.Ref{ID: "claude", Model: "opus"})
+	e.selectHarness(&harness.Ref{ID: id, Model: "opus"})
 	e.restart()
 	t.Cleanup(func() {
 		rt.Harnesses.Close()
@@ -152,7 +162,10 @@ func roles(s *Session) string {
 }
 
 func TestHarnessConversationContinuesAfterRestart(t *testing.T) {
-	e := newHarnessEnv(t)
+	eachHarness(t, harnessConversationContinuesAfterRestart)
+}
+
+func harnessConversationContinuesAfterRestart(t *testing.T, e *harnessEnv) {
 	s := e.build("chat")
 	if got := ask(t, s, "one"); got.err != nil || got.done != "told: one" {
 		t.Fatalf("first turn: %+v", got)
@@ -175,7 +188,7 @@ func TestHarnessConversationContinuesAfterRestart(t *testing.T) {
 		t.Fatalf("turn after restart: %+v", got)
 	}
 	starts := e.fake.Starts()
-	if len(starts) != 2 || !strings.Contains(starts[1], "--resume "+first.ExternalSessionID) {
+	if len(starts) != 2 || !strings.Contains(starts[1], first.ExternalSessionID) {
 		t.Fatalf("starts = %q", starts)
 	}
 	if !strings.Contains(starts[0], "TEAM RULES") || !strings.Contains(starts[0], e.project) || strings.Contains(starts[0], "PROJECT RULES") || strings.Contains(starts[0], "delegate") {
@@ -190,10 +203,13 @@ func TestHarnessConversationContinuesAfterRestart(t *testing.T) {
 }
 
 func TestHarnessToolStepsAreKeptInHistory(t *testing.T) {
-	e := newHarnessEnv(t)
+	eachHarness(t, harnessToolStepsAreKeptInHistory)
+}
+
+func harnessToolStepsAreKeptInHistory(t *testing.T, e *harnessEnv) {
 	s := e.build("chat")
 	got := ask(t, s, "TOOL")
-	if got.err != nil || got.text != "let me look tool finished" || got.done != "tool finished" || len(got.tools) != 1 || got.tools[0] != "Bash: permission allow" {
+	if got.err != nil || got.text != "let me look tool finished" || got.done != "tool finished" || len(got.tools) != 1 || !strings.HasPrefix(got.tools[0], "Bash: permission ") {
 		t.Fatalf("turn: %+v", got)
 	}
 	check := func(s *Session) {
@@ -235,9 +251,10 @@ func TestHarnessReportsOnlyWhatItCanMeasure(t *testing.T) {
 }
 
 func TestHarnessStopEndsTheCommandAndTheNextTurnWorks(t *testing.T) {
-	for _, kind := range []string{"HANG", "STUBBORN"} {
-		t.Run(kind, func(t *testing.T) {
-			e := newHarnessEnv(t)
+	for _, run := range [][2]string{{harness.Claude, "HANG"}, {harness.Codex, "HANG"}, {harness.Pi, "HANG"}, {harness.Claude, "STUBBORN"}} {
+		kind := run[1]
+		t.Run(run[0]+"/"+kind, func(t *testing.T) {
+			e := newHarnessEnvOn(t, run[0])
 			s := e.build("chat")
 			owner := s.CurrentAgent()
 			events, err := s.AskStream(askCtx("stop"), kind)
@@ -259,7 +276,7 @@ func TestHarnessStopEndsTheCommandAndTheNextTurnWorks(t *testing.T) {
 			if got := ask(t, s, "next"); got.err != nil || !strings.HasSuffix(got.done, "next") {
 				t.Fatalf("turn after stop: %+v", got)
 			}
-			claudetest.WaitGone(t, child, time.Second)
+			harnesstest.WaitGone(t, child, time.Second)
 			if s.CurrentAgent() != owner {
 				t.Fatal("stopping replaced the agent")
 			}
@@ -274,7 +291,7 @@ func TestHarnessCrashFailsWithoutRunningAgain(t *testing.T) {
 	if got.err == nil || !strings.Contains(got.err.Error(), "ended unexpectedly") {
 		t.Fatalf("turn: %+v", got)
 	}
-	claudetest.WaitGone(t, e.fake.ChildPID(t), 5*time.Second)
+	harnesstest.WaitGone(t, e.fake.ChildPID(t), 5*time.Second)
 	if n := len(e.fake.Starts()); n != 1 {
 		t.Fatalf("CLI starts = %d, want no automatic second run", n)
 	}
@@ -287,7 +304,10 @@ func TestHarnessCrashFailsWithoutRunningAgain(t *testing.T) {
 }
 
 func TestHarnessLostSessionContinuesWithVisibleHistory(t *testing.T) {
-	e := newHarnessEnv(t)
+	eachHarness(t, harnessLostSessionContinuesWithVisibleHistory)
+}
+
+func harnessLostSessionContinuesWithVisibleHistory(t *testing.T, e *harnessEnv) {
 	s := e.build("chat")
 	ask(t, s, "one")
 	old := e.meta("chat").ExternalSessionID
@@ -400,8 +420,8 @@ func TestHarnessChoiceIsPinnedToTheSession(t *testing.T) {
 		t.Fatalf("harness session switched: %+v", got)
 	}
 
-	e.selectHarness(&harness.Ref{ID: "codex"})
-	if _, err := e.builder.BuildL2(context.Background(), "unsupported", "dev", e.project); err == nil || !strings.Contains(err.Error(), `harness "codex" is not supported`) {
+	e.selectHarness(&harness.Ref{ID: "other"})
+	if _, err := e.builder.BuildL2(context.Background(), "unsupported", "dev", e.project); err == nil || !strings.Contains(err.Error(), `harness "other" is not supported`) {
 		t.Fatalf("unsupported harness: %v", err)
 	}
 }
@@ -430,7 +450,10 @@ func (e *harnessEnv) delegate(ctx context.Context, a *agent.Agent, task string) 
 }
 
 func TestDelegatedTasksUseSessionsOfTheirOwn(t *testing.T) {
-	e := newHarnessEnv(t)
+	eachHarness(t, delegatedTasksUseSessionsOfTheirOwn)
+}
+
+func delegatedTasksUseSessionsOfTheirOwn(t *testing.T, e *harnessEnv) {
 	ctx := context.Background()
 	s := e.build("chat")
 	ask(t, s, "private")
@@ -449,20 +472,21 @@ func TestDelegatedTasksUseSessionsOfTheirOwn(t *testing.T) {
 	if got := roles(s); got != "system user assistant user assistant" {
 		t.Fatalf("history = %q", got)
 	}
+	ephemeral := map[string]string{harness.Claude: "--no-session-persistence", harness.Codex: `"ephemeral":true`, harness.Pi: "--no-session"}[e.id]
 	starts := e.fake.Starts()
 	if len(starts) != 5 {
 		t.Fatalf("CLI starts = %d, want one for the chat and one per task", len(starts))
 	}
 	for i, start := range starts {
 		task := i > 0
-		if strings.Contains(start, "--no-session-persistence") != task || strings.Contains(start, "delegated one task to you") != task || !strings.Contains(start, "TEAM RULES") {
+		if strings.Contains(start, ephemeral) != task || strings.Contains(start, "delegated one task to you") != task || !strings.Contains(start, "TEAM RULES") {
 			t.Fatalf("start %d = %q", i, start)
 		}
 	}
 	if got := e.delegate(ctx, nil, "TOOL"); got.done != "tool finished" || len(got.tools) != 1 {
 		t.Fatalf("task with a tool: %+v", got)
 	}
-	if got := e.delegate(ctx, nil, "AUTH"); got.err == nil || !strings.Contains(got.err.Error(), "claude auth login") {
+	if got := e.delegate(ctx, nil, "AUTH"); got.err == nil || !strings.Contains(got.err.Error(), "is not logged in") {
 		t.Fatalf("task without a login: %+v", got)
 	}
 	if e.native.CallCount() != 0 {
@@ -475,7 +499,10 @@ func TestDelegatedTasksUseSessionsOfTheirOwn(t *testing.T) {
 }
 
 func TestStoppingADelegatedTaskEndsItsCommand(t *testing.T) {
-	e := newHarnessEnv(t)
+	eachHarness(t, stoppingADelegatedTaskEndsItsCommand)
+}
+
+func stoppingADelegatedTaskEndsItsCommand(t *testing.T, e *harnessEnv) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan turnOutcome, 1)
 	go func() { done <- e.delegate(ctx, nil, "HANG") }()
@@ -486,11 +513,12 @@ func TestStoppingADelegatedTaskEndsItsCommand(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the task did not stop")
 	}
-	claudetest.WaitGone(t, pid, 10*time.Second)
+	harnesstest.WaitGone(t, pid, 10*time.Second)
 }
 
-func TestErrandIsDoneByTheHarness(t *testing.T) {
-	e := newHarnessEnv(t)
+func TestErrandIsDoneByTheHarness(t *testing.T) { eachHarness(t, errandIsDoneByTheHarness) }
+
+func errandIsDoneByTheHarness(t *testing.T, e *harnessEnv) {
 	ctx := context.Background()
 	git := func(dir string, args ...string) string {
 		t.Helper()
@@ -576,7 +604,7 @@ func TestErrandIsDoneByTheHarness(t *testing.T) {
 		t.Fatalf("native model was called %d times", e.native.CallCount())
 	}
 	meta := e.meta(done.SessionID)
-	if meta == nil || meta.ID != harness.Claude || meta.ExternalSessionID == "" {
+	if meta == nil || meta.ID != e.id || meta.ExternalSessionID == "" {
 		t.Fatalf("meta = %+v", meta)
 	}
 	for _, start := range e.fake.Starts() {

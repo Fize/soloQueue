@@ -1,6 +1,6 @@
 # 本地 L2 harness：用 Claude Code、Codex、Pi 执行 L2
 
-> 状态：里程碑 1、2（Claude 的直聊、委派和差事）已实现，其余未实现 · 2026-12-24
+> 状态：里程碑 1–3（Claude Code、Codex、Pi 的直聊、委派和差事）已实现，界面和 ACP 未实现 · 2026-12-24
 > 范围：harness 与 SoloQueue 在同一台机器上。
 
 ## 1. 目标与边界
@@ -43,7 +43,7 @@
 
 ### 3.1 里程碑 0：本机实测
 
-2026-12-24 在 macOS 上，用临时 git worktree 测试。Codex 和 Pi 使用真实模型；当时 Claude CLI 未登录，表中结果来自真实的 `claude` 程序连接脚本化的假模型接口。登录后已用真实模型（Sonnet）在控制台补测直聊：写文件、停止长命令、重启后续接均正常。里程碑 2 完成后又补测了差事（从领取到提交、报告完成）、L1 委派、`Preview` 和 `Remember`，均正常。
+2026-12-24 在 macOS 上，用临时 git worktree 测试。Codex 和 Pi 使用真实模型；当时 Claude CLI 未登录，表中结果来自真实的 `claude` 程序连接脚本化的假模型接口。登录后已用真实模型（Sonnet）在控制台补测直聊：写文件、停止长命令、重启后续接均正常。里程碑 2 完成后又补测了差事（从领取到提交、报告完成）、L1 委派、`Preview` 和 `Remember`，均正常。里程碑 3 完成后，用真实的 Codex 和 Pi 走通了差事、L1 委派、停止和重启后续接。
 
 | 检查项 | Claude Code 2.1.358 | Codex 0.178.0 | Pi 1.10.0 |
 |---|---|---|---|
@@ -175,11 +175,13 @@ type Conversation interface {
 | Harness | 结束信号 |
 |---|---|
 | Claude Code | `result`，且没有仍在运行的后台任务。后台任务完成后会再产生一个 `result`，以最后一个为准 |
-| Codex | `turn/completed` |
+| Codex | `turn/completed`。其他线程（子 Agent）的通知只算活动 |
 | Pi | `agent_settled`。`agent_end` 之后仍可能重试或压缩 |
 | ACP | `session/prompt` 的响应 |
 
 写入 prompt 和读取输出必须并行，否则两边的管道都写满时会死锁。
+
+Codex 不标明一次模型调用从哪里开始，由 driver 推断：每次用量上报，以及工具之后的文本，都开始新的一步。
 
 ### 5.2 上下文窗口
 
@@ -213,6 +215,8 @@ type Conversation interface {
 | Codex | `thread/start` 的 `developerInstructions` |
 | ACP | 没有标准字段，放在首轮消息开头 |
 
+提示词要求 harness 等后台任务完成后再结束回复，且不要把服务留在后台运行；需要服务时用 `Preview`。
+
 Claude 会记录首次的系统提示词并在续接时沿用，所以修改 Team 规则通常只影响新会话。
 
 Team 配置的 Skill 和 `mcp_servers` 第一期不传给 harness，它使用自己的配置。Team 设置页须写明这一点。
@@ -239,7 +243,7 @@ Team 配置的 Skill 和 `mcp_servers` 第一期不传给 harness，它使用自
 |---|---|
 | Claude Code | `--mcp-config` |
 | Codex | `thread/start` 的 `config` |
-| Pi | 用 `-e` 加载附带的小扩展，调用 `pi.registerMcpServer`，并设 `exposure: "direct"`；需要 Pi 0.99.0 以上 |
+| Pi | 用 `--extension` 加载一个临时生成的小扩展，密钥仍只在环境变量中；调用 `pi.registerMcpServer`，并设 `exposure: "direct"`；需要 Pi 0.99.0 以上 |
 | ACP | `session/new` 的 `mcpServers` |
 
 ## 7. 进程、取消与恢复
@@ -276,7 +280,8 @@ Team 配置的 Skill 和 `mcp_servers` 第一期不传给 harness，它使用自
 - 不写入长期授权，不使用 `bypassPermissions` 等跳过权限的模式。
 - 用户在 harness 中配置的禁止规则仍然有效。
 - Claude 用 `--disallowedTools AskUserQuestion` 关闭提问工具；其他 harness 的提问请求返回拒绝。提示词要求它直接在回复中提问，差事则使用 `report_errand(blocked)`。
-- Pi 没有内置的权限确认，会直接执行。
+- Codex 的权限请求只同意当前这次或本轮；MCP 请求只同意工具调用的确认，其他表单一律拒绝。
+- Pi 没有内置的权限确认，会直接执行。扩展弹出的对话框一律按取消答复。是否信任项目沿用用户在 Pi 中的决定。
 - 首次启用时提示：harness 以当前用户的权限运行，工作目录不是沙箱。
 
 **Codex 沙箱**：使用 `workspace-write`、`network_access: true` 和 `on-request`。实测可以在 worktree 中提交，也能联网，不需要完全访问。Multica 因 openai/codex#10390 在 macOS 上改用完全访问，但 0.178.0 没有重现这个联网问题。
@@ -288,7 +293,7 @@ Team 配置的 Skill 和 `mcp_servers` 第一期不传给 harness，它使用自
 ### 8.2 账号与环境变量
 
 - 只启动用户自行安装并登录的原版 CLI。SoloQueue 不提供登录入口，不读取或保存凭据。Anthropic 的条款禁止第三方经手 Claude 登录凭据。
-- 未登录时，提示用户在终端运行相应的登录命令。
+- 未登录时，提示用户在终端运行相应的登录命令。Codex 在发送消息前先查询登录状态，否则要经过多次重试才会报错。
 - 如果环境中有 `ANTHROPIC_API_KEY` 等变量，harness 可能改用 API 计费。检测到时在设置页提示，不静默删除。
 - 启动时移除 `CLAUDECODE` 等内部变量，避免 harness 误以为自己是嵌套运行。
 - 用量记录 harness 上报的 token，单独标注来源，不按 SoloQueue 的价格表计算费用。
@@ -337,6 +342,8 @@ SoloQueue 从服务进程的 PATH 查找 CLI。以服务方式启动时 PATH 可
 |---|---|
 | `internal/harness/`（新） | 接口、检测、进程管理、事件映射、假 driver |
 | `internal/harness/{claude,codex,pi}/`（新） | 三个原生 driver；Pi 另带 MCP 扩展 |
+| `internal/harness/wire/`（新） | 三个 driver 共用的 JSON 行进程、请求应答、停止和一轮的事件状态 |
+| `internal/harness/harnesstest/`、`drivers/`（新） | 假 CLI，以及三家共用的行为测试 |
 | `internal/harness/acp/`（新） | 通用 ACP driver |
 | `internal/harness/mcpbridge/`（新） | 工具桥和 token |
 | `internal/agent/{stream,harness_turn}.go` | 分流到 `harness.Engine`，记录每一步 |
@@ -358,7 +365,7 @@ L1 委派时会复制 leader 模板并设 `IsLeader=false`，所以运行时应�
 | 0. 验证 | 已完成，见 3.1 | 三家都能对话、调用工具、停止和续接 |
 | 1. Claude 直聊 | 已完成：引擎分流、Claude driver、历史、停止、续接 | 重启后能继续对话；停止后无残留进程 |
 | 2. 委派与差事 | 已完成：一次性会话、MCP 工具 | 一个差事能从领取做到提交并报告完成 |
-| 3. Codex 与 Pi | 两个原生 driver | 三家通过同一套行为测试 |
+| 3. Codex 与 Pi | 已完成：两个原生 driver | 三家通过同一套行为测试 |
 | 4. 界面 | 设置页、Team 选择、会话标识、文档 | 不改文件即可启用 |
 | 5. ACP | 通用 driver，先验证 OpenCode | 标为实验性 |
 
@@ -367,10 +374,12 @@ L1 委派时会复制 leader 模板并设 `IsLeader=false`，所以运行时应�
 - 定时任务仍使用内置引擎，即使 Team 已配置 harness。
 - 委派任务没有 `Remember` 和 `RecallMemory`，与内置引擎相同。
 - 会话界面的模型选择器仍显示内置模型，修改会被拒绝；未配置内置模型的提示也照常出现；引擎标识在里程碑 4 加入。
-- Claude 在后台启动不会退出的服务时，本轮不会结束，需要手动停止。
+- Claude 在后台启动不会退出的服务时，本轮不会结束，需要手动停止。提示词已要求避免，但不能保证。
+- Codex 每次停止后都要重新启动进程，下一轮会稍慢。
+- Pi 低于 0.99.0 时无法接入 SoloQueue 工具，会报错并提示升级。
 - 停止时尚未完成的工具调用不写入历史，刷新后看不到。
 - 不显示生成速度：CLI 会分批输出文字，从外部无法测准。
-- 执行详情中的「LLM 调用」只统计 SoloQueue 自己的请求（如任务分类），不含 Claude 的调用；Claude 的用量只计入会话，不进入使用统计页。
+- 执行详情中的「LLM 调用」只统计 SoloQueue 自己的请求（如任务分类），不含 harness 的调用；harness 的用量只计入会话，不进入使用统计页。
 
 ## 12. 验收标准
 

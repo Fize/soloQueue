@@ -3,12 +3,12 @@ package claude
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/harness"
+	"github.com/xiaobaitu/soloqueue/internal/harness/wire"
 )
 
 // message is the subset of the stream-json protocol that is used.
@@ -132,17 +132,12 @@ func (m *message) failure() error {
 }
 
 // turn translates the messages of one prompt. All of it runs on the reader
-// goroutine except the timer, finish and the accessors.
+// goroutine except the timer and the accessors.
 type turn struct {
-	conv *conversation
+	*wire.Turn
+	proc *harness.Process
 
-	mu       sync.Mutex
-	sink     func(harness.Event) // nil once detached
-	finished bool
-	failed   error
-	res      harness.Result
-	done     chan struct{}
-
+	mu         sync.Mutex
 	streamed   map[string]bool // messages whose text arrived as deltas
 	current    string          // message id of the running step
 	promptUsed harness.Usage
@@ -154,55 +149,22 @@ type turn struct {
 	timer       *time.Timer
 }
 
-func newTurn(c *conversation, sink func(harness.Event)) *turn {
-	return &turn{conv: c, sink: sink, done: make(chan struct{}), streamed: make(map[string]bool)}
+func newTurn(proc *harness.Process, sink func(harness.Event)) *turn {
+	return &turn{Turn: wire.NewTurn(sink), proc: proc, streamed: make(map[string]bool)}
 }
 
-func (t *turn) emitLocked(ev harness.Event) {
-	if t.sink != nil && !t.finished {
-		t.sink(ev)
-	}
-}
-
-func (t *turn) detach() {
+func (t *turn) stopTimer() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.sink = nil
 	if t.timer != nil {
 		t.timer.Stop()
 	}
 }
 
-func (t *turn) finish(err error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.finishLocked(err)
-}
-
-func (t *turn) finishLocked(err error) {
-	if t.finished {
-		return
-	}
-	t.finished, t.failed = true, err
-	close(t.done)
-}
-
-func (t *turn) result() harness.Result {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.res
-}
-
-func (t *turn) err() error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.failed
-}
-
 func (t *turn) waitingForBackground() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.resultSeen && !t.finished
+	return t.resultSeen && !t.Finished()
 }
 
 func (t *turn) hadBackground() bool {
@@ -214,11 +176,11 @@ func (t *turn) hadBackground() bool {
 func (t *turn) handle(msg *message) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.finished {
+	if t.Finished() {
 		return
 	}
 	if msg.ParentToolUseID != "" {
-		t.emitLocked(harness.Event{Kind: harness.EventActivity})
+		t.Emit(harness.Event{Kind: harness.EventActivity})
 		return
 	}
 	switch msg.Type {
@@ -226,7 +188,7 @@ func (t *turn) handle(msg *message) {
 		switch msg.Subtype {
 		case "init":
 			t.resumedLocked()
-			t.emitLocked(harness.Event{Kind: harness.EventSession, Text: msg.SessionID})
+			t.Emit(harness.Event{Kind: harness.EventSession, Text: msg.SessionID})
 		case "background_tasks_changed":
 			t.background = len(msg.Tasks)
 			t.everBackgnd = t.everBackgnd || t.background > 0
@@ -239,13 +201,13 @@ func (t *turn) handle(msg *message) {
 	case "user":
 		for _, b := range blocks(msg.Message.Content) {
 			if b.Type == "tool_result" {
-				t.conv.proc.TrackSoon()
-				t.emitLocked(harness.Event{Kind: harness.EventToolEnd, CallID: b.ToolUseID, Text: resultText(b.Content), Failed: b.IsError})
+				t.proc.TrackSoon()
+				t.Emit(harness.Event{Kind: harness.EventToolEnd, CallID: b.ToolUseID, Text: resultText(b.Content), Failed: b.IsError})
 			}
 		}
 	case "result":
 		for _, m := range msg.ModelUsage {
-			t.res.ContextWindow = max(t.res.ContextWindow, m.ContextWindow)
+			t.SetWindow(m.ContextWindow)
 		}
 		t.pendingErr = nil
 		if msg.IsError {
@@ -273,7 +235,7 @@ func (t *turn) settleLocked() {
 		return
 	}
 	if !t.everBackgnd || t.pendingErr != nil {
-		t.finishLocked(t.pendingErr)
+		t.Finish(t.pendingErr)
 		return
 	}
 	if t.background > 0 || t.timer != nil {
@@ -288,7 +250,7 @@ func (t *turn) settleLocked() {
 		}
 		t.timer = nil
 		if t.resultSeen && t.background == 0 {
-			t.finishLocked(nil)
+			t.Finish(nil)
 		}
 	})
 	t.timer = timer
@@ -297,7 +259,7 @@ func (t *turn) settleLocked() {
 func (t *turn) stepLocked(id string) {
 	if id != t.current {
 		t.current = id
-		t.emitLocked(harness.Event{Kind: harness.EventStep})
+		t.Emit(harness.Event{Kind: harness.EventStep})
 	}
 }
 
@@ -315,17 +277,17 @@ func (t *turn) streamLocked(msg *message) {
 		switch ev.Delta.Type {
 		case "text_delta":
 			t.streamed[t.current] = true
-			t.emitLocked(harness.Event{Kind: harness.EventText, Text: ev.Delta.Text})
+			t.Emit(harness.Event{Kind: harness.EventText, Text: ev.Delta.Text})
 		case "thinking_delta":
-			t.emitLocked(harness.Event{Kind: harness.EventThinking, Text: ev.Delta.Thinking})
+			t.Emit(harness.Event{Kind: harness.EventThinking, Text: ev.Delta.Thinking})
 		default:
-			t.emitLocked(harness.Event{Kind: harness.EventActivity})
+			t.Emit(harness.Event{Kind: harness.EventActivity})
 		}
 	case "message_delta":
 		if ev.Usage != nil {
 			used := t.promptUsed
 			used.OutputTokens = ev.Usage.OutputTokens
-			t.emitLocked(harness.Event{Kind: harness.EventUsage, Usage: used})
+			t.Emit(harness.Event{Kind: harness.EventUsage, Usage: used})
 		}
 	}
 }
@@ -342,24 +304,11 @@ func (t *turn) assistantLocked(msg *message) {
 		switch b.Type {
 		case "text":
 			if !t.streamed[msg.Message.ID] {
-				t.emitLocked(harness.Event{Kind: harness.EventText, Text: b.Text})
+				t.Emit(harness.Event{Kind: harness.EventText, Text: b.Text})
 			}
 		case "tool_use":
-			t.conv.proc.TrackSoon()
-			t.emitLocked(harness.Event{Kind: harness.EventToolStart, CallID: b.ID, Name: strings.TrimPrefix(b.Name, toolPrefix), Args: compactJSON(b.Input)})
+			t.proc.TrackSoon()
+			t.Emit(harness.Event{Kind: harness.EventToolStart, CallID: b.ID, Name: wire.ToolName(b.Name), Args: wire.JSON(b.Input)})
 		}
 	}
-}
-
-// toolPrefix is what the CLI puts before the names of SoloQueue's own tools.
-const toolPrefix = "mcp__" + harness.ToolServerName + "__"
-
-func compactJSON(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return "{}"
-	}
-	if !json.Valid(raw) {
-		return fmt.Sprintf("%q", string(raw))
-	}
-	return string(raw)
 }

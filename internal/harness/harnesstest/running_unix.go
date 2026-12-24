@@ -1,6 +1,6 @@
 //go:build !windows
 
-package claudetest
+package harnesstest
 
 import "syscall"
 

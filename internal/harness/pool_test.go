@@ -13,7 +13,7 @@ import (
 
 	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/harness/claude"
-	"github.com/xiaobaitu/soloqueue/internal/harness/claude/claudetest"
+	"github.com/xiaobaitu/soloqueue/internal/harness/harnesstest"
 )
 
 type stubConversation struct{ closed chan struct{} }
@@ -95,7 +95,7 @@ func TestLeftoversOfACrashedRunAreEnded(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the job object ends the processes together with SoloQueue")
 	}
-	f := claudetest.New(t)
+	f := harnesstest.New(t, harness.Claude)
 	dir := t.TempDir()
 	conv, err := claude.Driver{}.Open(context.Background(), harness.SessionSpec{Path: f.Path, WorkDir: t.TempDir()}, harness.NewProcesses(dir))
 	if err != nil {
@@ -113,7 +113,7 @@ func TestLeftoversOfACrashedRunAreEnded(t *testing.T) {
 		t.Fatalf("records = %v", records)
 	}
 	harness.NewProcesses(dir) // the owner (this test) is alive: hands off
-	if !claudetest.Running(child) {
+	if !harnesstest.Running(child) {
 		t.Fatal("a record of a running SoloQueue was swept")
 	}
 
@@ -134,8 +134,8 @@ func TestLeftoversOfACrashedRunAreEnded(t *testing.T) {
 		t.Fatal(err)
 	}
 	harness.NewProcesses(dir)
-	claudetest.WaitGone(t, child, 3*time.Second)
-	if !claudetest.Running(bystander.Process.Pid) {
+	harnesstest.WaitGone(t, child, 3*time.Second)
+	if !harnesstest.Running(bystander.Process.Pid) {
 		t.Fatal("a process with a reused PID was killed")
 	}
 }

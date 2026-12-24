@@ -1,6 +1,6 @@
-// Package claudetest provides a scripted stand-in for the Claude Code CLI, so
+// Package harnesstest provides scripted stand-ins for the harness CLIs, so
 // tests exercise the real process and protocol handling without an account.
-package claudetest
+package harnesstest
 
 import (
 	"os"
@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/xiaobaitu/soloqueue/internal/harness"
 )
 
 // Fake is a built fake CLI and the directory it keeps its sessions in.
@@ -19,28 +21,39 @@ type Fake struct {
 	State string
 }
 
-// New builds the fake CLI. Its behaviour is chosen by keywords in the prompt;
-// see fakeclaude/main.go. It must not be used in parallel tests.
-func New(t testing.TB) *Fake {
+// IDs are the harnesses with a fake CLI.
+var IDs = []string{harness.Claude, harness.Codex, harness.Pi}
+
+// New builds the fake CLI of a harness. Its behaviour is chosen by keywords in
+// the prompt; see fakecli/main.go. It keeps its state beside the executable.
+func New(t testing.TB, id string) *Fake {
 	t.Helper()
 	dir := t.TempDir()
-	f := &Fake{Path: filepath.Join(dir, "claude"), State: filepath.Join(dir, "state")}
+	f := &Fake{Path: filepath.Join(dir, id), State: filepath.Join(dir, "state")}
 	if runtime.GOOS == "windows" {
 		f.Path += ".exe"
 	}
 	if err := os.MkdirAll(f.State, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("go", "build", "-o", f.Path, "github.com/xiaobaitu/soloqueue/internal/harness/claude/claudetest/fakeclaude").CombinedOutput()
+	out, err := exec.Command("go", "build", "-o", f.Path, "github.com/xiaobaitu/soloqueue/internal/harness/harnesstest/fakecli").CombinedOutput()
 	if err != nil {
-		t.Fatalf("build fake claude: %v\n%s", err, out)
+		t.Fatalf("build fake %s: %v\n%s", id, err, out)
 	}
-	t.Setenv("FAKE_CLAUDE_STATE", f.State)
-	t.Cleanup(func() { f.KillLeftovers() })
+	t.Cleanup(f.KillLeftovers)
 	return f
 }
 
-// Starts returns the argument list of every start, oldest first.
+// Pretend makes the CLI "old" (it lacks the needed mode) or "loggedout".
+func (f *Fake) Pretend(t testing.TB, what string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(f.State, what), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Starts returns, oldest first, what every opened session was given: the
+// arguments, and for Codex the thread parameters.
 func (f *Fake) Starts() []string {
 	data, _ := os.ReadFile(filepath.Join(f.State, "starts.log"))
 	return strings.FieldsFunc(string(data), func(r rune) bool { return r == '\n' })

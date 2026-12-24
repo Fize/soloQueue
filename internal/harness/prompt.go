@@ -42,7 +42,7 @@ func SystemPrompt(p PromptSpec) string {
 		fmt.Fprintf(&out, "- You are %q, talking to the user through SoloQueue's chat. Only the text of your replies reaches them; ask any question there.\n", p.Name)
 	}
 	fmt.Fprintf(&out, "- Your working directory is %s.\n"+
-		"- Your turn stays open until your background tasks end. Do not leave a server or a watcher running in the background.\n", p.WorkDir)
+		"- Wait for your background tasks before you finish your reply. Do not leave a server or a watcher running in the background.\n", p.WorkDir)
 	header := false
 	for _, t := range toolHints {
 		if !slices.Contains(p.Tools, t.name) {

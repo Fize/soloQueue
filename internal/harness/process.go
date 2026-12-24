@@ -1,7 +1,10 @@
 package harness
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,6 +60,36 @@ func NewProcesses(dir string) *Processes {
 	p := &Processes{dir: dir}
 	p.sweep()
 	return p
+}
+
+// File keeps data in a file a harness has to read at start, and returns its
+// path. The same data always gives the same file.
+func (p *Processes) File(ext string, data []byte) (string, error) {
+	dir := p.dir
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	sum := sha256.Sum256(data)
+	path := filepath.Join(dir, "soloqueue-"+hex.EncodeToString(sum[:8])+ext)
+	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, data) {
+		return path, nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(dir, "soloqueue-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(data)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	return path, err
 }
 
 func (p *Processes) sweep() {

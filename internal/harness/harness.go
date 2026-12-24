@@ -1,5 +1,5 @@
 // Package harness runs L2 turns on coding agents installed on this machine
-// (Claude Code, ...) instead of SoloQueue's own model loop. A harness owns its
+// (Claude Code, Codex, Pi) instead of SoloQueue's own model loop. A harness owns its
 // context, tools and compaction; SoloQueue starts the program, sends prompts
 // and records what it reports.
 //
@@ -14,8 +14,12 @@ import (
 	"strings"
 )
 
-// Claude is the harness id of Claude Code.
-const Claude = "claude"
+// Harness ids, as used in agent files and settings.yaml.
+const (
+	Claude = "claude" // Claude Code
+	Codex  = "codex"
+	Pi     = "pi"
+)
 
 // Ref is the harness a team leader selects. An empty ID is the native engine.
 // Model and Effort use the harness's own names; empty means its default.
@@ -39,8 +43,13 @@ func (r *Ref) Clone() *Ref {
 
 // DisplayName returns the user-facing name of a harness id.
 func DisplayName(id string) string {
-	if id == Claude {
+	switch id {
+	case Claude:
 		return "Claude Code"
+	case Codex:
+		return "Codex"
+	case Pi:
+		return "Pi"
 	}
 	return id
 }
