@@ -12,6 +12,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 - `settings.yaml` is no longer reloaded half-written.
 - Local model and ONNX Runtime downloads retry temporary failures.
+- Agents keep the `Preview` tool after a settings change.
 
 ### 新增
 
@@ -21,6 +22,7 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 - 不再加载只写了一半的 `settings.yaml`。
 - 下载本地模型和 ONNX Runtime 遇到临时故障会自动重试。
+- 修改设置后，Agent 不再失去 `Preview` 工具。
 
 ## [0.6.0-rc.1] - 2026-12-23
 

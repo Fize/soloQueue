@@ -433,6 +433,8 @@ func (s *Stack) OnSettingsChange(settings config.Settings) error {
 	newToolsCfg.ErrandStore = s.ToolsCfg.ErrandStore
 	newToolsCfg.ErrandDirectory = s.ToolsCfg.ErrandDirectory
 	newToolsCfg.ErrandSettings = s.ToolsCfg.ErrandSettings
+	newToolsCfg.Previews = s.ToolsCfg.Previews
+	newToolsCfg.PreviewConsolePort = s.ToolsCfg.PreviewConsolePort
 	newToolsCfg.Logger = s.ToolsCfg.Logger
 	newToolsCfg.Executor = s.Executor
 	newToolsCfg.WorkDir = s.ToolsCfg.WorkDir
