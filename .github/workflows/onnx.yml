@@ -54,8 +54,6 @@ jobs:
             system: Windows
             machine: AMD64
     runs-on: ${{ matrix.os }}
-    # The macos-result job decides whether a macOS failure counts.
-    continue-on-error: ${{ matrix.system == 'Darwin' }}
     timeout-minutes: 45
     defaults:
       run:
@@ -211,20 +209,3 @@ jobs:
           else
             go test internal/server/changes_open_unix.go internal/server/changes_open_test.go -v
           fi
-  macos-result:
-    needs: native
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-      - name: Fail on a real macOS failure, warn when no runner was available
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
-          python3 .github/scripts/check_macos_job.py < "$RUNNER_TEMP/jobs.json"
