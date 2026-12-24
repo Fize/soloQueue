@@ -25,6 +25,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/iface"
 	sqlitedb "github.com/xiaobaitu/soloqueue/internal/infra/db"
 	"github.com/xiaobaitu/soloqueue/internal/infra/telemetry"
+	"github.com/xiaobaitu/soloqueue/internal/llm"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
 	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
 )
@@ -755,16 +756,76 @@ func TestStoppingAHarnessStopsTheTeamItAsked(t *testing.T) {
 	}
 }
 
-func TestAskingOtherTeamsCanBeTurnedOff(t *testing.T) {
+// setCrossTeam changes the switch of a team while its sessions stay open.
+func (e *harnessEnv) setCrossTeam(leader string, on bool) {
+	rt := e.builder.RT
+	templates := slices.Clone(rt.AllTemplates)
+	i := slices.IndexFunc(templates, func(t agent.AgentTemplate) bool { return t.ID == leader })
+	ref := templates[i].Harness.Clone()
+	ref.WorksWithTeams = &on
+	templates[i].Harness = ref
+	rt.AllTemplates = templates
+	rt.AgentFactory.ReplaceTeamCatalog(templates, nil)
+}
+
+func TestCrossTeamSwitchHidesOtherTeamsFromTheHarness(t *testing.T) {
+	eachHarness(t, func(t *testing.T, e *harnessEnv) {
+		e.addTeam(nil)
+		e.setCrossTeam("leader", false)
+		s := e.build("chat")
+		if got := ask(t, s, askOps).done; !strings.HasPrefix(got, "[] ") || strings.Contains(got, "native reply") {
+			t.Fatalf("off: %q", got)
+		}
+		external := e.meta("chat").ExternalSessionID
+		// The open session follows the switch and keeps its conversation.
+		e.setCrossTeam("leader", true)
+		if got := ask(t, s, askOps+" ").done; got != "[delegate] native reply" {
+			t.Fatalf("on: %q", got)
+		}
+		e.setCrossTeam("leader", false)
+		if got := ask(t, s, askOps+"  ").done; !strings.HasPrefix(got, "[] ") || strings.Contains(got, "native reply") {
+			t.Fatalf("off again: %q", got)
+		}
+		if got := e.meta("chat").ExternalSessionID; external == "" || got != external {
+			t.Fatalf("external session %q became %q", external, got)
+		}
+	})
+}
+
+func TestCrossTeamSwitchHidesTheHarnessFromNativeTeams(t *testing.T) {
 	e := newHarnessEnv(t)
-	off := false
-	e.selectHarness(&harness.Ref{ID: e.id, DelegateToTeams: &off})
-	e.addTeam(nil)
-	if got := ask(t, e.build("chat"), askOps).done; !strings.HasPrefix(got, "[] ") || strings.Contains(got, "native reply") {
-		t.Fatalf("turned off: %q", got)
+	e.selectHarness(nil) // "dev" is native, "ops" runs on the harness
+	e.addTeam(&harness.Ref{ID: e.id})
+	call := func(args string) []llm.ToolCallDelta {
+		return []llm.ToolCallDelta{{Index: 0, ID: "call", Name: "delegate", Arguments: args}}
 	}
-	if strings.Contains(e.fake.Starts()[0], "delegate") {
-		t.Fatal("the prompt offers a tool that is turned off")
+	const plain = `{"target":"ops-lead","task_name":"check","task":"check it"}`
+	const dynamic = `{"target":"ops-lead","task_name":"check","task":"check it","dynamic_worker":true}`
+	e.native.ToolCallDeltasByTurn = [][]llm.ToolCallDelta{call(plain), nil, call(plain), nil, call(dynamic), nil, call(plain), nil}
+	e.native.StreamDeltas = [][]string{nil, {"ok"}, nil, {"ok"}, nil, {"ok"}, nil, {"ok"}}
+	stop, tool := llm.FinishStop, llm.FinishToolCalls
+	e.native.FinishByTurn = []llm.FinishReason{tool, stop, tool, stop, tool, stop, tool, stop}
+	s := e.build("chat")
+	for i, on := range []bool{true, false, false, true} {
+		e.setCrossTeam("ops-lead", on)
+		got := ask(t, s, fmt.Sprint("turn ", i))
+		if got.err != nil || len(got.tools) != 1 {
+			t.Fatalf("turn %d: %+v", i, got)
+		}
+		if asked := strings.Contains(got.tools[0], "told: check it"); asked != on {
+			t.Fatalf("turn %d, switch %v: %q", i, on, got.tools)
+		}
+	}
+	if n := len(e.fake.Starts()); n != 2 {
+		t.Fatalf("the hidden team was started: %d starts", n)
+	}
+}
+
+func TestAssistantReachesATeamThatIsHiddenFromOthers(t *testing.T) {
+	e := newHarnessEnv(t)
+	e.setCrossTeam("leader", false)
+	if got := e.delegate(context.Background(), nil, "go").done; !strings.Contains(got, "told: go") {
+		t.Fatalf("answer = %q", got)
 	}
 }
 

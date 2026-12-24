@@ -20,20 +20,24 @@ import (
 type harnessDelegateTool struct {
 	a     *Agent
 	tool  tools.Tool
-	teams []TargetRef
+	teams []TargetRef // when it was offered
 }
 
 // harnessDelegate returns the tool, or false when a cannot delegate or there is
 // no other team.
 func (a *Agent) harnessDelegate() (mcpbridge.Tool, bool) {
-	if a.tools == nil || len(a.peerTeams) == 0 {
+	if a.tools == nil || a.peerTeams == nil {
+		return nil, false
+	}
+	teams := a.peerTeams()
+	if len(teams) == 0 {
 		return nil, false
 	}
 	t, ok := a.tools.Get(harness.DelegateTool)
 	if !ok {
 		return nil, false
 	}
-	return &harnessDelegateTool{a: a, tool: t, teams: a.peerTeams}, true
+	return &harnessDelegateTool{a: a, tool: t, teams: teams}, true
 }
 
 func (t *harnessDelegateTool) Name() string { return harness.DelegateTool }
@@ -86,7 +90,7 @@ func (t *harnessDelegateTool) Execute(ctx context.Context, args string) (string,
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
 		return "", fmt.Errorf("invalid args: %w", err)
 	}
-	team, ok := ResolveTarget(in.Target, t.teams)
+	team, ok := ResolveTarget(in.Target, t.a.peerTeams())
 	if !ok {
 		return "", fmt.Errorf("%q is not another team", in.Target)
 	}

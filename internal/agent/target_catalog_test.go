@@ -1,6 +1,11 @@
 package agent
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/xiaobaitu/soloqueue/internal/harness"
+)
 
 func TestResolveTargetPrefersCanonicalIDAndAcceptsDisplayName(t *testing.T) {
 	refs := []TargetRef{{ID: "andrej_karpathy", DisplayName: "Andrej Karpathy", Kind: TargetLeader}}
@@ -30,5 +35,43 @@ func TestVisibleTargetsSeparateWorkersAndPeerLeaders(t *testing.T) {
 	}
 	if len(peers) != 1 || peers[0].ID != "design" || peers[0].Kind != TargetLeader {
 		t.Fatalf("peers = %#v", peers)
+	}
+}
+
+func TestCrossTeamVisibilityIsMutual(t *testing.T) {
+	off := false
+	local := func(on bool) *harness.Ref {
+		ref := &harness.Ref{ID: harness.Claude}
+		if !on {
+			ref.WorksWithTeams = &off
+		}
+		return ref
+	}
+	for _, tc := range []struct {
+		name string
+		a, b *harness.Ref
+		want bool
+	}{
+		{"native and local, on", nil, local(true), true},
+		{"native and local, off", nil, local(false), false},
+		{"local and local, on", local(true), local(true), true},
+		{"local and local, one off", local(true), local(false), false},
+		{"native and native", nil, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := AgentTemplate{ID: "a", Name: "Team A Lead", Group: "a", IsLeader: true, Harness: tc.a}
+			b := AgentTemplate{ID: "b", Name: "Team B Lead", Group: "b", IsLeader: true, Harness: tc.b}
+			templates := map[string]AgentTemplate{"a": a, "b": b}
+			for _, pair := range [][2]AgentTemplate{{a, b}, {b, a}} {
+				self, other := pair[0], pair[1]
+				if got := len(VisibleLeaderTargets(templates, self)) == 1; got != tc.want {
+					t.Errorf("%s sees %s = %v, want %v", self.ID, other.ID, got, tc.want)
+				}
+				prompt := buildL2SystemPrompt(self, templates, nil, "/plan", "/work", "/explore", nil, false)
+				if got := strings.Contains(prompt, other.Name); got != tc.want {
+					t.Errorf("the prompt of %s lists %s = %v, want %v", self.ID, other.ID, got, tc.want)
+				}
+			}
+		})
 	}
 }

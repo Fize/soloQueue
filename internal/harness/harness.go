@@ -28,14 +28,16 @@ type Ref struct {
 	ID     string `yaml:"id" json:"id"`
 	Model  string `yaml:"model,omitempty" json:"model,omitempty"`
 	Effort string `yaml:"effort,omitempty" json:"effort,omitempty"`
-	// DelegateToTeams says whether the harness may hand sub-tasks to other
-	// teams. Unset means yes. Being asked by other teams does not depend on it.
-	DelegateToTeams *bool `yaml:"delegate_to_teams,omitempty" json:"delegate_to_teams,omitempty"`
+	// WorksWithTeams says whether this team and the other teams see each other
+	// and may delegate to each other, in both directions. Unset means yes. The
+	// assistant reaches every team regardless.
+	WorksWithTeams *bool `yaml:"cross_team,omitempty" json:"cross_team,omitempty"`
 }
 
-// MayDelegate reports whether other teams are offered to the harness.
-func (r *Ref) MayDelegate() bool {
-	return r == nil || r.DelegateToTeams == nil || *r.DelegateToTeams
+// CrossTeam reports whether the team and other teams see each other. A team on
+// the native engine always takes part.
+func (r *Ref) CrossTeam() bool {
+	return r == nil || r.WorksWithTeams == nil || *r.WorksWithTeams
 }
 
 // Enabled reports whether r selects a harness.
@@ -47,9 +49,9 @@ func (r *Ref) Clone() *Ref {
 		return nil
 	}
 	c := Ref{ID: strings.ToLower(strings.TrimSpace(r.ID)), Model: strings.TrimSpace(r.Model), Effort: strings.TrimSpace(r.Effort)}
-	if !r.MayDelegate() {
+	if !r.CrossTeam() {
 		off := false
-		c.DelegateToTeams = &off
+		c.WorksWithTeams = &off
 	}
 	return &c
 }

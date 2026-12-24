@@ -17,7 +17,7 @@ func TestSavingAnAgentKeepsItsHarness(t *testing.T) {
 	s := NewStore(filepath.Join(dir, "groups"), filepath.Join(dir, "agents"), nil)
 	ctx := context.Background()
 	off := false
-	want := harness.Ref{ID: "claude", Model: "opus", Effort: "high", DelegateToTeams: &off}
+	want := harness.Ref{ID: "claude", Model: "opus", Effort: "high", WorksWithTeams: &off}
 	if err := s.CreateAgent(ctx, &Agent{Name: "lead", TeamName: "dev", IsLeader: true, SystemPrompt: "body", Harness: &want}); err != nil {
 		t.Fatal(err)
 	}

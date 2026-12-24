@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"slices"
 
 	"github.com/google/uuid"
 
@@ -47,29 +46,20 @@ func (a *Agent) HarnessTools(names ...string) []mcpbridge.Tool {
 }
 
 // HarnessTaskTools are offered to delegated tasks, as far as the agent has them.
-var HarnessTaskTools = []string{"RecallMemory", "Remember", "Preview"}
+var HarnessTaskTools = []string{"RecallMemory", "Remember", "Preview", harness.DelegateTool}
 
 // harnessTaskEngine runs each turn in an external session of its own, so
 // nothing passes between tasks or into the conversation of a borrowed agent.
 type harnessTaskEngine struct {
 	HarnessTasks
+	a      *Agent
 	ref    harness.Ref
-	prompt harness.PromptSpec
-	tools  []mcpbridge.Tool
+	prompt harness.PromptSpec // without Tools
 }
 
 func (h HarnessTasks) engine(a *Agent, tmpl AgentTemplate) harness.Engine {
-	offered := HarnessTaskTools
-	if tmpl.Harness.MayDelegate() {
-		offered = append(slices.Clone(offered), harness.DelegateTool)
-	}
-	tools := a.HarnessTools(offered...)
-	names := make([]string, len(tools))
-	for i, t := range tools {
-		names[i] = t.Name()
-	}
-	return &harnessTaskEngine{HarnessTasks: h, ref: *tmpl.Harness.Clone(), tools: tools,
-		prompt: harness.PromptSpec{Name: tmpl.Name, WorkDir: a.WorkDir, Tools: names, Task: true, Extra: tmpl.TaskPrompt}}
+	return &harnessTaskEngine{HarnessTasks: h, a: a, ref: *tmpl.Harness.Clone(),
+		prompt: harness.PromptSpec{Name: tmpl.Name, WorkDir: a.WorkDir, Task: true, Extra: tmpl.TaskPrompt}}
 }
 
 func (e *harnessTaskEngine) Name() string { return harness.DisplayName(e.ref.ID) }
@@ -81,11 +71,16 @@ func (e *harnessTaskEngine) RunTurn(ctx context.Context, turn harness.Turn, sink
 	if err != nil {
 		return harness.Result{}, err
 	}
+	// Which other teams it may ask can change while the agent lives.
+	tools, prompt := e.a.HarnessTools(HarnessTaskTools...), e.prompt
+	for _, t := range tools {
+		prompt.Tools = append(prompt.Tools, t.Name())
+	}
 	return harness.RunDetached(ctx, sink, func(sink func(harness.Event)) (harness.Result, error) {
-		spec := harness.SessionSpec{Path: e.Path(e.ref.ID), WorkDir: e.prompt.WorkDir, SystemPrompt: harness.SystemPrompt(e.prompt),
+		spec := harness.SessionSpec{Path: e.Path(e.ref.ID), WorkDir: e.prompt.WorkDir, SystemPrompt: harness.SystemPrompt(prompt),
 			Model: e.ref.Model, Effort: e.ref.Effort, Ephemeral: true}
-		if len(e.tools) > 0 {
-			grant, err := e.Bridge.Grant(e.tools)
+		if len(tools) > 0 {
+			grant, err := e.Bridge.Grant(tools)
 			if err != nil {
 				return harness.Result{}, err
 			}

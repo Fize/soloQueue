@@ -114,10 +114,10 @@ func TestTeamSelectsAHarness(t *testing.T) {
 	}
 
 	// Asking other teams is allowed unless it is turned off.
-	if got := agent(http.MethodPut, "/api/agents/lead", `{"harness":{"id":"claude","delegate_to_teams":false}}`, http.StatusOK); got.Harness.MayDelegate() {
+	if got := agent(http.MethodPut, "/api/agents/lead", `{"harness":{"id":"claude","cross_team":false}}`, http.StatusOK); got.Harness.CrossTeam() {
 		t.Error("turning it off was not saved")
 	}
-	if got := agent(http.MethodPut, "/api/agents/lead", `{"harness":{"id":"claude","delegate_to_teams":true}}`, http.StatusOK); !got.Harness.MayDelegate() {
+	if got := agent(http.MethodPut, "/api/agents/lead", `{"harness":{"id":"claude","cross_team":true}}`, http.StatusOK); !got.Harness.CrossTeam() {
 		t.Error("turning it on was not saved")
 	}
 

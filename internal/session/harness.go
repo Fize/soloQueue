@@ -83,10 +83,12 @@ type harnessBinding struct {
 	workDir string
 	prompt  string
 
-	busy chan struct{} // capacity 1: one turn, its cleanup included
+	busy    chan struct{} // capacity 1: one turn, its cleanup included
+	offered string        // the tools the external process knows; owned by the turn
 
 	mu     sync.Mutex
-	epoch  int // bumped by reset, so a late turn cannot restore the old id
+	agent  *agent.Agent // whose tools are offered
+	epoch  int          // bumped by reset, so a late turn cannot restore the old id
 	closed bool
 }
 
@@ -151,6 +153,31 @@ func (b *harnessBinding) close(timeout time.Duration) {
 	b.tools.Revoke()
 }
 
+func (b *harnessBinding) setAgent(a *agent.Agent) {
+	b.mu.Lock()
+	b.agent = a
+	b.mu.Unlock()
+}
+
+// offerTools gives the turn the tools its agent has now. A process reads the
+// list only when it starts, so one that knows another list is replaced; the
+// next one continues the same external session.
+func (b *harnessBinding) offerTools() {
+	b.mu.Lock()
+	a := b.agent
+	b.mu.Unlock()
+	offer := a.HarnessTools(harnessSessionTools...)
+	var list strings.Builder
+	for _, t := range offer {
+		list.WriteString(t.Name() + "\n" + t.Description() + "\n")
+	}
+	b.tools.SetTools(offer)
+	if list.String() != b.offered {
+		b.pool.Drop(b.key)
+		b.offered = list.String()
+	}
+}
+
 // discard ends a binding whose session was never completed. b may be nil.
 func (b *harnessBinding) discard() {
 	if b != nil {
@@ -167,6 +194,7 @@ func (b *harnessBinding) RunTurn(ctx context.Context, turn harness.Turn, sink fu
 	}
 	return harness.RunDetached(ctx, sink, func(sink func(harness.Event)) (harness.Result, error) {
 		defer func() { <-b.busy }()
+		b.offerTools()
 		defer b.tools.Begin(ctx)()
 		return b.run(ctx, turn, sink)
 	})

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -1011,10 +1010,6 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	if err != nil {
 		return nil, fmt.Errorf("team %q: %w", group, err)
 	}
-	offeredTools := harnessSessionTools
-	if leaderTemplate.Harness.MayDelegate() {
-		offeredTools = append(slices.Clone(offeredTools), harness.DelegateTool)
-	}
 	var errandPrompt string
 	createGeneration := func(createCtx context.Context) (*agent.Agent, *agent.Supervisor, error) {
 		child, _, createErr := b.RT.AgentFactory.CreateWithOptions(createCtx, leaderTemplate, agentWorkDir, agent.CreateOptions{
@@ -1053,7 +1048,7 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 			}
 		}
 		if binding != nil {
-			binding.tools.SetTools(child.HarnessTools(offeredTools...))
+			binding.setAgent(child)
 		}
 		return child, supervisor, nil
 	}
@@ -1067,7 +1062,7 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 		// The factory resolved the directory of a session without a project.
 		binding.workDir = childAgent.WorkDir
 		var toolNames []string
-		for _, t := range childAgent.HarnessTools(offeredTools...) {
+		for _, t := range childAgent.HarnessTools(harnessSessionTools...) {
 			toolNames = append(toolNames, t.Name())
 		}
 		binding.prompt = harness.SystemPrompt(harness.PromptSpec{Name: leaderTemplate.Name,

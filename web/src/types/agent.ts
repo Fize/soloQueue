@@ -273,7 +273,7 @@ export interface HarnessRef {
   model?: string;
   effort?: string;
   /** Whether it may hand sub-tasks to other teams; absent means yes. */
-  delegate_to_teams?: boolean;
+  cross_team?: boolean;
 }
 
 export interface HarnessInfo {

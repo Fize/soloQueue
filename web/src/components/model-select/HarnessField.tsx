@@ -61,7 +61,7 @@ export function HarnessField({ value, onChange }: HarnessFieldProps) {
       <Select
         aria-label={t('harness.engine')}
         value={id ?? BUILTIN}
-        onChange={(next) => next !== (id ?? BUILTIN) && onChange(next === BUILTIN ? null : { id: next, delegate_to_teams: value?.delegate_to_teams })}
+        onChange={(next) => next !== (id ?? BUILTIN) && onChange(next === BUILTIN ? null : { id: next, cross_team: value?.cross_team })}
         options={[
           { value: BUILTIN, label: t('harness.builtin') },
           ...withCurrent(HARNESSES.map((h) => ({ value: h.id, label: h.name })), id),
@@ -98,8 +98,8 @@ export function HarnessField({ value, onChange }: HarnessFieldProps) {
             </div>
             <Switch
               aria-label={t('harness.delegate')}
-              checked={value.delegate_to_teams !== false}
-              onCheckedChange={(on) => onChange({ ...value, delegate_to_teams: on ? undefined : false })}
+              checked={value.cross_team !== false}
+              onCheckedChange={(on) => onChange({ ...value, cross_team: on ? undefined : false })}
             />
           </div>
         </>

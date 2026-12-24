@@ -259,7 +259,14 @@ harness 通过 MCP 工具 `delegate` 委派给其他 Team 的负责人，等待�
 - 委派记录要对上 harness 上报的工具调用。MCP 请求不带调用 ID，因此按工具名和参数匹配（`harness.ClaimCall`）。
 - 三家 CLI 的工具时限都设为 2 小时。其他 SoloQueue 工具由工具桥限制为 10 分钟。
 
-负责人设置 `harness.delegate_to_teams: false` 后不再提供该工具，其他 Team 仍可委派给它。与内置引擎相同，Assistant 新建的委派任务不能继续向外委派。
+`harness.cross_team` 控制本 Team 与其他 Team 是否互相可见，双向生效，只对使用本机引擎的 Team 有意义：
+
+- 省略（默认打开）：双方都能看到对方并互相委派，无论对方用内置引擎还是本机引擎。
+- `false`：本 Team 看不到其他 Team，不提供 `delegate`；其他 Team 的提示词不列出它，委派给它会被拒绝。
+- 已打开的会话从下一轮起按新设置执行；内置引擎的提示词在新会话中才更新列表，但旧会话委派给已隐藏的 Team 同样会被拒绝。
+- Assistant 不受影响，始终可以委派给每个 Team。
+
+与内置引擎相同，Assistant 新建的委派任务不能继续向外委派。
 
 ## 7. 进程、取消与恢复
 
@@ -337,7 +344,7 @@ harness:
   id: claude        # 省略即为内置引擎
   model: opus       # 省略则使用 harness 默认值
   effort: high
-  delegate_to_teams: false   # 不委派给其他 Team；省略即允许
+  cross_team: false   # 与其他 Team 互不可见；省略即互相可见
 ```
 
 harness 的模型和 effort 不使用 SoloQueue 的 `provider:id`，两者不能混用。只有 leader 模板可设置 `harness`，其他模板中的设置会被忽略并记录警告。
@@ -347,7 +354,7 @@ SoloQueue 从服务进程的 PATH 查找 CLI。以服务方式启动时 PATH 可
 | 界面 | 改动 |
 |---|---|
 | 设置 → 本机引擎 | 状态、版本、程序位置、可用模型、重新检测；可填写程序路径 |
-| Team 设置 → 负责人 | 执行引擎、模型、effort 选择，列表来自检测结果；「允许委派给其他团队」开关；选了本机引擎后，内置模型可留空 |
+| Team 设置 → 负责人 | 执行引擎、模型、effort 选择，列表来自检测结果；「跨团队委派」开关（双向）；选了本机引擎后，内置模型可留空 |
 | 会话 | 输入框下方的模型选择器换成引擎标识，显示引擎、模型和 effort |
 | 委派详情 | Agent 运行期间显示引擎名 |
 

@@ -22,7 +22,6 @@ var toolHints = []struct{ name, hint string }{
 	{"RecallMemory", "search what SoloQueue remembered from earlier conversations; use it when the user refers to something you do not know."},
 	{"Remember", "save a lasting preference, decision or fact for later conversations."},
 	{"Preview", "run a dev server the user can open in a browser. Use it instead of starting a server yourself."},
-	{DelegateTool, "hand a sub-task to another SoloQueue team when it fits that team better; its description lists the teams."},
 	{"report_errand", "report progress, completion or a blocking question on this session's errand."},
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -416,6 +417,22 @@ func (f *DefaultFactory) memoryAccessForEngine(ctx context.Context, tmpl AgentTe
 	return memoryEngine.BindL2Group(ownerID)
 }
 
+func (f *DefaultFactory) currentTemplates() map[string]AgentTemplate {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return maps.Clone(f.templates)
+}
+
+// currentLeaderTargets returns the other teams self sees now. Running agents
+// ask for every call, so a changed team setting does not wait for a new session.
+func (f *DefaultFactory) currentLeaderTargets(self AgentTemplate) []TargetRef {
+	templates := f.currentTemplates()
+	if fresh, ok := templates[self.ID]; ok {
+		self.Harness = fresh.Harness
+	}
+	return VisibleLeaderTargets(templates, self)
+}
+
 // ResolveTemplate returns the current DB-backed agent template by ID.
 // Runtime callers use it so the selected agent's prompt, model, capabilities,
 // skills, and MCP servers are preserved.
@@ -728,32 +745,40 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 		if tmpl.Group == "" {
 			workDirPolicy = tools.WorkDirExplicitOrInherited
 		}
-		visibleTargets := append(VisibleWorkerTargets(templates, tmpl, projRes.agents), VisibleLeaderTargets(templates, tmpl)...)
+		workerTargets := VisibleWorkerTargets(templates, tmpl, projRes.agents)
+		visibleTargets := func() []TargetRef {
+			return append(slices.Clone(workerTargets), f.currentLeaderTargets(tmpl)...)
+		}
 
 		delegateResolver := func(ctx context.Context, targetName, systemPrompt, modelID, task, workDir, skillID string) (iface.Locatable, bool, error) {
 			dynamicWorker := tools.DynamicWorkerRequested(ctx)
-			if ref, ok := ResolveTarget(targetName, visibleTargets); ok {
+			if ref, ok := ResolveTarget(targetName, visibleTargets()); ok {
 				targetName = ref.ID
 			} else if !dynamicWorker {
 				return nil, false, fmt.Errorf("target %q is not visible to leader %q", targetName, tmpl.ID)
 			}
 
 			if dynamicWorker {
-				if _, ok := ResolveTarget(targetName, visibleTargets); ok {
+				if _, ok := ResolveTarget(targetName, visibleTargets()); ok {
 					return nil, false, fmt.Errorf("dynamic target %q conflicts with an existing visible target", targetName)
+				}
+				// Otherwise the name of a hidden team would start its leader.
+				if _, ok := findLeaderTemplate(f.currentTemplates(), targetName); ok {
+					return nil, false, fmt.Errorf("dynamic target %q is the name of a team leader", targetName)
 				}
 			} else if loc, ok := f.registry.LocateIdleInWorkDir(targetName, effectiveWorkDir); ok {
 				return loc, false, nil
 			}
 
 			if !dynamicWorker {
-				if peerTmpl, ok := findLeaderTemplate(templates, targetName); ok && peerTmpl.ID != tmpl.ID {
+				current := f.currentTemplates()
+				if peerTmpl, ok := findLeaderTemplate(current, targetName); ok && peerTmpl.ID != tmpl.ID {
 					child, _, err := f.CreateWithOptions(ctx, peerTmpl, effectiveWorkDir, CreateOptions{MemoryPolicy: MemoryDisabled})
 					if err != nil {
 						return nil, false, fmt.Errorf("spawn peer leader %q: %w", targetName, err)
 					}
 					peerSv := NewSupervisor(child, f, f.log)
-					peerSv.WireSpawnFns(templatesSlice(templates))
+					peerSv.WireSpawnFns(templatesSlice(current))
 					peerSv.SetGroup(peerTmpl.Group)
 					return NewSelfReapableAdapter(child, peerSv), true, nil
 				}
@@ -837,7 +862,7 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 
 		var delegateOpts []tools.DelegateToolOption
 		delegateOpts = append(delegateOpts, tools.WithTargetValidator(func(raw string) bool {
-			_, ok := ResolveTarget(raw, visibleTargets)
+			_, ok := ResolveTarget(raw, visibleTargets())
 			return ok
 		}))
 		delegateOpts = append(delegateOpts, tools.WithDynamicWorkers())
@@ -845,7 +870,7 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 			delegateOpts = append(delegateOpts, tools.WithAlwaysAsyncDelegation())
 		} else {
 			delegateOpts = append(delegateOpts, tools.WithPeerTarget(func(target string) bool {
-				ref, ok := ResolveTarget(target, visibleTargets)
+				ref, ok := ResolveTarget(target, visibleTargets())
 				return ok && ref.Kind == TargetLeader && ref.ID != CanonicalTargetID(tmpl)
 			}))
 		}
@@ -946,8 +971,7 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 	// 5. Create Agent
 	a = NewAgent(def, llm, f.log, agentOpts...)
 	if tmpl.IsLeader {
-		a.peerTeams = VisibleLeaderTargets(templates, tmpl)
-		slices.SortFunc(a.peerTeams, func(x, y TargetRef) int { return strings.Compare(x.ID, y.ID) })
+		a.peerTeams = func() []TargetRef { return f.currentLeaderTargets(tmpl) }
 	}
 	// L1 delegates to a copy of the leader template that is not marked as one.
 	if f.harnessTasks.Pool != nil && tmpl.Harness.Enabled() && isTeamLeader(tmpl, templates) {
@@ -1287,15 +1311,7 @@ func buildL2SystemPrompt(tmpl AgentTemplate, templates map[string]AgentTemplate,
 
 	// 2b-peer. Peer Teams (cross-team collaboration)
 	// List other team leaders so the L2 knows who it can ask for help.
-	peerLeaders := make([]AgentTemplate, 0)
-	for _, t := range templates {
-		if t.IsLeader && t.ID != tmpl.ID && (tmpl.Group == "" || !strings.EqualFold(t.Group, tmpl.Group)) {
-			peerLeaders = append(peerLeaders, t)
-		}
-	}
-	sort.Slice(peerLeaders, func(i, j int) bool {
-		return peerLeaders[i].ID < peerLeaders[j].ID
-	})
+	peerLeaders := VisibleLeaderTargets(templates, tmpl)
 	if len(peerLeaders) > 0 {
 		dynamic.WriteString("# Peer Teams (Cross-Team Collaboration)\n\n")
 		dynamic.WriteString("Use the canonical target IDs below in delegate calls. Use inspect_delegation for progress or detail questions; do not dispatch a new task only to check status.\n\n")
@@ -1305,7 +1321,7 @@ func buildL2SystemPrompt(tmpl AgentTemplate, templates map[string]AgentTemplate,
 			if desc == "" {
 				desc = "no description"
 			}
-			fmt.Fprintf(&dynamic, "- **%s** (target=%s): %s\n", peer.Name, CanonicalTargetID(peer), desc)
+			fmt.Fprintf(&dynamic, "- **%s** (target=%s): %s\n", peer.DisplayName, peer.ID, desc)
 		}
 		dynamic.WriteString("\n")
 		dynamic.WriteString("## Rules\n")
