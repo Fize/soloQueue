@@ -176,6 +176,7 @@ func (w *reloadWrapper) reloadAgent(ctx context.Context, path string) string {
 		IsLeader:        fm.IsLeader,
 		Group:           fm.Group,
 		MCPServers:      fm.MCPServers,
+		Harness:         fm.Harness,
 	}
 
 	// Sync to teamstore DB if configured (non-fatal).
@@ -189,6 +190,7 @@ func (w *reloadWrapper) reloadAgent(ctx context.Context, path string) string {
 			ReasoningEffort: fm.ReasoningEffort,
 			SystemPrompt:    af.Body,
 			MCPServers:      fm.MCPServers,
+			Harness:         fm.Harness,
 		}
 		existing, err := w.cfg.TeamStore.GetAgentByName(ctx, fm.Name)
 		if err == nil && existing != nil {

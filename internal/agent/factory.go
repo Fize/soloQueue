@@ -14,6 +14,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/mcp"
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/skill"
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/tools"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/iface"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
@@ -41,6 +42,9 @@ type AgentTemplate struct {
 	Channels map[string]string
 	// NotifyChannel is the channel_type for cron notifications. Defaults to first channel.
 	NotifyChannel string
+	// Harness runs this leader's direct conversations when set. Delegated
+	// tasks, errands and scheduled tasks use the native engine.
+	Harness *harness.Ref
 }
 
 // ModelInfo holds resolved model configuration.
@@ -429,6 +433,7 @@ func (f *DefaultFactory) ResolveTemplate(ctx context.Context, id string) (AgentT
 					IsLeader:        t.IsLeader,
 					Group:           t.Group,
 					MCPServers:      t.MCPServers,
+					Harness:         t.Harness,
 					Channels:        t.Channels,
 					NotifyChannel:   t.NotifyChannel,
 				}, true
@@ -1084,6 +1089,7 @@ func LoadAgentTemplates(agentsDir string) ([]AgentTemplate, error) {
 			IsLeader:        fm.IsLeader,
 			Group:           fm.Group,
 			MCPServers:      fm.MCPServers,
+			Harness:         fm.Harness,
 			Channels:        fm.Channels,
 			NotifyChannel:   fm.NotifyChannel,
 		}

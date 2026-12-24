@@ -15,6 +15,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/skill"
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/tools"
 	"github.com/xiaobaitu/soloqueue/internal/config"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/infra/db"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/infra/telemetry"
@@ -64,6 +65,7 @@ type Stack struct {
 	MCPManager    *mcp.Manager      // MCP server manager
 	LSPManager    *lsp.Manager      // Built-in LSP MCP server manager
 	RunWatch      *runwatch.Manager // Shared progress-aware execution supervisor
+	Harnesses     *harness.Pool     // Running local coding agents (Claude Code)
 
 	TeamStore *store.Store // DB-backed team/agent store (nil = disabled)
 
@@ -128,6 +130,8 @@ func (s *Stack) ReloadAgentTemplates(log *logger.Logger, agentsDir, groupsDir st
 		s.CfgMu.RUnlock()
 	}
 
+	warnIgnoredHarnesses(log, newTemplates)
+
 	// 2. Update factory cache (ensures future Create() calls use fresh templates)
 	if s.AgentFactory != nil {
 		s.AgentFactory.ReplaceTeamCatalog(newTemplates, newGroups)
@@ -190,6 +194,7 @@ func (s *Stack) Shutdown() {
 	for _, sv := range s.SupervisorsSnapshot() {
 		_ = sv.ReapAll(5 * time.Second)
 	}
+	s.Harnesses.Close()
 	if s.MCPManager != nil {
 		s.MCPManager.Shutdown()
 	}

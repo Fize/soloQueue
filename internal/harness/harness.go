@@ -1,0 +1,185 @@
+// Package harness runs L2 turns on coding agents installed on this machine
+// (Claude Code, ...) instead of SoloQueue's own model loop. A harness owns its
+// context, tools and compaction; SoloQueue starts the program, sends prompts
+// and records what it reports.
+//
+// The package knows nothing about sessions, agents or the database, so every
+// driver stays a plain protocol translation.
+package harness
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// Claude is the harness id of Claude Code.
+const Claude = "claude"
+
+// Ref is the harness a team leader selects. An empty ID is the native engine.
+// Model and Effort use the harness's own names; empty means its default.
+type Ref struct {
+	ID     string `yaml:"id" json:"id"`
+	Model  string `yaml:"model,omitempty" json:"model,omitempty"`
+	Effort string `yaml:"effort,omitempty" json:"effort,omitempty"`
+}
+
+// Enabled reports whether r selects a harness.
+func (r *Ref) Enabled() bool { return r != nil && strings.TrimSpace(r.ID) != "" }
+
+// Clone returns an independent copy, or nil when r selects nothing.
+func (r *Ref) Clone() *Ref {
+	if !r.Enabled() {
+		return nil
+	}
+	c := Ref{ID: strings.ToLower(strings.TrimSpace(r.ID)), Model: strings.TrimSpace(r.Model), Effort: strings.TrimSpace(r.Effort)}
+	return &c
+}
+
+// DisplayName returns the user-facing name of a harness id.
+func DisplayName(id string) string {
+	if id == Claude {
+		return "Claude Code"
+	}
+	return id
+}
+
+// SessionSpec describes the external conversation to open. Two equal specs
+// (ignoring ResumeID) may share a running process.
+type SessionSpec struct {
+	Path         string // executable; empty looks the default name up on PATH
+	WorkDir      string
+	SystemPrompt string // appended to the harness's own prompt
+	Model        string
+	Effort       string
+	ResumeID     string // external session to continue; empty starts a new one
+}
+
+func (s SessionSpec) compatible(other SessionSpec) bool {
+	s.ResumeID, other.ResumeID = "", ""
+	return s == other
+}
+
+// Image is one base64-encoded picture attached to a prompt.
+type Image struct {
+	Data     string
+	MimeType string
+}
+
+// Input is one user message.
+type Input struct {
+	Text   string
+	Images []Image
+}
+
+// Usage is what one model call consumed, as reported by the harness.
+type Usage struct {
+	InputTokens  int // whole prompt, cached part included
+	CachedTokens int
+	OutputTokens int
+}
+
+// EventKind classifies an Event.
+type EventKind int
+
+const (
+	// EventSession reports the external session id (Text).
+	EventSession EventKind = iota
+	// EventStep opens a new model message; what follows is a new step.
+	EventStep
+	// EventText and EventThinking carry increments of the current message.
+	EventText
+	EventThinking
+	// EventToolStart carries CallID, Name and Args (JSON).
+	EventToolStart
+	// EventToolEnd carries CallID, Text (the result) and Failed.
+	EventToolEnd
+	// EventUsage carries the usage of the current step.
+	EventUsage
+	// EventActivity is progress with nothing to show, e.g. a subagent's work.
+	EventActivity
+)
+
+// Event is one observation of a running turn.
+type Event struct {
+	Kind   EventKind
+	Text   string
+	CallID string
+	Name   string
+	Args   string
+	Failed bool
+	Usage  Usage
+}
+
+// Result summarizes a finished turn.
+type Result struct {
+	// ContextWindow is the model's window as reported by the harness, or 0.
+	ContextWindow int
+}
+
+// Driver starts or resumes conversations of one harness.
+type Driver interface {
+	// Open starts the program. It returns ErrResumeRejected when ResumeID is
+	// definitely unknown to the harness.
+	Open(ctx context.Context, spec SessionSpec, procs *Processes) (Conversation, error)
+}
+
+// Conversation is one running harness process holding one external session.
+// Prompt calls must not overlap.
+type Conversation interface {
+	// Prompt runs one turn and blocks until it ends. sink is never called
+	// after Prompt returned. When ctx ends, Prompt interrupts the harness; the
+	// conversation is then either idle again or no longer Alive.
+	Prompt(ctx context.Context, in Input, sink func(Event)) (Result, error)
+	// Alive reports whether another Prompt can be sent.
+	Alive() bool
+	// Close ends the program and everything it started.
+	Close()
+}
+
+// ErrResumeRejected means the harness does not know the session to resume.
+// Network, rate-limit and login failures are never reported this way.
+var ErrResumeRejected = errors.New("harness: session to resume was not found")
+
+// NotInstalledError reports a missing executable.
+type NotInstalledError struct{ ID, Path string }
+
+func (e *NotInstalledError) Error() string {
+	where := "on the PATH of the SoloQueue service"
+	if e.Path != "" {
+		where = "at " + e.Path
+	}
+	return fmt.Sprintf("%s was not found %s. Install it, or set harnesses.%s.path in settings.yaml.", DisplayName(e.ID), where, e.ID)
+}
+
+// NotLoggedInError reports a harness without a usable login.
+type NotLoggedInError struct{ ID, Command, Detail string }
+
+func (e *NotLoggedInError) Error() string {
+	return fmt.Sprintf("%s is not logged in. Run `%s` in a terminal, then send the message again. (%s)", DisplayName(e.ID), e.Command, e.Detail)
+}
+
+// HistoryMessage is one earlier message shown in the conversation.
+type HistoryMessage struct {
+	User bool
+	Text string
+}
+
+// Turn is what the agent asks an Engine to run.
+type Turn struct {
+	Input Input
+	// History is the visible conversation before Input. The harness normally
+	// remembers it; it is only sent when a new external session has to
+	// continue an existing conversation.
+	History []HistoryMessage
+}
+
+// Engine runs the turns of one SoloQueue conversation on a harness.
+type Engine interface {
+	// Name is the user-facing name of the harness.
+	Name() string
+	// RunTurn blocks until the turn ends or ctx is cancelled. After it
+	// returned, sink is no longer called.
+	RunTurn(ctx context.Context, turn Turn, sink func(Event)) (Result, error)
+}

@@ -55,6 +55,9 @@ type SessionMeta struct {
 	// context. It is cleared by compaction and clear, because both rewrite the
 	// prefix a provider could have cached.
 	LastCall *LastCall `json:"last_call,omitempty"`
+	// Harness is set when the session was created on a local harness; nil is
+	// the native engine, also for every session older than the field.
+	Harness *SessionHarness `json:"harness,omitempty"`
 }
 
 // SessionUsage stores lifetime token totals and compact-delimited cache phases.

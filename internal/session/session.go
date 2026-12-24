@@ -382,6 +382,10 @@ type Session struct {
 	// Ordered live transcript of this session (see internal/transcript).
 	transcriptReg atomic.Pointer[transcript.Registry]
 	journal       atomic.Pointer[transcript.Journal]
+
+	// harness runs this L2 session's turns on a local coding agent; nil means
+	// the native engine. Set once while the session is built.
+	harness *harnessBinding
 }
 
 // SetL1NotifyChannelPath configures the file read immediately before an L1
@@ -1832,8 +1836,9 @@ func (s *Session) Clear() error {
 
 	// Reset ContextWindow (retaining system prompt)
 	s.cw.Reset()
-	if a := s.CurrentAgent(); a != nil && a.Def.ProjectInstructions != "" {
-		s.cw.Push(ctxwin.RoleUser, a.Def.ProjectInstructions, ctxwin.WithProjectInstructions())
+	s.resetHarness()
+	if instructions := s.projectInstructions(); instructions != "" {
+		s.cw.Push(ctxwin.RoleUser, instructions, ctxwin.WithProjectInstructions())
 	}
 	s.clearAttachments()
 	s.mu.Unlock()
@@ -1877,6 +1882,9 @@ func (s *Session) Clear() error {
 // into a condensed representation using the compactor. Unlike Clear,
 // it preserves the recent context and does NOT save to conversation.
 func (s *Session) Compact(ctx context.Context) (string, error) {
+	if err := s.harnessRefusal("compact"); err != nil {
+		return "", err
+	}
 	ctx = s.withSessionTelemetry(ctx)
 	ctx = context.WithValue(ctx, compactionReasonKey{}, compactionReasonUserCommand)
 	ctx = ctxwin.WithCompactionReason(ctx, compactionReasonUserCommand)
@@ -1972,6 +1980,7 @@ func (s *Session) Rewind(targetTs time.Time) error {
 	// Truncate in-memory ContextWindow
 	dropped := s.itemIDsDroppedByRewind(resolvedTs)
 	s.cw.Rewind(resolvedTs)
+	s.resetHarness()
 	s.dropAttachments(dropped)
 	s.PublishTranscriptReset("rewind")
 	return nil
@@ -2032,6 +2041,7 @@ func (s *Session) DeleteMessages(targetTsList []time.Time) error {
 	// Remove from in-memory ContextWindow
 	dropped := s.itemIDsAt(resolvedTsList)
 	s.cw.DeleteMessages(resolvedTsList)
+	s.resetHarness()
 	s.dropAttachments(dropped)
 	s.PublishTranscriptReset("delete")
 	return nil
@@ -2058,10 +2068,11 @@ func (s *Session) ClearSilent() error {
 
 	// Reset context window (preserves system prompt)
 	s.cw.Reset()
-	if a := s.CurrentAgent(); a != nil && a.Def.ProjectInstructions != "" {
+	s.resetHarness()
+	if instructions := s.projectInstructions(); instructions != "" {
 		// Silent clear must not append another initial input to durable history.
 		s.cw.SetReplayMode(true)
-		s.cw.Push(ctxwin.RoleUser, a.Def.ProjectInstructions, ctxwin.WithProjectInstructions())
+		s.cw.Push(ctxwin.RoleUser, instructions, ctxwin.WithProjectInstructions())
 		s.cw.SetReplayMode(false)
 	}
 	s.mu.Unlock()
@@ -2291,6 +2302,9 @@ func (s *Session) AskStream(ctx context.Context, prompt string) (result <-chan i
 	// of queueing, because a queued control would act on a later state.
 	switch control {
 	case slashcmd.ControlCompact:
+		if err := s.harnessRefusal("compact"); err != nil {
+			return nil, err
+		}
 		// Acquire inFlight to serialize with forwarder goroutine.
 		// Compact modifies CW state and must not run concurrently with AskStream.
 		if !s.inFlight.CompareAndSwap(0, 1) {
@@ -3334,6 +3348,9 @@ func (s *Session) DisposeGeneration(timeout time.Duration) {
 				registry.Unregister(generation.agent.InstanceID)
 			}
 			_ = generation.agent.Stop(timeout)
+		}
+		if s.harness != nil {
+			s.harness.close(timeout)
 		}
 		s.Close()
 	})

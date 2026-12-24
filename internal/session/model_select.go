@@ -241,6 +241,9 @@ func (s *Session) ModelSelection() ModelSelection {
 // SetModelSelection stores and persists the override. An empty ModelID resets
 // the session to the configured default model.
 func (s *Session) SetModelSelection(sel ModelSelection) error {
+	if err := s.harnessRefusal("model selection"); err != nil {
+		return err
+	}
 	s.modelSelMu.RLock()
 	lookup := s.modelLookup
 	s.modelSelMu.RUnlock()
@@ -305,6 +308,9 @@ func (s *Session) persistModelSelection(sel ModelSelection) error {
 // provider/model. ok=false preserves the agent definition when no live default
 // is available.
 func (s *Session) modelOverrideParams() (iface.ModelOverrideParams, bool, error) {
+	if s.harness != nil {
+		return s.harness.modelOverride(), true, nil
+	}
 	sel := s.ModelSelection()
 
 	s.modelSelMu.RLock()
@@ -380,6 +386,9 @@ func (s *Session) ModelCommand(arg string) string {
 		kept = append(kept, f)
 	}
 	fields = kept
+	if s.harness != nil {
+		return s.describeModelSelection()
+	}
 	if len(fields) == 0 || strings.EqualFold(fields[0], "show") {
 		return s.describeModelSelection()
 	}
@@ -415,6 +424,9 @@ func (s *Session) ModelCommand(arg string) string {
 }
 
 func (s *Session) describeModelSelection() string {
+	if s.harness != nil {
+		return "Model: " + s.harness.describe()
+	}
 	sel := s.ModelSelection()
 	if sel.IsAuto() {
 		return "Model: auto (" + s.autoModelSource() + ")"

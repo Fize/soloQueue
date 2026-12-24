@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/xiaobaitu/soloqueue/internal/harness"
 )
 
 // AgentFrontmatter corresponds to the YAML frontmatter of ~/.soloqueue/agents/*.md.
@@ -16,14 +18,17 @@ type AgentFrontmatter struct {
 	Description string `yaml:"description"`
 	Model       string `yaml:"model"`
 	// ReasoningEffort applies only with Model; "" lets the provider decide.
-	ReasoningEffort string            `yaml:"reasoning_effort,omitempty"`
-	Group           string            `yaml:"group"`
-	IsLeader        bool              `yaml:"is_leader"`
-	MCPServers      []string          `yaml:"mcp_servers,omitempty"`
-	Channels        map[string]string `yaml:"channels,omitempty"`       // channel_type → instance_id (e.g. {"qq": "my-qq-bot"})
-	NotifyChannel   string            `yaml:"notify_channel,omitempty"` // channel_type to use for cron notifications
-	CreatedAt       string            `yaml:"created_at,omitempty"`
-	UpdatedAt       string            `yaml:"updated_at,omitempty"`
+	ReasoningEffort string   `yaml:"reasoning_effort,omitempty"`
+	Group           string   `yaml:"group"`
+	IsLeader        bool     `yaml:"is_leader"`
+	MCPServers      []string `yaml:"mcp_servers,omitempty"`
+	// Harness selects who runs the leader's direct conversations; nil is the
+	// native engine. It has no effect on agents that are not leaders.
+	Harness       *harness.Ref      `yaml:"harness,omitempty"`
+	Channels      map[string]string `yaml:"channels,omitempty"`       // channel_type → instance_id (e.g. {"qq": "my-qq-bot"})
+	NotifyChannel string            `yaml:"notify_channel,omitempty"` // channel_type to use for cron notifications
+	CreatedAt     string            `yaml:"created_at,omitempty"`
+	UpdatedAt     string            `yaml:"updated_at,omitempty"`
 }
 
 // GroupFrontmatter corresponds to the YAML frontmatter of ~/.soloqueue/groups/*.md.

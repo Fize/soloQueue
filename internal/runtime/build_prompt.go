@@ -87,6 +87,8 @@ func (bc *buildContext) buildPrompt() error {
 		}
 	}
 
+	warnIgnoredHarnesses(bc.log, bc.allTemplates)
+
 	// ── Build L1 System Prompt ───────────────────────────────────────────────
 	var mcpServers []string
 	if bc.mcpMgr != nil {
@@ -102,6 +104,15 @@ func (bc *buildContext) buildPrompt() error {
 	bc.systemPrompt = systemPrompt
 
 	return nil
+}
+
+// warnIgnoredHarnesses reports harness settings on agents that cannot use them.
+func warnIgnoredHarnesses(log *logger.Logger, templates []agent.AgentTemplate) {
+	for _, t := range templates {
+		if t.Harness.Enabled() && !t.IsLeader {
+			log.Warn(logger.CatConfig, "harness is ignored: only a team leader can run on one", "agent", t.ID, "harness", t.Harness.ID)
+		}
+	}
 }
 
 // loadFromTeamStore loads teams and agents from the DB-backed store and converts
@@ -147,6 +158,7 @@ func loadFromTeamStore(store *store.Store) (map[string]prompt.GroupFile, []promp
 			IsLeader:        dbTmpl.IsLeader,
 			Group:           dbTmpl.Group,
 			MCPServers:      dbTmpl.MCPServers,
+			Harness:         dbTmpl.Harness,
 			Channels:        dbTmpl.Channels,
 			NotifyChannel:   dbTmpl.NotifyChannel,
 		}

@@ -1003,6 +1003,10 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	if agentWorkDir == "" {
 		agentWorkDir = b.WorkDir
 	}
+	binding, err := b.bindHarness(ctx, id, leaderTemplate, sessLog)
+	if err != nil {
+		return nil, fmt.Errorf("team %q: %w", group, err)
+	}
 	createGeneration := func(createCtx context.Context) (*agent.Agent, *agent.Supervisor, error) {
 		child, _, createErr := b.RT.AgentFactory.CreateWithOptions(createCtx, leaderTemplate, agentWorkDir, agent.CreateOptions{
 			MemoryPolicy:      agent.MemoryL2Group,
@@ -1010,6 +1014,9 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 		})
 		if createErr != nil {
 			return nil, nil, fmt.Errorf("create L2 agent for group %q: %w", group, createErr)
+		}
+		if binding != nil {
+			child.SetHarness(binding)
 		}
 		supervisor := agent.NewSupervisor(child, b.RT.AgentFactory, sessLog)
 		supervisor.WireSpawnFns(b.RT.AllTemplates)
@@ -1041,9 +1048,16 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	if err != nil {
 		return nil, err
 	}
+	systemPrompt, projectInstructions := childAgent.Def.SystemPrompt, childAgent.Def.ProjectInstructions
+	if binding != nil {
+		// The factory resolved the directory of a session without a project.
+		binding.workDir = childAgent.WorkDir
+		binding.prompt = harnessSystemPrompt(leaderTemplate, childAgent.WorkDir)
+		systemPrompt, projectInstructions = binding.prompt, ""
+	}
 
 	// Timeline writer.
-	tlDir := filepath.Join(b.WorkDir, "logs", "timelines", "l2-"+id)
+	tlDir := timelineDirFor(b.WorkDir, id)
 	tl, err := b.newTimelineWriter(tlDir, sessLog)
 	if err != nil {
 		_ = childAgent.Stop(5 * time.Second)
@@ -1065,7 +1079,16 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 				m.Baseline = baseline.Snapshot
 			}
 		}
+		if binding != nil && m.Harness == nil {
+			chosen := binding.ref
+			m.Harness = &chosen
+		}
 	}); err != nil {
+		if binding != nil {
+			// Without the record the session would come back on the native engine.
+			b.discardL2Generation(childAgent, sv, tl)
+			return nil, fmt.Errorf("record the harness of session %q: %w", id, err)
+		}
 		sessLog.Warn(logger.CatApp, "BuildL2: initial meta.json write failed",
 			"id", id, "err", err.Error())
 	}
@@ -1074,6 +1097,11 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	effectiveCW := childAgent.Def.ContextWindow
 	if effectiveCW <= 0 {
 		effectiveCW = agent.DefaultContextWindow
+	}
+	compactor := b.RT.Compactor
+	if binding != nil {
+		// The harness compacts its own context; this window is only the record.
+		effectiveCW, compactor = binding.ref.window(), nil
 	}
 
 	// Summary hook records the successful compact boundary in both the timeline
@@ -1109,13 +1137,13 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 		ctxwin.WithPushHook(pushHook),
 		ctxwin.WithSummaryHook(summaryHook),
 		ctxwin.WithCompactionStatusHook(compactionStatusHook(tl, sessLog)),
-		ctxwin.WithCompactor(b.RT.Compactor),
+		ctxwin.WithCompactor(compactor),
 	)
 
 	// Push L2 system prompt without writing to timeline.
 	cw.SetReplayMode(true)
-	if childAgent.Def.SystemPrompt != "" {
-		cw.Push(ctxwin.RoleSystem, childAgent.Def.SystemPrompt)
+	if systemPrompt != "" {
+		cw.Push(ctxwin.RoleSystem, systemPrompt)
 	}
 
 	// Replay all conversation turns since the last compact/clear boundary (maxTurns=0 = no limit).
@@ -1131,13 +1159,14 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	cw.SetReplayMode(false)
 	// Persist the initial input once. Replayed history (including a summary)
 	// already owns the conversation context and must not receive another copy.
-	if err == nil && cw.Len() == 1 && childAgent.Def.ProjectInstructions != "" {
-		cw.Push(ctxwin.RoleUser, childAgent.Def.ProjectInstructions, ctxwin.WithProjectInstructions())
+	if err == nil && cw.Len() == 1 && projectInstructions != "" {
+		cw.Push(ctxwin.RoleUser, projectInstructions, ctxwin.WithProjectInstructions())
 	}
 
 	// Build the Session.
 	sessLogger := sessLog.Child()
 	s := NewSession(sessionID, group, childAgent, cw, tl, sessLogger)
+	s.harness = binding
 	l2Session = s
 	s.SetRunWatch(b.RT.RunWatch)
 	s.SetAgentRegistry(b.RT.AgentRegistry)
@@ -1191,6 +1220,60 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	)
 
 	return s, nil
+}
+
+// bindHarness resolves who runs the turns of L2 session id: the harness it was
+// created with, or for a new session the one its leader selects now. nil means
+// the native engine, which also runs every errand.
+func (b *Builder) bindHarness(ctx context.Context, id string, leader agent.AgentTemplate, log *logger.Logger) (*harnessBinding, error) {
+	var ref SessionHarness
+	if meta, err := LoadMeta(b.WorkDir, id); err == nil && meta.Harness != nil {
+		ref = *meta.Harness
+	} else if chosen := leader.Harness.Clone(); chosen != nil {
+		// Metadata may exist before the first message (a chosen model or name);
+		// a timeline exists only once the session was used.
+		files, err := timeline.ListTimelineFiles(timelineDirFor(b.WorkDir, id), "timeline")
+		if err != nil {
+			return nil, fmt.Errorf("inspect session history: %w", err)
+		}
+		if len(files) > 0 {
+			return nil, nil
+		}
+		if errands := b.RT.ReadToolsCfg().ErrandStore; errands != nil {
+			if _, err := errands.FindBySession(ctx, id); err == nil {
+				return nil, nil
+			}
+		}
+		ref = SessionHarness{ID: chosen.ID, Model: chosen.Model, Effort: chosen.Effort}
+	} else {
+		return nil, nil
+	}
+	driver, err := harnessDriver(ref.ID)
+	if err != nil {
+		return nil, err
+	}
+	if b.RT.Harnesses == nil {
+		return nil, errors.New("harness support is not running")
+	}
+	return &harnessBinding{
+		key: id, ref: ref, driver: driver, pool: b.RT.Harnesses, log: log, busy: make(chan struct{}, 1),
+		path: func() string {
+			if b.Cfg == nil {
+				return ""
+			}
+			return b.Cfg.Get().Harnesses[ref.ID].Path
+		},
+		save: func(h SessionHarness) error {
+			return MergeAndSave(b.WorkDir, id, func(m *SessionMeta) { m.Harness = &h })
+		},
+	}, nil
+}
+
+func (b *Builder) discardL2Generation(child *agent.Agent, sv *agent.Supervisor, tl *timeline.Writer) {
+	_ = tl.Close()
+	_ = child.Stop(5 * time.Second)
+	b.RT.AgentRegistry.Unregister(child.InstanceID)
+	b.RT.RemoveSupervisor(sv)
 }
 
 // BuildL1ForCron builds a fresh L1 session for one scheduled-task execution.

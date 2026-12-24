@@ -63,6 +63,16 @@ type Settings struct {
 	LSPMCP       LSPMCPConfig        `json:"lspmcp" yaml:"lspmcp,omitempty"`
 	Speech       SpeechConfig        `json:"speech" yaml:"speech,omitempty"`
 	Errands      ErrandsConfig       `json:"errands" yaml:"errands,omitempty"`
+	// Harnesses configures local coding agents by id (e.g. "claude"). A team
+	// leader selects one in its template; every field is optional here.
+	Harnesses map[string]HarnessConfig `json:"harnesses,omitempty" yaml:"harnesses,omitempty"`
+}
+
+// HarnessConfig locates one local coding agent.
+type HarnessConfig struct {
+	// Path is the executable. Empty looks it up on the service's PATH, which
+	// may differ from the PATH of a terminal.
+	Path string `json:"path,omitempty" yaml:"path,omitempty"`
 }
 
 // WecomBotConfig mirrors channel account settings; API responses omit Secret.

@@ -4,10 +4,18 @@ Notable changes are recorded here for each release in English and Simplified Chi
 
 ## [Unreleased]
 
+### Added
+
+- Team leaders can run direct chats on the local Claude Code CLI; set `harness` in the agent file.
+
 ### Fixed
 
 - `settings.yaml` is no longer reloaded half-written.
 - Local model and ONNX Runtime downloads retry temporary failures.
+
+### 新增
+
+- 团队负责人的直聊可由本机 Claude Code 执行，在 Agent 文件中设置 `harness`。
 
 ### 修复
 

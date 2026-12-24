@@ -714,7 +714,11 @@ func (m *Mux) handleCompactSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := sess.Compact(r.Context()); err != nil {
-		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		status := http.StatusInternalServerError
+		if errors.Is(err, session.ErrHarnessSession) {
+			status = http.StatusConflict
+		}
+		m.writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
 	m.persistL2ContextUsage(req.SessionID, sess)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/channel"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	workdirutil "github.com/xiaobaitu/soloqueue/internal/infra/workdir"
 	"github.com/xiaobaitu/soloqueue/internal/memory/timeline"
@@ -684,6 +685,9 @@ func (s *L2SessionStore) SetModelSelection(id string, sel ModelSelection) error 
 
 	if sess != nil {
 		return sess.SetModelSelection(sel)
+	}
+	if meta, err := LoadMeta(workDir, id); err == nil && meta.Harness != nil {
+		return fmt.Errorf("model selection: %s manages this itself: %w", harness.DisplayName(meta.Harness.ID), ErrHarnessSession)
 	}
 	if !ok {
 		// Only a session that already exists on disk may be updated: a stale id

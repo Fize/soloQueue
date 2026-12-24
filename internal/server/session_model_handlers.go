@@ -265,6 +265,10 @@ func (m *Mux) handleSetL2SessionModel(w http.ResponseWriter, r *http.Request) {
 			m.writeJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
 			return
 		}
+		if errors.Is(err, session.ErrHarnessSession) {
+			m.writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
 		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/infra/db"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
 	"gopkg.in/yaml.v3"
@@ -44,6 +45,7 @@ type Agent struct {
 	ReasoningEffort string            `json:"reasoning_effort,omitempty"`
 	SystemPrompt    string            `json:"system_prompt"`
 	MCPServers      []string          `json:"mcp_servers"`
+	Harness         *harness.Ref      `json:"harness,omitempty"`
 	Channels        map[string]string `json:"channels,omitempty"`
 	NotifyChannel   string            `json:"notify_channel,omitempty"`
 	CreatedAt       string            `json:"created_at"`
@@ -61,6 +63,7 @@ type AgentTemplate struct {
 	IsLeader        bool
 	Group           string // maps to TeamName
 	MCPServers      []string
+	Harness         *harness.Ref
 	Channels        map[string]string
 	NotifyChannel   string
 }
@@ -558,6 +561,7 @@ func (s *Store) UpdateAgent(ctx context.Context, name string, a *Agent) error {
 	existing.ReasoningEffort = a.ReasoningEffort
 	existing.SystemPrompt = a.SystemPrompt
 	existing.MCPServers = a.MCPServers
+	existing.Harness = a.Harness
 	existing.Channels = a.Channels
 	existing.NotifyChannel = a.NotifyChannel
 	existing.UpdatedAt = time.Now().Format(time.RFC3339)
@@ -604,6 +608,7 @@ func (a *Agent) ToAgentTemplate() AgentTemplate {
 		IsLeader:        a.IsLeader,
 		Group:           a.TeamName,
 		MCPServers:      a.MCPServers,
+		Harness:         a.Harness,
 		Channels:        a.Channels,
 		NotifyChannel:   a.NotifyChannel,
 	}
@@ -674,6 +679,7 @@ func (s *Store) writeAgentFile(path string, a *Agent) error {
 		Group:           a.TeamName,
 		IsLeader:        a.IsLeader,
 		MCPServers:      a.MCPServers,
+		Harness:         a.Harness,
 		Channels:        a.Channels,
 		NotifyChannel:   a.NotifyChannel,
 		CreatedAt:       a.CreatedAt,
@@ -755,6 +761,7 @@ func parseAgentFile(path string, info os.FileInfo) (*Agent, error) {
 		ReasoningEffort: af.Frontmatter.ReasoningEffort,
 		SystemPrompt:    af.Body,
 		MCPServers:      af.Frontmatter.MCPServers,
+		Harness:         af.Frontmatter.Harness,
 		Channels:        af.Frontmatter.Channels,
 		NotifyChannel:   af.Frontmatter.NotifyChannel,
 		CreatedAt:       createdAt,

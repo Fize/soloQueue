@@ -226,6 +226,9 @@ func (s *Session) AssessModelChange(next ModelSelection) CacheAdvice {
 // ChangeModelSelection applies sel like SetModelSelection, but refuses with a
 // *CacheLossError while a live prefix cache would be discarded unless confirm.
 func (s *Session) ChangeModelSelection(sel ModelSelection, confirm bool) error {
+	if err := s.harnessRefusal("model selection"); err != nil {
+		return err
+	}
 	s.modelSelMu.RLock()
 	lookup := s.modelLookup
 	s.modelSelMu.RUnlock()

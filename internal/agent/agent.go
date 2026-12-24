@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/skill"
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/tools"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/iface"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 )
@@ -68,6 +69,9 @@ type Agent struct {
 	// to this path. Project configs (.claude/, AGENTS.md, CLAUDE.md) are
 	// loaded relative to this directory.
 	WorkDir string
+
+	// harness runs conversation turns when set; nil means the native loop.
+	harness harness.Engine
 
 	// InstanceID is the unique identifier (UUID) for an Agent instance, separate from Def.ID (template/role identifier).
 	// Supports multiple Agent instances of the same template coexisting (parallel scheduling).

@@ -1,0 +1,400 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/xiaobaitu/soloqueue/internal/agent"
+	"github.com/xiaobaitu/soloqueue/internal/agent/agenttest"
+	"github.com/xiaobaitu/soloqueue/internal/agenttools/tools"
+	"github.com/xiaobaitu/soloqueue/internal/config"
+	"github.com/xiaobaitu/soloqueue/internal/errand"
+	"github.com/xiaobaitu/soloqueue/internal/harness"
+	"github.com/xiaobaitu/soloqueue/internal/harness/claude/claudetest"
+	"github.com/xiaobaitu/soloqueue/internal/iface"
+	sqlitedb "github.com/xiaobaitu/soloqueue/internal/infra/db"
+	"github.com/xiaobaitu/soloqueue/internal/infra/telemetry"
+	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
+	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
+)
+
+// harnessEnv is one work directory whose "dev" team runs on the fake Claude
+// CLI. restart simulates a new SoloQueue process on the same directory.
+type harnessEnv struct {
+	t       *testing.T
+	fake    *claudetest.Fake
+	native  *agenttest.FakeLLM
+	builder *Builder
+	project string
+	errands *errand.Store
+}
+
+func newHarnessEnv(t *testing.T) *harnessEnv {
+	t.Helper()
+	workDir, cfg, rt := newBuilderRegistryTestHarness(t)
+	e := &harnessEnv{t: t, fake: claudetest.New(t), native: &agenttest.FakeLLM{Responses: []string{"native reply"}}, project: t.TempDir()}
+	if err := os.WriteFile(filepath.Join(e.project, "AGENTS.md"), []byte("PROJECT RULES"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.Set(func(s *config.Settings) {
+		s.Harnesses = map[string]config.HarnessConfig{harness.Claude: {Path: e.fake.Path}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sdb, err := sqlitedb.Open(filepath.Join(workDir, "errands.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sdb.Close() })
+	e.errands = errand.NewStore(sdb)
+	toolsCfg := tools.Config{ErrandStore: e.errands}
+	rt.SetToolsCfg(toolsCfg)
+	rt.AgentFactory = agent.NewDefaultFactory(rt.AgentRegistry, e.native, toolsCfg, nil, agent.WithWorkDir(workDir))
+	rt.Compactor = &countingSessionCompactor{}
+	e.builder = NewBuilder(rt, workDir, cfg, false)
+	e.selectHarness(&harness.Ref{ID: "claude", Model: "opus"})
+	e.restart()
+	t.Cleanup(func() { rt.Harnesses.Close() })
+	return e
+}
+
+func (e *harnessEnv) selectHarness(ref *harness.Ref) {
+	e.builder.RT.AllTemplates = []agent.AgentTemplate{{ID: "leader", Name: "Lead", Group: "dev", IsLeader: true, SystemPrompt: "TEAM RULES", Harness: ref}}
+}
+
+func (e *harnessEnv) restart() {
+	e.builder.RT.Harnesses.Close()
+	e.builder.RT.Harnesses = harness.NewPool(harness.NewProcesses(filepath.Join(e.builder.WorkDir, "harness")))
+}
+
+func (e *harnessEnv) build(id string) *Session {
+	e.t.Helper()
+	s, err := e.builder.BuildL2(context.Background(), id, "dev", e.project)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { s.DisposeGeneration(time.Second) })
+	return s
+}
+
+type turnOutcome struct {
+	text  string
+	done  string
+	tools []string
+	err   error
+}
+
+func consume[E iface.AgentEvent](events <-chan E) (o turnOutcome) {
+	for ev := range events {
+		switch e := any(ev).(type) {
+		case agent.ContentDeltaEvent:
+			o.text += e.Delta
+		case agent.ToolExecDoneEvent:
+			o.tools = append(o.tools, e.Name+": "+e.Result)
+		case agent.DoneEvent:
+			o.done = e.Content
+		case agent.ErrorEvent:
+			o.err = e.Err
+		}
+	}
+	return o
+}
+
+func askCtx(id string) context.Context {
+	return telemetry.WithTelemetryMetadata(context.Background(), telemetry.Metadata{RequestID: id})
+}
+
+func ask(t *testing.T, s *Session, text string) turnOutcome {
+	t.Helper()
+	events, err := s.AskStream(askCtx("req-"+text), text)
+	if err != nil {
+		t.Fatalf("ask %q: %v", text, err)
+	}
+	return consume(events)
+}
+
+func (e *harnessEnv) meta(id string) *SessionHarness {
+	e.t.Helper()
+	m, err := LoadMeta(e.builder.WorkDir, id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return m.Harness
+}
+
+func roles(s *Session) string {
+	var out []string
+	for _, m := range s.cw.BuildPayload() {
+		out = append(out, m.Role)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestHarnessConversationContinuesAfterRestart(t *testing.T) {
+	e := newHarnessEnv(t)
+	s := e.build("chat")
+	if got := ask(t, s, "one"); got.err != nil || got.done != "told: one" {
+		t.Fatalf("first turn: %+v", got)
+	}
+	if got := ask(t, s, "two"); got.done != "told: one | two" {
+		t.Fatalf("second turn: %+v", got)
+	}
+	if n := len(e.fake.Starts()); n != 1 {
+		t.Fatalf("CLI starts = %d, want one process for both turns", n)
+	}
+	first := e.meta("chat")
+	if first == nil || first.ExternalSessionID == "" || first.Model != "opus" || first.ContextWindow != 1_000_000 {
+		t.Fatalf("meta = %+v", first)
+	}
+	s.DisposeGeneration(time.Second)
+	e.restart()
+
+	s = e.build("chat")
+	if got := ask(t, s, "three"); got.err != nil || got.done != "told: one | two | three" {
+		t.Fatalf("turn after restart: %+v", got)
+	}
+	starts := e.fake.Starts()
+	if len(starts) != 2 || !strings.Contains(starts[1], "--resume "+first.ExternalSessionID) {
+		t.Fatalf("starts = %q", starts)
+	}
+	if !strings.Contains(starts[0], "TEAM RULES") || !strings.Contains(starts[0], e.project) || strings.Contains(starts[0], "PROJECT RULES") || strings.Contains(starts[0], "delegate") {
+		t.Fatalf("system prompt: %q", starts[0])
+	}
+	if got := roles(s); got != "system user assistant user assistant user assistant" {
+		t.Fatalf("history = %q", got)
+	}
+	if e.native.CallCount() != 0 {
+		t.Fatalf("native model was called %d times", e.native.CallCount())
+	}
+}
+
+func TestHarnessToolStepsAreKeptInHistory(t *testing.T) {
+	e := newHarnessEnv(t)
+	s := e.build("chat")
+	got := ask(t, s, "TOOL")
+	if got.err != nil || got.text != "let me look tool finished" || got.done != "tool finished" || len(got.tools) != 1 || got.tools[0] != "Bash: permission allow" {
+		t.Fatalf("turn: %+v", got)
+	}
+	check := func(s *Session) {
+		t.Helper()
+		if got := roles(s); got != "system user assistant tool assistant" {
+			t.Fatalf("history = %q", got)
+		}
+		call, _ := s.cw.MessageAt(2)
+		if call.Content != "let me look " || len(call.ToolCalls) != 1 || call.ToolCalls[0].Function.Name != "Bash" {
+			t.Fatalf("assistant step = %+v", call)
+		}
+	}
+	check(s)
+	if usage := s.UsageSnapshot().Lifetime; usage.InputTokens != 310 || usage.CacheHitTokens != 100 || usage.OutputTokens != 50 {
+		t.Fatalf("usage = %+v", usage)
+	}
+	s.DisposeGeneration(time.Second)
+	check(e.build("chat")) // replayed from the timeline
+}
+
+func TestHarnessStopEndsTheCommandAndTheNextTurnWorks(t *testing.T) {
+	for _, kind := range []string{"HANG", "STUBBORN"} {
+		t.Run(kind, func(t *testing.T) {
+			e := newHarnessEnv(t)
+			s := e.build("chat")
+			owner := s.CurrentAgent()
+			events, err := s.AskStream(askCtx("stop"), kind)
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan turnOutcome, 1)
+			go func() { done <- consume(events) }()
+			child := e.fake.ChildPID(t)
+			time.Sleep(400 * time.Millisecond)
+			if err := s.CancelCurrent("stop"); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("the turn did not end promptly")
+			}
+			if got := ask(t, s, "next"); got.err != nil || !strings.HasSuffix(got.done, "next") {
+				t.Fatalf("turn after stop: %+v", got)
+			}
+			claudetest.WaitGone(t, child, time.Second)
+			if s.CurrentAgent() != owner {
+				t.Fatal("stopping replaced the agent")
+			}
+		})
+	}
+}
+
+func TestHarnessCrashFailsWithoutRunningAgain(t *testing.T) {
+	e := newHarnessEnv(t)
+	s := e.build("chat")
+	got := ask(t, s, "CRASH")
+	if got.err == nil || !strings.Contains(got.err.Error(), "ended unexpectedly") {
+		t.Fatalf("turn: %+v", got)
+	}
+	claudetest.WaitGone(t, e.fake.ChildPID(t), 5*time.Second)
+	if n := len(e.fake.Starts()); n != 1 {
+		t.Fatalf("CLI starts = %d, want no automatic second run", n)
+	}
+	if got := roles(s); got != "system user assistant tool" {
+		t.Fatalf("history = %q", got)
+	}
+	if got := ask(t, s, "after"); got.err != nil || got.done != "told: CRASH | after" {
+		t.Fatalf("turn after crash: %+v", got)
+	}
+}
+
+func TestHarnessLostSessionContinuesWithVisibleHistory(t *testing.T) {
+	e := newHarnessEnv(t)
+	s := e.build("chat")
+	ask(t, s, "one")
+	old := e.meta("chat").ExternalSessionID
+	s.DisposeGeneration(time.Second)
+	e.fake.Forget(t)
+	s = e.build("chat")
+	got := ask(t, s, "two")
+	if got.err != nil || !strings.Contains(got.text, "no longer has this conversation") {
+		t.Fatalf("turn: %+v", got)
+	}
+	if !strings.Contains(got.done, "User: one") || !strings.Contains(got.done, "Assistant: told: one") || strings.Count(got.done, "two") != 1 {
+		t.Fatalf("the new session was told %q", got.done)
+	}
+	if now := e.meta("chat").ExternalSessionID; now == "" || now == old {
+		t.Fatalf("external session = %q, was %q", now, old)
+	}
+}
+
+func TestHarnessFollowsClearAndRewind(t *testing.T) {
+	e := newHarnessEnv(t)
+	s := e.build("chat")
+	ask(t, s, "one")
+	ask(t, s, "two")
+	second, _ := s.cw.MessageAt(3)
+	if err := s.Rewind(second.Timestamp); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(t, s, "three").done; !strings.Contains(got, "User: one") || strings.Contains(got, "two") || !strings.HasSuffix(got, "three") {
+		t.Fatalf("after rewind the harness knows %q", got)
+	}
+	if err := s.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(t, s, "four").done; got != "told: four" {
+		t.Fatalf("after clear the harness knows %q", got)
+	}
+	if got := roles(s); got != "system user assistant" {
+		t.Fatalf("history = %q", got)
+	}
+}
+
+func TestHarnessOwnsModelAndCompaction(t *testing.T) {
+	e := newHarnessEnv(t)
+	s := e.build("chat")
+	if err := s.SetModelSelection(ModelSelection{ProviderID: "p", ModelID: "m"}); !errors.Is(err, ErrHarnessSession) {
+		t.Errorf("model selection: %v", err)
+	}
+	if got := s.ModelCommand("p:m"); !strings.Contains(got, "Claude Code, model opus") {
+		t.Errorf("/model: %q", got)
+	}
+	if _, err := s.AskStream(WithControl(askCtx("compact"), slashcmd.ControlCompact), "/compact"); !errors.Is(err, ErrHarnessSession) {
+		t.Errorf("/compact: %v", err)
+	}
+	for i := 0; i < 40; i++ {
+		s.cw.Push(ctxwin.RoleUser, strings.Repeat("filler words ", 2000))
+		s.cw.Push(ctxwin.RoleAssistant, "ok")
+	}
+	if got := ask(t, s, "still fine"); got.err != nil || !strings.HasSuffix(got.done, "still fine") {
+		t.Errorf("long conversation: %v", got.err)
+	}
+	if calls := e.builder.RT.Compactor.(*countingSessionCompactor).calls.Load(); calls != 0 {
+		t.Errorf("compactor ran %d times", calls)
+	}
+}
+
+func TestHarnessQueuedMessageBecomesTheNextTurn(t *testing.T) {
+	e := newHarnessEnv(t)
+	s := e.build("chat")
+	events, err := s.AskStream(askCtx("bg"), "BG")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AskStream(askCtx("queued"), "queued"); !errors.Is(err, ErrQueued) {
+		t.Fatalf("second message: %v", err)
+	}
+	got := consume(events)
+	if got.err != nil || got.done != "told: BG | queued" {
+		t.Fatalf("turn: %+v", got)
+	}
+	if got := roles(s); got != "system user assistant tool assistant assistant user assistant" {
+		t.Fatalf("history = %q", got)
+	}
+}
+
+// The engine is chosen when the session is created and never changes.
+func TestHarnessChoiceIsPinnedToTheSession(t *testing.T) {
+	e := newHarnessEnv(t)
+	e.selectHarness(nil)
+	native := e.build("old")
+	if got := ask(t, native, "hello"); got.done != "native reply" {
+		t.Fatalf("native team: %+v", got)
+	}
+	native.DisposeGeneration(time.Second)
+
+	e.selectHarness(&harness.Ref{ID: "claude"})
+	if got := ask(t, e.build("old"), "hello again"); got.done != "native reply" {
+		t.Fatalf("existing session switched: %+v", got)
+	}
+	// Choosing a name or model before the first message does not make it old.
+	if err := MergeAndSave(e.builder.WorkDir, "new", func(m *SessionMeta) { m.Group = "dev" }); err != nil {
+		t.Fatal(err)
+	}
+	created := e.build("new")
+	if got := ask(t, created, "hi"); got.done != "told: hi" {
+		t.Fatalf("new session: %+v", got)
+	}
+	created.DisposeGeneration(time.Second)
+	e.selectHarness(nil)
+	if got := ask(t, e.build("new"), "again"); got.done != "told: hi | again" {
+		t.Fatalf("harness session switched: %+v", got)
+	}
+
+	e.selectHarness(&harness.Ref{ID: "codex"})
+	if _, err := e.builder.BuildL2(context.Background(), "unsupported", "dev", e.project); err == nil || !strings.Contains(err.Error(), `harness "codex" is not supported`) {
+		t.Fatalf("unsupported harness: %v", err)
+	}
+}
+
+func TestErrandsAndDelegationsStayNative(t *testing.T) {
+	e := newHarnessEnv(t)
+	ctx := context.Background()
+	bound, err := e.errands.Create(ctx, errand.CreateInput{Title: "Work", ProjectID: "p", TargetTeam: "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.errands.BindSession(ctx, bound.ID, "errand"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(t, e.build("errand"), "go"); got.done != "native reply" {
+		t.Fatalf("errand session: %+v", got)
+	}
+
+	s := e.build("chat")
+	ask(t, s, "private")
+	// L1 may hand a task to this idle agent; it must not enter the chat.
+	events, err := s.CurrentAgent().AskStream(ctx, "delegated task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := consume(events); got.done != "native reply" {
+		t.Fatalf("delegation: %+v", got)
+	}
+	if got := ask(t, s, "more").done; got != "told: private | more" {
+		t.Fatalf("chat after delegation: %q", got)
+	}
+}

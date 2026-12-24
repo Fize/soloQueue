@@ -209,6 +209,27 @@ func (a *Agent) startRelayGoroutine(ctx context.Context, relayCh <-chan iface.Ag
 	return relayDone
 }
 
+// announcePendingInput marks the point where queued user input joined the turn
+// and moves the turn to the request of the latest queued message. It reports
+// false when the event could not be delivered.
+func (a *Agent) announcePendingInput(ctx context.Context, out chan<- AgentEvent, requestIDs []string, input ctxwin.Message) (context.Context, bool) {
+	metadata := telemetryctx.FromContext(ctx)
+	boundary := PendingInputStartedEvent{
+		RequestID:         requestIDs[len(requestIDs)-1],
+		PreviousRequestID: metadata.RequestID,
+		RequestIDs:        requestIDs,
+		Prompt:            input.Content,
+		ReceivedAt:        input.Timestamp,
+	}
+	if parts := input.TemporalParts; len(parts) > 0 && !parts[0].Timestamp.IsZero() {
+		boundary.ReceivedAt = parts[0].Timestamp
+	}
+	metadata.RequestID = boundary.RequestID
+	metadata.RequestIDs = append([]string(nil), requestIDs...)
+	ctx = telemetryctx.WithMetadata(ctx, metadata)
+	return ctx, a.emit(ctx, out, boundary)
+}
+
 // streamLoop is the unified LLM tool-use loop.
 // Caller MUST either consume out until close or cancel ctx before abandoning.
 func (a *Agent) streamLoop(ctx context.Context, out chan<- AgentEvent, strat streamStrategy, startIter int) (yielded bool) {
@@ -266,25 +287,12 @@ func (a *Agent) streamLoop(ctx context.Context, out chan<- AgentEvent, strat str
 
 		msgs, pendingRequestIDs, err := strat.buildMessages(ctx, a, iter)
 		if len(pendingRequestIDs) > 0 {
-			previousRequestID := telemetryctx.FromContext(ctx).RequestID
-			deliveryRequestID := pendingRequestIDs[len(pendingRequestIDs)-1]
-			metadata := telemetryctx.FromContext(ctx)
-			metadata.RequestID = deliveryRequestID
-			metadata.RequestIDs = append([]string(nil), pendingRequestIDs...)
-			ctx = telemetryctx.WithMetadata(ctx, metadata)
-			boundary := PendingInputStartedEvent{
-				RequestID:         deliveryRequestID,
-				PreviousRequestID: previousRequestID,
-				RequestIDs:        pendingRequestIDs,
-			}
+			var input ctxwin.Message
 			if history, ok := strat.(*historyStrategy); ok {
-				boundary.Prompt = history.pendingInput.Content
-				boundary.ReceivedAt = history.pendingInput.Timestamp
-				if parts := history.pendingInput.TemporalParts; len(parts) > 0 && !parts[0].Timestamp.IsZero() {
-					boundary.ReceivedAt = parts[0].Timestamp
-				}
+				input = history.pendingInput
 			}
-			if !a.emit(ctx, out, boundary) {
+			var ok bool
+			if ctx, ok = a.announcePendingInput(ctx, out, pendingRequestIDs, input); !ok {
 				return
 			}
 		}
@@ -816,7 +824,11 @@ func (a *Agent) runOnceStreamWithHistory(ctx context.Context, cw *ctxwin.Context
 			tracker.systemPrompt = &primary.Content
 		}
 	}
-	yielded = a.streamLoop(ctx, out, &historyStrategy{cw: cw, prompt: prompt}, 0)
+	if a.harness != nil {
+		a.runHarnessTurn(ctx, cw, prompt, out)
+	} else {
+		yielded = a.streamLoop(ctx, out, &historyStrategy{cw: cw, prompt: prompt}, 0)
+	}
 	if !yielded {
 		a.clearWork()
 	}
