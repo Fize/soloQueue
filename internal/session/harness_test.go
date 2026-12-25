@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -199,7 +200,17 @@ func harnessConversationContinuesAfterRestart(t *testing.T, e *harnessEnv) {
 	if len(starts) != 2 || !strings.Contains(starts[1], first.ExternalSessionID) {
 		t.Fatalf("starts = %q", starts)
 	}
-	if strings.Contains(starts[0], "TEAM RULES") || !strings.Contains(starts[0], e.project) || strings.Contains(starts[0], "PROJECT RULES") || strings.Contains(starts[0], "delegate") {
+	prompt := starts[0]
+	if e.id == harness.Codex {
+		// Codex records JSON-RPC parameters, including escaped Windows paths.
+		_, params, ok := strings.Cut(prompt, "thread/start ")
+		var start struct{ DeveloperInstructions string }
+		if !ok || json.Unmarshal([]byte(params), &start) != nil {
+			t.Fatalf("invalid Codex thread start: %q", prompt)
+		}
+		prompt = start.DeveloperInstructions
+	}
+	if strings.Contains(starts[0], "TEAM RULES") || !strings.Contains(prompt, e.project) || strings.Contains(starts[0], "PROJECT RULES") || strings.Contains(starts[0], "delegate") {
 		t.Fatalf("system prompt: %q", starts[0])
 	}
 	if got := roles(s); got != "system user assistant user assistant user assistant" {
@@ -554,6 +565,7 @@ func errandIsDoneByTheHarness(t *testing.T, e *harnessEnv) {
 	git(e.project, "commit", "-qm", "base")
 
 	store := NewL2SessionStore(e.builder, e.builder.WorkDir, nil)
+	t.Cleanup(store.Shutdown)
 	worktrees := errand.NewWorktrees(filepath.Join(e.builder.WorkDir, "worktrees"))
 	worktrees.SetBeforeRemove(e.builder.RT.Harnesses.StopUnder)
 	runner := errand.NewRunner(errand.RunnerOptions{

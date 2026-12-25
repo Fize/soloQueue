@@ -21,17 +21,18 @@ type Pool struct {
 	idle    time.Duration
 	maxIdle int
 
-	mu     sync.Mutex
-	parked map[string]*parked
-	inUse  map[Conversation]string // its working directory
-	closed bool
-	wg     sync.WaitGroup // conversations being closed
+	mu       sync.Mutex
+	sequence uint64 // release order, even when clock readings coincide
+	parked   map[string]*parked
+	inUse    map[Conversation]string // its working directory
+	closed   bool
+	wg       sync.WaitGroup // conversations being closed
 }
 
 type parked struct {
 	conv  Conversation
 	spec  SessionSpec
-	since time.Time
+	order uint64
 	timer *time.Timer
 }
 
@@ -90,14 +91,15 @@ func (p *Pool) Release(key string, conv Conversation, spec SessionSpec) {
 		p.close(conv)
 		return
 	}
-	e := &parked{conv: conv, spec: spec, since: time.Now()}
+	p.sequence++
+	e := &parked{conv: conv, spec: spec, order: p.sequence}
 	e.timer = time.AfterFunc(p.idle, func() { p.evict(key, e) })
 	p.parked[key] = e
 	var oldestKey string
 	var oldest *parked
 	if len(p.parked) > p.maxIdle {
 		for k, candidate := range p.parked {
-			if oldest == nil || candidate.since.Before(oldest.since) {
+			if oldest == nil || candidate.order < oldest.order {
 				oldestKey, oldest = k, candidate
 			}
 		}
