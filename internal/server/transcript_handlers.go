@@ -149,6 +149,7 @@ func (m *Mux) handleSessionTranscript(w http.ResponseWriter, r *http.Request) {
 			RequestID:  observed.RequestID,
 			ToolCallID: observed.ToolCallID,
 			DispatchID: observed.ID,
+			UpdatedAt:  observed.UpdatedAt,
 			Status:     string(observed.Status),
 		})
 	}

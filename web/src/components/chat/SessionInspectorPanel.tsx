@@ -4,7 +4,7 @@ import { SessionChangesPanel } from '@/components/SessionChangesPanel'
 import { SessionPreviewPanel } from '@/components/SessionPreviewPanel'
 import type { InspectorTab } from '@/stores/inspectorStateStore'
 import { useTranslation } from '@/lib/i18n'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { cn } from '@/lib/utils'
 
 export function SessionInspectorPanel({
@@ -14,7 +14,6 @@ export function SessionInspectorPanel({
   projectPathFallback,
   selectedPlan,
   onSelectedPlanChange,
-  agentsPanel,
 }: {
   activeSession: any
   inspectorTab: InspectorTab
@@ -22,8 +21,6 @@ export function SessionInspectorPanel({
   projectPathFallback?: string
   selectedPlan?: string
   onSelectedPlanChange?: (path: string) => void
-  /** Content of the Agents tab, owned by the chat page. */
-  agentsPanel?: ReactNode
 }) {
   const { t } = useTranslation()
   // Sessions whose file panel shows the project checkout instead of the
@@ -100,8 +97,6 @@ export function SessionInspectorPanel({
             selectedPlan={selectedPlan}
             onSelectedPlanChange={onSelectedPlanChange}
           />
-        ) : inspectorTab === 'agents' ? (
-          agentsPanel ?? null
         ) : inspectorTab === 'previews' ? (
           <SessionPreviewPanel key={activeSession.id} sessionId={activeSession.id} />
         ) : (

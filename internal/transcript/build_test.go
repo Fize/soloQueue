@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/memory/timeline"
 )
@@ -83,7 +84,7 @@ func TestBuildOrdersStampedItemsBySequence(t *testing.T) {
 		t.Fatalf("ids = %s", got)
 	}
 	delegate := items[2].Segments[1]
-	if delegate.Result != "all good" || delegate.Done == nil || !*delegate.Done {
+	if delegate.FinishedAt != ts(6) || delegate.Result != "all good" || delegate.Done == nil || !*delegate.Done {
 		t.Fatalf("delegate = %#v", delegate)
 	}
 }
@@ -154,9 +155,9 @@ func TestBuildAppliesDispatchOutcomes(t *testing.T) {
 		msgEvent(ts(0), timeline.MessagePayload{Role: "assistant", RequestID: "r", ItemID: "out:r:0", Seq: 1,
 			ToolCalls: []timeline.ToolCallRec{{ID: "d", Name: "delegate"}}}),
 	}
-	items := Build(events, BuildOptions{Dispatches: []DispatchOutcome{{RequestID: "r", ToolCallID: "d", DispatchID: "x", Status: "failed"}}})
+	items := Build(events, BuildOptions{Dispatches: []DispatchOutcome{{RequestID: "r", ToolCallID: "d", DispatchID: "x", Status: "failed", UpdatedAt: time.Unix(10, 0).UTC()}}})
 	seg := items[0].Segments[0]
-	if seg.Done == nil || !*seg.Done || seg.Error != "failed" || seg.DispatchID != "x" {
+	if seg.Done == nil || !*seg.Done || seg.Error != "failed" || seg.DispatchID != "x" || seg.FinishedAt != "1970-01-01T00:00:10Z" {
 		t.Fatalf("segment = %#v", seg)
 	}
 }

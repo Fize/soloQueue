@@ -40,6 +40,7 @@ export interface TranscriptSegment {
   result?: string
   error?: string
   duration_ms?: number
+  finished_at?: string
   done?: boolean
   dispatch_id?: string
   agent_instance_id?: string

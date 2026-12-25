@@ -12,6 +12,7 @@ import { compactionEventRequests } from "@/lib/transcript/messages";
 import { wsManager } from "@/lib/websocket";
 import {
   PanelRight,
+  X,
   Loader2,
   Activity,
   Bot,
@@ -40,11 +41,10 @@ import { ChatDesignPanel } from "@/components/ChatDesignPanel";
 import { ErrandStatusBar } from "@/components/chat/ErrandStatusBar";
 import { AgentWorkingIndicator } from "@/components/chat/AgentWorkingIndicator";
 import { AgentDock } from "@/components/chat/AgentDock";
-import { AgentsInspector } from "@/components/chat/AgentsInspector";
-import { AgentsDialog } from "@/components/chat/AgentsDialog";
+import { AgentListPopover } from "@/components/chat/AgentListPopover";
+import { AgentDetail, AgentsDialog } from "@/components/chat/AgentsDialog";
 import { DelegationFocusContext, type DelegationReveal } from "@/components/chat/delegationFocus";
 import { useNow, useSessionDelegations } from "@/hooks/useSessionDelegations";
-import { sortDelegations } from "@/lib/delegations";
 import { useStickToBottom } from "@/hooks/useStickToBottom";
 import { useMessageWindow } from "@/hooks/useMessageWindow";
 import { useWorkspaceCapabilities } from "@/hooks/useWorkspaceCapabilities";
@@ -58,7 +58,6 @@ const DEFAULT_INSPECTOR_SNAPSHOT = {
   open: false,
   tab: "files",
   selectedPlan: "",
-  selectedAgent: "",
   panelWidth: 300,
 } as const;
 
@@ -117,16 +116,17 @@ export function ChatPage() {
   );
   const updateInspectorSession = useInspectorStateStore((state) => state.updateSession);
   const inspectorSnapshot = storedInspectorSnapshot ?? DEFAULT_INSPECTOR_SNAPSHOT;
-  const showInspector = inspectorSnapshot.open;
   const inspectorTab = inspectorSnapshot.tab;
 
   const updateInspectorSnapshot = useCallback((patch: Partial<Omit<InspectorSessionState, 'lastActivity'>>) => {
     if (!activeSessionId) return;
     updateInspectorSession(activeSessionId, patch);
   }, [activeSessionId, updateInspectorSession]);
+  const [sideDetail, setSideDetail] = useState<{ key: string; width: number } | null>(null);
   const handleInspectorWidthChange = useCallback((width: number) => {
-    updateInspectorSnapshot({ panelWidth: width });
-  }, [updateInspectorSnapshot]);
+    if (sideDetail) setSideDetail({ ...sideDetail, width });
+    else updateInspectorSnapshot({ panelWidth: width });
+  }, [sideDetail, updateInspectorSnapshot]);
 
   const toggleInspector = (open: boolean) => {
     useRuntimeStore.getState().setInspectorPanelWidth(open ? panelWidth : 0);
@@ -161,7 +161,7 @@ export function ChatPage() {
   } = useResizablePanes(
     designModeActive,
     activeSessionId,
-    inspectorSnapshot.panelWidth,
+    sideDetail?.width ?? inspectorSnapshot.panelWidth,
     handleInspectorWidthChange,
   );
 
@@ -278,14 +278,37 @@ export function ChatPage() {
   const activeDraft = drafts.find((s) => s.id === activeSessionId);
   const hasActiveSession = activeSession != null;
 
+  const delegations = useSessionDelegations(currentMessages);
+  const turnDelegations = useMemo(() => delegations.filter((entry) => entry.currentTurn), [delegations]);
+  const runningDelegations = delegations.filter((entry) => entry.status === "running").length;
+  const offline = connectionStatus !== "connected";
+  const now = useNow(runningDelegations > 0 && !offline);
+
+  // Agent details are temporary. Keep the workspace tab and its mounted content intact.
+  const [dialogAgentKey, setDialogAgentKey] = useState<string | null>(null);
+  const [reveal, setReveal] = useState<DelegationReveal | null>(null);
+  const [detailSession, setDetailSession] = useState(activeSessionId);
+  const canOpenSide = hasActiveSession && !designModeActive && workspaceCapabilities.workspace !== "phone";
+  const sideAgent = canOpenSide && sideDetail ? delegations.find(entry => entry.key === sideDetail.key) : undefined;
+  const dialogAgent = dialogAgentKey ? delegations.find(entry => entry.key === dialogAgentKey) : undefined;
+  if (detailSession !== activeSessionId) {
+    setDetailSession(activeSessionId);
+    setDialogAgentKey(null);
+    setSideDetail(null);
+    setReveal(null);
+  } else if (sideDetail && !sideAgent) {
+    setSideDetail(null);
+  }
+  const showInspector = inspectorSnapshot.open || !!sideAgent;
   const panelOpen = Boolean((showInspector && activeSession) || designModeActive);
   // The panel stays mounted while its width animates to 0; the content unmounts
   // after the 300ms transition so polling panels stop fetching.
-  const [panelContentAlive, setPanelContentAlive] = useState(panelOpen);
+  const workspaceOpen = designModeActive || (hasActiveSession && inspectorSnapshot.open);
+  const [panelContentAlive, setPanelContentAlive] = useState(workspaceOpen);
   useEffect(() => {
-    const t = setTimeout(() => setPanelContentAlive(panelOpen), panelOpen ? 0 : 320);
+    const t = setTimeout(() => setPanelContentAlive(workspaceOpen), workspaceOpen ? 0 : 320);
     return () => clearTimeout(t);
-  }, [panelOpen]);
+  }, [workspaceOpen]);
   const activeGroup = activeSession?.group ?? null;
   const activeProjectPath = activeSession?.project_path ?? null;
   const isL1Session = activeSessionId === "l1";
@@ -494,38 +517,6 @@ export function ChatPage() {
   const requestContextUsed = effectiveRequestRuntime?.ctxwin_used ?? sessionRuntime?.ctxwin_used ?? activeSession?.ctxwin_used ?? 0;
   const requestContextLimit = effectiveRequestRuntime?.ctxwin_limit ?? sessionRuntime?.ctxwin_limit ?? activeSession?.ctxwin_limit ?? 0;
 
-  // Delegated agents: the dock above the composer, the inspector's Agents tab,
-  // and a dialog where the session has no inspector.
-  const delegations = useSessionDelegations(finalMessages);
-  const turnDelegations = useMemo(() => delegations.filter((entry) => entry.currentTurn), [delegations]);
-  const runningDelegations = delegations.filter((entry) => entry.status === "running").length;
-  const offline = connectionStatus !== "connected";
-  const now = useNow(runningDelegations > 0 && !offline);
-  // Same condition the inspector itself renders under; elsewhere a dialog shows the agent.
-  const inspectorAvailable = hasActiveSession && !designModeActive;
-  const agentsTabShown = panelOpen && !designModeActive && inspectorTab === "agents";
-  const [dialogAgentKey, setDialogAgentKey] = useState<string | null>(null);
-  const [reveal, setReveal] = useState<DelegationReveal | null>(null);
-
-  const showAgentsTab = useCallback((patch: Partial<Omit<InspectorSessionState, "lastActivity">>) => {
-    useRuntimeStore.getState().setInspectorPanelWidth(panelWidth);
-    updateInspectorSnapshot({ open: true, tab: "agents", ...patch });
-  }, [panelWidth, updateInspectorSnapshot]);
-
-  const openAgent = useCallback((key: string) => {
-    if (inspectorAvailable) showAgentsTab({ selectedAgent: key });
-    else setDialogAgentKey(key);
-  }, [inspectorAvailable, showAgentsTab, setDialogAgentKey]);
-
-  const openAgentsPanel = useCallback(() => {
-    if (inspectorAvailable) {
-      showAgentsTab({});
-      return;
-    }
-    const first = sortDelegations(turnDelegations.length > 0 ? turnDelegations : delegations)[0];
-    if (first) setDialogAgentKey(first.key);
-  }, [inspectorAvailable, showAgentsTab, turnDelegations, delegations, setDialogAgentKey]);
-
   const locateAgent = useCallback((key: string) => {
     setDialogAgentKey(null);
     // The card may sit in a not-yet-mounted older message or a collapsed group.
@@ -546,7 +537,7 @@ export function ChatPage() {
     requestAnimationFrame(attempt);
   }, [includeAll, detachFollow, t, setDialogAgentKey, setReveal]);
 
-  const delegationFocus = useMemo(() => ({ open: openAgent, reveal }), [openAgent, reveal]);
+  const delegationFocus = useMemo(() => ({ open: setDialogAgentKey, reveal }), [setDialogAgentKey, reveal]);
 
   // A narrow inspector shows only the active tab's label; the others keep their icon and tooltip.
   const compactInspectorTabs = panelWidth < 420;
@@ -843,22 +834,23 @@ export function ChatPage() {
               )}
             </div>
             <div className="flex items-center gap-2">
-              {delegations.length > 0 && !agentsTabShown && (
-                <button
-                  type="button"
-                  onClick={openAgentsPanel}
-                  className="relative flex items-center gap-1 p-1.5 rounded-md hover:bg-foreground/5 transition-all cursor-pointer text-muted-foreground"
-                  title={t("chat.agents.open")}
-                  aria-label={t("chat.agents.open")}
-                  data-testid="agents-header-button"
-                >
-                  <Users className="h-4 w-4" />
-                  {runningDelegations > 0 && (
-                    <span className="min-w-4 rounded-full bg-signal/15 px-1 text-[10px] font-medium tabular-nums text-signal">
-                      {runningDelegations}
-                    </span>
-                  )}
-                </button>
+              {delegations.length > 0 && (
+                <AgentListPopover key={activeSessionId} history entries={delegations} onOpen={setDialogAgentKey} now={now} offline={offline}>
+                  <button
+                    type="button"
+                    className="relative flex items-center gap-1 p-1.5 rounded-md hover:bg-foreground/5 transition-all cursor-pointer text-muted-foreground"
+                    title={t("chat.agents.open")}
+                    aria-label={t("chat.agents.open")}
+                    data-testid="agents-header-button"
+                  >
+                    <Users className="h-4 w-4" />
+                    {runningDelegations > 0 && (
+                      <span className="min-w-4 rounded-full bg-signal/15 px-1 text-[10px] font-medium tabular-nums text-signal">
+                        {runningDelegations}
+                      </span>
+                    )}
+                  </button>
+                </AgentListPopover>
               )}
               {!showInspector && !designModeActive && (
                 <button
@@ -888,6 +880,22 @@ export function ChatPage() {
                   <span className="text-xs font-bold text-foreground font-mono">DESIGN PREVIEW</span>
                 </div>
               </div>
+            ) : sideAgent ? (
+              <>
+                <span className="truncate text-xs font-semibold" title={sideAgent.label}>{sideAgent.label}</span>
+                <button
+                  type="button"
+                  className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label={t("chat.agents.closeSide")}
+                  title={t("chat.agents.closeSide")}
+                  onClick={() => {
+                    setSideDetail(null);
+                    useRuntimeStore.getState().setInspectorPanelWidth(inspectorSnapshot.open ? inspectorSnapshot.panelWidth : 0);
+                  }}
+                >
+                  <X className="size-4" />
+                </button>
+              </>
             ) : (
               <>
                 <div className="flex items-center gap-1">
@@ -943,26 +951,6 @@ export function ChatPage() {
                     >
                       <FileText className="h-3.5 w-3.5" />
                       {tabLabel("plan", "Plan")}
-                    </button>
-                  )}
-                  {(delegations.length > 0 || inspectorTab === "agents") && (
-                    <button
-                      onClick={() => updateInspectorSnapshot({ tab: "agents" })}
-                      title={t("chat.agents.tab")}
-                      className={cn(
-                        "flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
-                        inspectorTab === "agents"
-                          ? "bg-primary/10 text-primary"
-                          : "text-muted-foreground hover:text-foreground hover:bg-foreground/5",
-                      )}
-                    >
-                      <Users className="h-3.5 w-3.5" />
-                      {tabLabel("agents", t("chat.agents.tab"))}
-                      {runningDelegations > 0 && (
-                        <span className="min-w-4 rounded-full bg-signal/15 px-1 text-[10px] tabular-nums text-signal">
-                          {runningDelegations}
-                        </span>
-                      )}
                     </button>
                   )}
                 </div>
@@ -1120,10 +1108,10 @@ export function ChatPage() {
                 <div className="chat-composer px-6" data-chat-composer>
                   <div className="mx-auto w-full px-8" style={{ maxWidth: messageMaxWidth }}>
                     <AgentDock
-                      entries={turnDelegations}
-                      selectedKey={agentsTabShown ? inspectorSnapshot.selectedAgent : dialogAgentKey ?? undefined}
-                      onOpen={openAgent}
-                      onOpenAll={openAgentsPanel}
+                      key={activeSessionId}
+                      entries={delegations}
+                      selectedKey={dialogAgentKey ?? sideAgent?.key}
+                      onOpen={setDialogAgentKey}
                       onLocate={locateAgent}
                       now={now}
                       offline={offline}
@@ -1202,24 +1190,25 @@ export function ChatPage() {
                   onDesignContextChange={(ctx) => { designContextRef.current = ctx; }}
                 />
               ) : (
-                <SessionInspectorPanel
-                  activeSession={activeSession}
-                  inspectorTab={inspectorTab}
-                  panelWidth={panelWidth}
-                  projectPathFallback={selectedProjectPath || undefined}
-                  selectedPlan={inspectorSnapshot.selectedPlan}
-                  onSelectedPlanChange={(path) => updateInspectorSnapshot({ selectedPlan: path })}
-                  agentsPanel={activeSessionId ? (
-                    <AgentsInspector
-                      sessionId={activeSessionId}
-                      entries={delegations}
-                      selectedKey={inspectorSnapshot.selectedAgent}
-                      onSelect={(key) => updateInspectorSnapshot({ selectedAgent: key })}
-                      onLocate={locateAgent}
-                      now={now}
-                    />
-                  ) : null}
-                />
+                <>
+                  {sideAgent && (
+                    <div className="flex h-full flex-col gap-3 p-3">
+                      <AgentDetail entry={sideAgent} sessionId={activeSessionId} onLocate={locateAgent} now={now} offline={offline} />
+                    </div>
+                  )}
+                  {(workspaceOpen || panelContentAlive) && (
+                    <div className="h-full" hidden={!!sideAgent}>
+                      <SessionInspectorPanel
+                        activeSession={activeSession}
+                        inspectorTab={inspectorTab}
+                        panelWidth={panelWidth}
+                        projectPathFallback={selectedProjectPath || undefined}
+                        selectedPlan={inspectorSnapshot.selectedPlan}
+                        onSelectedPlanChange={(path) => updateInspectorSnapshot({ selectedPlan: path })}
+                      />
+                    </div>
+                  )}
+                </>
               ))}
             </div>
           </div>
@@ -1227,9 +1216,13 @@ export function ChatPage() {
       </div>
       <AgentsDialog
         sessionId={activeSessionId}
-        entries={delegations}
-        selectedKey={dialogAgentKey}
-        onSelect={setDialogAgentKey}
+        entry={dialogAgent}
+        offline={offline}
+        onSide={canOpenSide ? (key) => {
+          setSideDetail({ key, width: panelWidth });
+          setDialogAgentKey(null);
+          useRuntimeStore.getState().setInspectorPanelWidth(panelWidth);
+        } : undefined}
         onClose={() => setDialogAgentKey(null)}
         onLocate={locateAgent}
         now={now}

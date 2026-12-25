@@ -21,6 +21,7 @@ type DispatchOutcome struct {
 	ToolCallID string
 	DispatchID string
 	Status     string
+	UpdatedAt  time.Time
 }
 
 // BuildOptions customizes Build.
@@ -228,6 +229,7 @@ func Build(events []timeline.Event, opts BuildOptions) []Item {
 					}
 					b.updateCall(call, func(seg *Segment) {
 						seg.Result = result
+						seg.FinishedAt = ts
 						seg.Done = boolPtr(true)
 					})
 				}
@@ -256,6 +258,7 @@ func Build(events []timeline.Event, opts BuildOptions) []Item {
 						return
 					}
 					seg.Result = content
+					seg.FinishedAt = ts
 					seg.Done = boolPtr(true)
 				})
 				break
@@ -276,6 +279,9 @@ func Build(events []timeline.Event, opts BuildOptions) []Item {
 			b.updateCall(call, func(seg *Segment) {
 				seg.Done = boolPtr(true)
 				seg.DispatchID = dispatchID
+				if seg.FinishedAt == "" && !outcome.UpdatedAt.IsZero() {
+					seg.FinishedAt = outcome.UpdatedAt.Format(time.RFC3339Nano)
+				}
 				if status != "completed" {
 					seg.Error = status
 				}

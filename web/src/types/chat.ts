@@ -274,6 +274,8 @@ export type ChatSegment =
       result?: string;
       error?: string;
       durationMs?: number;
+      finishedAt?: string;
+      iterationId?: string;
       done: boolean;
       agentInstanceId?: string;
       dispatchId?: string;

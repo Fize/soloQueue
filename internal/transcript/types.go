@@ -86,6 +86,7 @@ type Segment struct {
 	Result          string `json:"result,omitempty"`
 	Error           string `json:"error,omitempty"`
 	DurationMS      int64  `json:"duration_ms,omitempty"`
+	FinishedAt      string `json:"finished_at,omitempty"`
 	Done            *bool  `json:"done,omitempty"`
 	DispatchID      string `json:"dispatch_id,omitempty"`
 	AgentInstanceID string `json:"agent_instance_id,omitempty"`

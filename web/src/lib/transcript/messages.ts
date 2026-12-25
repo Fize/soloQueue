@@ -50,6 +50,7 @@ export function toChatSegment(segment: TranscriptSegment): ChatSegment {
         result: segment.result || undefined,
         error: segment.error || undefined,
         durationMs: segment.duration_ms || undefined,
+        finishedAt: segment.finished_at,
         done: segment.done ?? true,
         agentInstanceId: segment.agent_instance_id || undefined,
         dispatchId: segment.dispatch_id || undefined,
@@ -112,7 +113,12 @@ function iterationSpeed(item: TranscriptItem): IterationSpeed | undefined {
  * so the work is not invisible.
  */
 function itemSegments(item: TranscriptItem): ChatSegment[] {
-  const segments = item.segments.map(toChatSegment)
+  // A single chat bubble can contain several independent model iterations.
+  const segments = item.segments.map((raw) => {
+    const segment = toChatSegment(raw)
+    if (segment.type === 'tool_call') segment.iterationId = item.id
+    return segment
+  })
   const tokens = item.metrics?.reasoning_tokens
   if (!tokens) return segments
   for (let i = segments.length - 1; i >= 0; i--) {

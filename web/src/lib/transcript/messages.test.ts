@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TranscriptFrame, TranscriptSnapshot } from '@/types'
 import { applyFrames, fromSnapshot, type TranscriptState } from './reducer'
+import { collectDelegations } from '../delegations'
 import { buildMessages, type LocalInput, type MessageCache } from './messages'
 
 const EPOCH = 'e1'
@@ -36,6 +37,23 @@ const layout = (state: TranscriptState, local: LocalInput[] = []) =>
   )
 
 describe('transcript messages', () => {
+  it('keeps parallel calls together and separates successive batches in a single bubble', () => {
+    const state = run(start(), [
+      frame('tool_started', { request_id: 'r', item_id: 'out:r:0', call_id: 'a', name: 'delegate_x' }),
+      frame('tool_started', { request_id: 'r', item_id: 'out:r:0', call_id: 'b', name: 'delegate_y' }),
+      frame('dispatch_terminal', { request_id: 'r', call_id: 'a', dispatch_id: 'one' }),
+      frame('tool_finished', { request_id: 'r', call_id: 'a', result: 'ok' }),
+      frame('tool_finished', { request_id: 'r', call_id: 'b', result: 'ok' }),
+      frame('tool_started', { request_id: 'r', item_id: 'out:r:1', call_id: 'c', name: 'delegate_x' }),
+    ])
+    const { messages } = render(state)
+    expect(messages).toHaveLength(1)
+    const entries = collectDelegations(messages)
+    expect(entries.map(entry => entry.batchId)).toEqual(['out:r:0', 'out:r:0', 'out:r:1'])
+    expect(entries[0].finishedAt).toBe(Date.parse('2026-01-01T00:00:03Z'))
+    expect(entries[1].finishedAt).toBe(Date.parse('2026-01-01T00:00:05Z'))
+  })
+
   it('keeps a reply under its question when a follow-up is sent before the first token', () => {
     // Q1 commits, Q2 is queued while Q1 routes, Q1's reply streams, Q2 is drained.
     let state = start()

@@ -4,7 +4,7 @@ type ToolCallSegment = Extract<ChatSegment, { type: 'tool_call' }>
 
 export type DelegationStatus = 'running' | 'done' | 'failed' | 'cancelled'
 
-/** One delegation made by the session's leader, as shown by the Agent Dock and Agents inspector. */
+/** One delegation made by the session's leader, as shown by the agent dock and history. */
 export interface DelegationEntry {
   /** Stable identity: the dispatch when known, else the tool call. Matches `data-delegation-key` on the card. */
   key: string
@@ -13,6 +13,9 @@ export interface DelegationEntry {
   agentInstanceId?: string
   requestId?: string
   messageId: string
+  /** Model iteration, or a consecutive delegation group for legacy messages. */
+  batchId: string
+  finishedAt?: number
   /** Target agent or team, display form. */
   name: string
   /** `name`, plus `#n` when the same target was delegated more than once in the session. */
@@ -101,8 +104,13 @@ export function collectDelegations(messages: ChatMessage[]): DelegationEntry[] {
   const seen = new Set<string>()
   messages.forEach((message, index) => {
     if (message.role !== 'assistant') return
+    let batchId = ''
     for (const segment of message.segments) {
-      if (!isDelegationToolCall(segment)) continue
+      if (!isDelegationToolCall(segment)) {
+        batchId = ''
+        continue
+      }
+      batchId ||= JSON.stringify([message.id, segment.callId])
       const key = delegationKey(segment)
       if (!key || seen.has(key)) continue
       seen.add(key)
@@ -113,6 +121,8 @@ export function collectDelegations(messages: ChatMessage[]): DelegationEntry[] {
         agentInstanceId: segment.agentInstanceId,
         requestId: message.requestId,
         messageId: message.id,
+        batchId: segment.iterationId ?? batchId,
+        finishedAt: segment.finishedAt ? Date.parse(segment.finishedAt) : undefined,
         name: delegationTargetName(segment.name, segment.args),
         label: '',
         task: delegationTask(segment.args),
@@ -138,13 +148,13 @@ export function collectDelegations(messages: ChatMessage[]): DelegationEntry[] {
   return entries
 }
 
-const STATUS_RANK: Record<DelegationStatus, number> = { running: 0, failed: 1, cancelled: 1, done: 2 }
+const STATUS_RANK: Record<DelegationStatus, number> = { running: 0, failed: 1, cancelled: 2, done: 3 }
 
 /**
  * Running first in the order they started (stable while timers tick), then
- * failed or cancelled, then finished — newest first within those groups.
+ * failed, then cancelled, then finished — newest first within those groups.
  */
-export function sortDelegations(entries: DelegationEntry[]): DelegationEntry[] {
+export function sortDelegations<T extends DelegationEntry>(entries: T[]): T[] {
   return [...entries].sort((a, b) => {
     const rank = STATUS_RANK[a.status] - STATUS_RANK[b.status]
     if (rank !== 0) return rank

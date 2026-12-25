@@ -340,13 +340,16 @@ func (v *View) Apply(f Frame) []string {
 			seg.Result = f.Result
 			seg.Error = f.Error
 			seg.DurationMS = f.DurationMS
+			if seg.FinishedAt == "" {
+				seg.FinishedAt = f.TS
+			}
 			seg.Done = boolPtr(true)
 			item.LastSeq = f.Seq
 			return nil
 		}
 		item.Segments = append(item.Segments, Segment{
 			Type: SegmentToolCall, CallID: f.CallID, Name: f.Name,
-			Result: f.Result, Error: f.Error, DurationMS: f.DurationMS, Done: boolPtr(true),
+			Result: f.Result, Error: f.Error, DurationMS: f.DurationMS, FinishedAt: f.TS, Done: boolPtr(true),
 		})
 		v.calls[callKey(item.RequestID, f.CallID)] = item.ID
 		item.LastSeq = f.Seq
@@ -377,6 +380,9 @@ func (v *View) Apply(f Frame) []string {
 				continue
 			}
 			seg.DispatchID = f.DispatchID
+			if seg.FinishedAt == "" {
+				seg.FinishedAt = f.TS
+			}
 			seg.Done = boolPtr(true)
 			if f.Error != "" {
 				seg.Error = f.Error

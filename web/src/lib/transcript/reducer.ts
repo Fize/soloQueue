@@ -332,6 +332,7 @@ function applyFrame(draft: Draft, frame: TranscriptFrame) {
         result: frame.result,
         error: frame.error,
         duration_ms: frame.duration_ms,
+        finished_at: item.segments[index]?.finished_at || frame.ts,
         done: true,
       }
       const segments = [...item.segments]
@@ -383,6 +384,7 @@ function applyFrame(draft: Draft, frame: TranscriptFrame) {
           dispatch_id: frame.dispatch_id,
           agent_instance_id: segment.agent_instance_id || frame.agent_instance_id,
           done: true,
+          finished_at: segment.finished_at || frame.ts,
           error: frame.error ? frame.error : segment.error,
         }
       })

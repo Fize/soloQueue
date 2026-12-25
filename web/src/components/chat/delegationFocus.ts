@@ -7,7 +7,7 @@ export interface DelegationReveal {
 }
 
 export interface DelegationFocus {
-  /** Show this delegation's live stream (Agents inspector, or a dialog where there is none). */
+  /** Show this delegation's details in the session dialog. */
   open: (key: string) => void
   /** The card the user asked to locate; its group expands and the card is highlighted. */
   reveal: DelegationReveal | null

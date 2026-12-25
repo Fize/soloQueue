@@ -78,7 +78,7 @@ describe('transcript reducer', () => {
     expect(first.segments).toEqual([
       { type: 'thinking', text: 'think more' },
       { type: 'content', text: 'answer' },
-      { type: 'tool_call', call_id: 'c1', name: 'echo', args: '{}', done: true, result: 'ok', error: undefined, duration_ms: undefined },
+      { type: 'tool_call', call_id: 'c1', name: 'echo', args: '{}', done: true, result: 'ok', error: undefined, duration_ms: undefined, finished_at: '2026-01-01T00:00:08Z' },
     ])
     expect(first.done).toBe(true)
     expect(state.pending).toEqual({})
@@ -147,7 +147,7 @@ describe('transcript reducer', () => {
     const next = apply(state, [
       frame(11, 'dispatch_terminal', { request_id: 'r', call_id: 'd1', dispatch_id: 'x', error: 'failed' }),
     ])
-    expect(next.items['out:r:0'].segments[0]).toMatchObject({ done: true, dispatch_id: 'x', error: 'failed' })
+    expect(next.items['out:r:0'].segments[0]).toMatchObject({ done: true, dispatch_id: 'x', error: 'failed', finished_at: '2026-01-01T00:00:11Z' })
   })
 
   it('merges older pages without replacing live copies', () => {

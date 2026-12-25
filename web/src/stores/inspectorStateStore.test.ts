@@ -7,7 +7,6 @@ import {
   INSPECTOR_STATE_STORAGE_KEY,
   INSPECTOR_STATE_TTL_MS,
   INSPECTOR_RELATIVE_PATH_MAX_LENGTH,
-  INSPECTOR_SELECTED_AGENT_MAX_LENGTH,
   useInspectorStateStore,
 } from './inspectorStateStore'
 
@@ -240,7 +239,6 @@ describe('inspectorStateStore', () => {
       open: true,
       tab: 'plan',
       selectedPlan: '',
-      selectedAgent: '',
       panelWidth: 300,
       projectPath: '/work/one',
       expandedDirectories: [],
@@ -253,7 +251,7 @@ describe('inspectorStateStore', () => {
     })
   })
 
-  it('keeps the Agents tab and its selection, and fills the selection for older snapshots', () => {
+  it('retires the Agents tab while preserving workspace state', () => {
     const now = Date.now()
     localStorage.setItem(
       INSPECTOR_STATE_STORAGE_KEY,
@@ -281,29 +279,15 @@ describe('inspectorStateStore', () => {
             selectedFile: null,
             lastActivity: now,
           },
-          oversized: {
-            open: true,
-            tab: 'agents',
-            selectedPlan: '',
-            selectedAgent: 'x'.repeat(INSPECTOR_SELECTED_AGENT_MAX_LENGTH + 1),
-            panelWidth: 300,
-            projectPath: '',
-            expandedDirectories: [],
-            selectedFile: null,
-            lastActivity: now,
-          },
         },
       }),
     )
 
     useInspectorStateStore.getState().hydrate()
     const sessions = useInspectorStateStore.getState().sessions
-    expect(sessions.legacy.selectedAgent).toBe('')
-    expect(sessions.agents).toMatchObject({ tab: 'agents', selectedAgent: 'dlg_7' })
-    expect(sessions.oversized).toMatchObject({ tab: 'agents', selectedAgent: '' })
-
-    useInspectorStateStore.getState().updateSession('agents', { selectedAgent: 'call_9' })
-    expect(useInspectorStateStore.getState().sessions.agents.selectedAgent).toBe('call_9')
+    expect(sessions.legacy).toMatchObject({ open: true, tab: 'files' })
+    expect(sessions.agents).toMatchObject({ open: false, tab: 'files', panelWidth: 300 })
+    expect(sessions.agents).not.toHaveProperty('selectedAgent')
   })
 
   it('clamps panel widths before updating persisted state', () => {

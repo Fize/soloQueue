@@ -1,97 +1,95 @@
-import { Crosshair } from 'lucide-react'
+import { Crosshair, PanelRightOpen } from 'lucide-react'
 import { useTranslation } from '@/lib/i18n'
-import { cn } from '@/lib/utils'
-import { sortDelegations } from '@/lib/delegations'
 import type { LiveDelegation } from '@/hooks/useSessionDelegations'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { DelegationTaskDetails } from '@/components/DelegationCard'
 import { AgentEngine } from './AgentEngine'
 import { DelegationStreamPane } from './DelegationStreamPane'
 import { DelegationStatusDot, delegationTimeText } from './delegationBits'
 
-/**
- * Where the session has no inspector to show agents in (general chat, design
- * mode, phone width), one dialog shows the selected agent's stream and a
- * switcher across the other agents of the same turn.
- */
-export function AgentsDialog({
-  sessionId,
-  entries,
-  selectedKey,
-  onSelect,
-  onClose,
-  onLocate,
-  now,
-}: {
+interface DetailProps {
   sessionId?: string | null
-  entries: LiveDelegation[]
-  selectedKey: string | null
-  onSelect: (key: string) => void
-  onClose: () => void
+  entry: LiveDelegation
   onLocate: (key: string) => void
   now: number
+  offline: boolean
+  onSide?: (key: string) => void
+}
+
+export function AgentDetail({ sessionId, entry, onLocate, now, offline, onSide }: DetailProps) {
+  const { t } = useTranslation()
+  const running = entry.status === 'running'
+  const time = delegationTimeText(entry, now)
+  const action = 'flex h-7 items-center gap-1 rounded-md px-2 hover:bg-muted hover:text-foreground'
+  return (
+    <>
+      <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs text-muted-foreground">
+        <span className="mr-auto flex items-center gap-1.5 tabular-nums" role="status">
+          <DelegationStatusDot
+            status={entry.status}
+            pending={running && (offline || entry.startedAt == null)}
+          />
+          {t('common.' + entry.status)}
+          {time && ' · ' + time}
+          {running && offline && ' · ' + t('chat.agents.offline')}
+        </span>
+        <button type="button" onClick={() => onLocate(entry.key)} className={action}>
+          <Crosshair className="size-3.5" />
+          {t('chat.agents.locate')}
+        </button>
+        {onSide && (
+          <button type="button" onClick={() => onSide(entry.key)} className={action}>
+            <PanelRightOpen className="size-3.5" />
+            {t('chat.agents.side')}
+          </button>
+        )}
+      </div>
+      <DelegationTaskDetails key={'task-' + entry.key} task={entry.task} />
+      <DelegationStreamPane
+        key={entry.key}
+        sessionId={sessionId}
+        requestId={entry.requestId}
+        callId={entry.callId}
+        dispatchId={entry.dispatchId}
+        agentInstanceId={entry.agentInstanceId}
+        running={running}
+        result={entry.result}
+        error={entry.error}
+      />
+    </>
+  )
+}
+
+export function AgentsDialog({
+  entry,
+  onClose,
+  ...props
+}: Omit<DetailProps, 'entry'> & {
+  entry?: LiveDelegation
+  onClose: () => void
 }) {
   const { t } = useTranslation()
-  const selected = selectedKey ? entries.find((entry) => entry.key === selectedKey) : undefined
-  const peers = selected
-    ? (sortDelegations(entries.filter((entry) => entry.currentTurn === selected.currentTurn)) as LiveDelegation[])
-    : []
-
   return (
-    <Dialog open={!!selected} onOpenChange={(open) => !open && onClose()}>
-      {selected && (
-        <DialogContent size="xl" className="max-h-[85vh] flex flex-col overflow-hidden">
+    <Dialog open={!!entry} onOpenChange={(open) => !open && onClose()}>
+      {entry && (
+        <DialogContent
+          size="xl"
+          className="flex max-h-[85vh] flex-col gap-3 overflow-hidden sm:max-h-[85vh]"
+        >
           <DialogHeader className="shrink-0 pr-8">
-            <DialogTitle>{selected.label}<AgentEngine instanceId={selected.agentInstanceId} /></DialogTitle>
-            <DialogDescription className="min-w-0 truncate">
-              {(selected.task || selected.label).replace(/\s+/g, ' ')}
-            </DialogDescription>
+            <DialogTitle className="truncate">
+              {entry.label}
+              <AgentEngine instanceId={entry.agentInstanceId} />
+            </DialogTitle>
+            <DialogDescription className="sr-only">{t('chat.agents.dockLabel')}</DialogDescription>
           </DialogHeader>
-          {peers.length > 1 && (
-            <div className="flex shrink-0 gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label={t('chat.agents.dockLabel')}>
-              {peers.map((entry) => (
-                <button
-                  key={entry.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={entry.key === selected.key}
-                  onClick={() => onSelect(entry.key)}
-                  className={cn(
-                    'flex h-7 max-w-[160px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition-colors',
-                    entry.key === selected.key ? 'border-signal/50 bg-signal/10' : 'border-border/40 hover:bg-muted/60',
-                  )}
-                >
-                  <DelegationStatusDot status={entry.status} pending={entry.status === 'running' && entry.startedAt == null} />
-                  <span className="min-w-0 truncate font-medium">{entry.label}</span>
-                  <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{delegationTimeText(entry, now)}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="flex shrink-0 items-start gap-2">
-            <div className="min-w-0 flex-1 empty:hidden">
-              <DelegationTaskDetails task={selected.task} />
-            </div>
-            <button
-              type="button"
-              onClick={() => onLocate(selected.key)}
-              className="ml-auto flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
-            >
-              <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
-              {t('chat.agents.locate')}
-            </button>
-          </div>
-          <DelegationStreamPane
-            key={selected.key}
-            sessionId={sessionId}
-            requestId={selected.requestId}
-            callId={selected.callId}
-            dispatchId={selected.dispatchId}
-            agentInstanceId={selected.agentInstanceId}
-            running={selected.status === 'running'}
-            result={selected.result}
-            error={selected.error}
-          />
+          <AgentDetail entry={entry} {...props} />
         </DialogContent>
       )}
     </Dialog>

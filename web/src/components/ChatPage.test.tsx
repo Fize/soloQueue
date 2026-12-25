@@ -1,5 +1,7 @@
+import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatMessage } from "@/types";
 import { ChatPage } from "./ChatPage";
 import { useInspectorStateStore } from "@/stores/inspectorStateStore";
 
@@ -52,7 +54,7 @@ let routeSessionId = "channel-l2";
 
 const chatStoreState = {
   activeSessionId: "channel-l2",
-  messages: { "channel-l2": [] },
+  messages: { "channel-l2": [] as ChatMessage[] },
   streamingSessions: {},
   systemCommandSessions: {},
   delegatingSessions: {},
@@ -278,7 +280,75 @@ beforeEach(() => {
   setViewport(1024, 768);
 });
 
+vi.mock("./chat/DelegationStreamPane", () => ({
+  DelegationStreamPane: ({ callId }: { callId: string }) => <div data-testid="detail">{callId}</div>,
+}));
+
+function delegatedMessage(id: string, finishedAt = new Date().toISOString()): ChatMessage {
+  return {
+    id, role: "assistant", timestamp: "",
+    segments: [{ type: "tool_call", callId: id, name: "delegate_" + id, args: "{}", done: true, finishedAt }],
+  };
+}
+
 describe("ChatPage", () => {
+  it("returns focus to the dock when dismissing a detail opened through the list", async () => {
+    const user = userEvent.setup();
+    chatStoreState.messages["channel-l2"] = [{ ...delegatedMessage("first"), segments: [...delegatedMessage("first").segments, ...delegatedMessage("second").segments] }];
+    render(<ChatPage />);
+    const dock = screen.getByTestId("agent-dock");
+    await user.click(dock);
+    await user.click(await screen.findByText("first"));
+    expect(screen.getByTestId("detail")).toHaveTextContent("first");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("detail")).toBeNull());
+    await waitFor(() => expect(dock).toHaveFocus());
+  });
+
+  it("isolates turn details from history and restores the mounted workspace after side reading", async () => {
+    chatStoreState.messages["channel-l2"] = [
+      delegatedMessage("earlier", "2025-01-01T00:00:00Z"),
+      { id: "turn", role: "user", timestamp: "", segments: [] },
+      delegatedMessage("current"),
+    ];
+    useInspectorStateStore.getState().updateSession("channel-l2", { open: true, tab: "previews" });
+    render(<ChatPage />);
+    const panel = screen.getByTestId("inspector-panel");
+    expect(screen.queryByTitle("chat.agents.tab")).toBeNull();
+    fireEvent.click(screen.getByTestId("agents-header-button"));
+    fireEvent.click(await screen.findByText("earlier"));
+    expect(screen.getByTestId("detail")).toHaveTextContent("earlier");
+    fireEvent.click(screen.getByText("common.closeDialog"));
+    fireEvent.click(screen.getByTestId("agent-dock"));
+    expect(screen.getByTestId("detail")).toHaveTextContent("current");
+    expect(panel).toBeVisible();
+    fireEvent.click(screen.getByText("chat.agents.side"));
+    expect(panel).not.toBeVisible();
+    act(() => mocks.resizablePaneArgs.onInspectorWidthChange?.(512));
+    expect(mocks.resizablePaneArgs.inspectorWidth).toBe(512);
+    expect(screen.getByTestId("detail")).toHaveTextContent("current");
+    fireEvent.click(screen.getByLabelText("chat.agents.closeSide"));
+    expect(mocks.resizablePaneArgs.inspectorWidth).toBe(300);
+    expect(screen.getByTestId("inspector-panel")).toBe(panel);
+    expect(panel).toBeVisible();
+    expect(panel).toHaveAttribute("data-tab", "previews");
+  });
+
+  it("does not persist temporary side reading or transfer it across chats", () => {
+    chatStoreState.messages["channel-l2"] = [delegatedMessage("current")];
+    const view = render(<ChatPage />);
+    fireEvent.click(screen.getByTestId("agent-dock"));
+    expect(screen.queryByTestId("inspector-panel")).toBeNull();
+    fireEvent.click(screen.getByText("chat.agents.side"));
+    expect(screen.getByTestId("detail")).toHaveTextContent("current");
+    expect(useInspectorStateStore.getState().sessions["channel-l2"]?.open).toBeFalsy();
+    routeSessionId = chatStoreState.activeSessionId = "channel-other";
+    view.rerender(<ChatPage />);
+    routeSessionId = chatStoreState.activeSessionId = "channel-l2";
+    view.rerender(<ChatPage />);
+    expect(screen.queryByTestId("detail")).toBeNull();
+  });
+
   it("restores inspector open, tab, and selected Plan snapshots per session", async () => {
     let view = render(<ChatPage />);
 
