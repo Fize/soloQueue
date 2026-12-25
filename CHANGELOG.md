@@ -2,27 +2,47 @@
 
 Notable changes are recorded here for each release in English and Simplified Chinese.
 
-## [Unreleased]
+## [0.6.0-rc.2] - 2026-12-25
 
 ### Added
 
-- Team leaders can run chats, delegated tasks and errands on a local Claude Code, Codex or Pi CLI, chosen in the team settings.
+- Team leaders can run chats, delegated tasks and errands on local Claude Code, Codex or Pi CLIs.
+- Experimental ACP support for OpenCode, Antigravity CLI, CodeBuddy Code and custom ACP-compatible CLIs.
+- Configure local engines, check their availability and select models in the Web Console.
+- Teams using local engines can delegate tasks to other teams. Cross-team collaboration can be disabled per team.
+- Start chats without selecting a project from the sidebar.
+
+### Changed
+
+- Active delegations are grouped by batch, with history and details available on demand.
+- Local engines use their own instructions without inheriting the team leader's system prompt.
 
 ### Fixed
 
 - `settings.yaml` is no longer reloaded half-written.
 - Local model and ONNX Runtime downloads retry temporary failures.
 - Agents keep the `Preview` tool after a settings change.
+- Idle CLI sessions are evicted in the correct order on Windows.
 
 ### 新增
 
-- 团队负责人的直聊、委派任务和差事可由本机的 Claude Code、Codex 或 Pi 执行，在团队设置中选择。
+- 团队负责人可使用本机的 Claude Code、Codex 或 Pi 执行直聊、委派任务和差事。
+- 实验性支持 ACP 协议，内置 OpenCode、Antigravity CLI 和 CodeBuddy Code，也可接入其他兼容 ACP 的 CLI。
+- 支持在 Web 控制台配置本地引擎、检测可用性和选择模型。
+- 使用本地引擎的团队支持跨团队委派，可按团队关闭跨团队协作。
+- 支持从侧边栏直接发起不关联项目的对话。
+
+### 变更
+
+- 进行中的委派任务按批次分组，支持按需查看历史记录和任务详情。
+- 本地引擎使用自身的指令，不再继承团队负责人的系统提示词。
 
 ### 修复
 
 - 不再加载只写了一半的 `settings.yaml`。
 - 下载本地模型和 ONNX Runtime 遇到临时故障会自动重试。
 - 修改设置后，Agent 不再失去 `Preview` 工具。
+- 修复 Windows 下空闲 CLI 会话淘汰顺序异常的问题。
 
 ## [0.6.0-rc.1] - 2026-12-23
 
