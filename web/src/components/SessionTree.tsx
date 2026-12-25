@@ -9,6 +9,7 @@ import {
   FolderOpen,
   Folder,
   FolderPlus,
+  MessagesSquare,
   ChevronRight,
   ChevronDown,
   ChevronUp,
@@ -59,15 +60,12 @@ interface TreeData {
   /** False until the team list loaded, so no session is shown as retired early. */
   groupsLoaded: boolean
   projects: Project[]
-  /** False until the project list loaded, so "no projects" never flashes. */
-  projectsLoaded: boolean
 }
 
 const EMPTY_TREE_DATA: TreeData = {
   groupNames: [],
   groupsLoaded: false,
   projects: [],
-  projectsLoaded: false,
 }
 
 interface ProjectBucket {
@@ -144,7 +142,6 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
         projects.status === 'fulfilled'
           ? [...projects.value].sort((a, b) => a.name.localeCompare(b.name))
           : prev.projects,
-      projectsLoaded: projects.status === 'fulfilled' || prev.projectsLoaded,
     }))
   }, [])
 
@@ -189,11 +186,7 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
       project: p,
       sessions: byKey[p.id] || [],
     }))
-    // Sessions outside every known project stay reachable at the bottom; there
-    // is deliberately no way to start a new one here.
-    if (byKey[NO_PROJECT_KEY]?.length) {
-      result.push({ key: NO_PROJECT_KEY, project: null, sessions: byKey[NO_PROJECT_KEY] })
-    }
+    result.unshift({ key: NO_PROJECT_KEY, project: null, sessions: byKey[NO_PROJECT_KEY] ?? [] })
     return result
   }, [allSessions, data.projects, projectKeyFor])
 
@@ -247,7 +240,7 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
   )
 
   const defaultTeamFor = useCallback(
-    (proj: Project) => defaultTeamForProject(proj.path, data.groupNames, sessions),
+    (proj: Project | null) => defaultTeamForProject(proj?.path ?? '', data.groupNames, sessions),
     [data.groupNames, sessions]
   )
 
@@ -338,13 +331,14 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
   )
 
   const handleNewSession = useCallback(
-    (proj: Project) => {
+    (proj: Project | null) => {
       const team = defaultTeamFor(proj)
       if (!team) return
       // No backend call: the session is created when the first message is sent,
       // so an abandoned new chat disappears without leaving anything behind.
-      const draftId = beginDraft(team, proj.path, proj.id)
-      setExpandedProjects((prev) => (prev[proj.id] ? prev : { ...prev, [proj.id]: true }))
+      const draftId = beginDraft(team, proj?.path ?? '', proj?.id)
+      const key = proj?.id ?? NO_PROJECT_KEY
+      setExpandedProjects((prev) => (prev[key] ? prev : { ...prev, [key]: true }))
       navigate(`/chat/${draftId}`)
     },
     [beginDraft, defaultTeamFor, navigate]
@@ -412,22 +406,6 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
       )
     }
 
-    if (buckets.length === 0) {
-      if (!data.projectsLoaded) return null
-      return (
-        <div className="flex flex-col gap-1 pl-3 pr-2 py-2 text-[11px] text-muted-foreground/70">
-          <span>{t('sessionTree.noProjects')}</span>
-          <button
-            type="button"
-            onClick={() => openProjectDialog(null)}
-            className="self-start text-primary hover:underline underline-offset-2 cursor-pointer"
-          >
-            {t('sessionTree.addProject')}
-          </button>
-        </div>
-      )
-    }
-
     const renderSessionRow = (s: ChatSession, showTeam: boolean) => {
       // A deleted team's sessions are history: always say so, so the row
       // explains why the chat can be read but not continued.
@@ -463,13 +441,16 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
           const { key, project, sessions: bucketSessions } = bucket
           const expanded = isProjExp(key)
           const name = project ? project.name : t('sessionTree.noProject')
-          const team = project ? defaultTeamFor(project) : undefined
+          const team = defaultTeamFor(project)
+          const newLabel = project
+            ? t('sessionTree.newInProject', { project: name, team: team || '' })
+            : t('sessionTree.newWithoutProject', { team: team || '' })
           // The team is only worth showing when the project mixes several.
           const showTeam = new Set(bucketSessions.map((s) => s.group)).size > 1
           const visible = bucketSessions.slice(0, VISIBLE_SESSION_COUNT)
           const hidden = bucketSessions.slice(VISIBLE_SESSION_COUNT)
           const listExpanded = expandedSessionLists[key] === true
-          const FolderIcon = expanded ? FolderOpen : Folder
+          const FolderIcon = !project ? MessagesSquare : expanded ? FolderOpen : Folder
 
           return (
             <div key={key} className="space-y-0.5">
@@ -477,9 +458,7 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
               <div
                 className={cn(
                   'group/proj flex items-center gap-2 w-full pl-3 pr-2 py-1 text-xs rounded-md transition-colors hover:bg-muted/20',
-                  project
-                    ? 'text-muted-foreground hover:text-foreground'
-                    : 'text-muted-foreground/60'
+                  'text-muted-foreground hover:text-foreground'
                 )}
               >
                 <button
@@ -500,31 +479,22 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
                   <FolderIcon className="h-3.5 w-3.5 shrink-0 opacity-70" />
                   <span className="flex-1 truncate font-medium">{name}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleNewSession(project)}
+                  disabled={!team}
+                  className="p-0.5 rounded hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground transition-colors cursor-pointer opacity-0 group-hover/proj:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                  title={team ? newLabel : t('sessionTree.noTeams')}
+                  aria-label={newLabel}
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
                 {project && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleNewSession(project)}
-                      disabled={!team}
-                      className="p-0.5 rounded hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground transition-colors cursor-pointer opacity-0 group-hover/proj:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                      title={
-                        team
-                          ? t('sessionTree.newInProject', { project: project.name, team })
-                          : t('sessionTree.noTeams')
-                      }
-                      aria-label={t('sessionTree.newInProject', {
-                        project: project.name,
-                        team: team || '',
-                      })}
-                    >
-                      <Plus className="h-3 w-3" />
-                    </button>
-                    <ProjectActions
-                      project={project}
-                      onEdit={() => openProjectDialog(project)}
-                      onDelete={() => setDeleteTarget(project)}
-                    />
-                  </>
+                  <ProjectActions
+                    project={project}
+                    onEdit={() => openProjectDialog(project)}
+                    onDelete={() => setDeleteTarget(project)}
+                  />
                 )}
               </div>
 

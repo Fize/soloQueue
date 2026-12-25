@@ -529,6 +529,20 @@ describe("ChatPage", () => {
     expect(mocks.chatStreamSend).toHaveBeenCalled();
   });
 
+  it("drops the draft project id when the user clears the project before sending", async () => {
+    const id = "draft:clear-project";
+    routeSessionId = id;
+    chatStoreState.activeSessionId = id;
+    chatStoreState.sessions = [];
+    chatStoreState.drafts = [
+      { id, group: "team", project_path: "/repo", project_id: "repo", draft: true },
+    ];
+    mocks.createL2Session.mockResolvedValueOnce("l2:projectless");
+    render(<ChatPage />);
+    await mocks.chatInputProps.onSend?.("hello", undefined, "team", undefined);
+    expect(mocks.createL2Session).toHaveBeenCalledWith("team", "", null, undefined);
+  });
+
   it("creates the session with the model chosen while it was only a placeholder", async () => {
     const draftId = "draft:model-placeholder";
     routeSessionId = draftId;

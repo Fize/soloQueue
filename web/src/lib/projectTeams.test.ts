@@ -42,6 +42,18 @@ describe('projectTeams', () => {
     expect(defaultTeamForProject('/work/app', [], sessions)).toBeUndefined()
   })
 
+  it('keeps an explicitly projectless shortcut separate from recent projects', () => {
+    const sessions = [
+      session('project', 'eng', '/work/site'),
+      session('old', 'retired'),
+      session('loose', 'research'),
+    ]
+    expect(resolveNewChatContext(null, sessions, ['eng', 'research'], projects)).toEqual({
+      group: 'research',
+      projectPath: '',
+    })
+  })
+
   it('finds the last used known project', () => {
     const sessions = [
       session('s1', 'eng', ''),

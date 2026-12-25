@@ -159,8 +159,11 @@ function App() {
   // cannot be intercepted, so this uses ⌘/Ctrl+Shift+O.
   const navigate = useNavigate()
   const startNewChat = useCallback(async () => {
-    const { sessions, activeSessionId, beginDraft } = useChatStore.getState()
-    const inView = sessions.find((s) => s.id === activeSessionId)?.project_path || ''
+    const { sessions, drafts, activeSessionId, beginDraft } = useChatStore.getState()
+    const active = location.pathname.startsWith('/chat/')
+      ? drafts.find((s) => s.id === activeSessionId) ?? sessions.find((s) => s.id === activeSessionId)
+      : undefined
+    const inView = active?.type === 'l2' ? active.project_path || null : ''
     try {
       const ctx = await fetchNewChatContext(inView, sessions)
       if (!ctx) {
@@ -171,7 +174,7 @@ function App() {
     } catch {
       navigate('/chat')
     }
-  }, [navigate])
+  }, [navigate, location.pathname])
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {

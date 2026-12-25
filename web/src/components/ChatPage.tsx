@@ -581,7 +581,7 @@ export function ChatPage() {
           group,
           projectPath || "",
           activeDraft?.model ?? pendingModel,
-          activeDraft?.project_id,
+          projectPath ? projects.find((p) => pathsMatch(p.path, projectPath))?.id : undefined,
         );
         if (newId) {
           targetSessionId = newId;

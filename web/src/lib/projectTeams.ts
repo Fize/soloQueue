@@ -18,12 +18,12 @@ export function defaultTeamForProject(
   sessions: ChatSession[]
 ): string | undefined {
   if (groupNames.length === 0) return undefined
-  if (projectPath) {
-    for (const s of sessions) {
-      if (s.draft || s.type !== 'l2' || !s.group || !s.project_path) continue
-      if (!pathsMatch(s.project_path, projectPath)) continue
-      if (groupNames.includes(s.group)) return s.group
-    }
+  for (const s of sessions) {
+    if (s.draft || s.type !== 'l2' || !s.group) continue
+    if (projectPath) {
+      if (!s.project_path || !pathsMatch(s.project_path, projectPath)) continue
+    } else if (s.project_id || s.project_path) continue
+    if (groupNames.includes(s.group)) return s.group
   }
   return groupNames[0]
 }
@@ -58,14 +58,15 @@ export interface NewChatContext {
  * project's default team. Returns null when no team exists at all.
  */
 export function resolveNewChatContext(
-  preferredPath: string,
+  preferredPath: string | null,
   sessions: ChatSession[],
   groupNames: string[],
   projects: Project[]
 ): NewChatContext | null {
   if (groupNames.length === 0) return null
   const known = (path: string) => !!path && projects.some((p) => pathsMatch(p.path, path))
-  const projectPath = [preferredPath, lastUsedProjectPath(sessions, projects)].find(known) ?? ''
+  // null explicitly requests a projectless chat. An empty string allows fallback.
+  const projectPath = preferredPath === null ? '' : [preferredPath, lastUsedProjectPath(sessions, projects)].find(known) ?? ''
   return {
     group: defaultTeamForProject(projectPath, groupNames, sessions) ?? groupNames[0],
     projectPath,
@@ -75,7 +76,7 @@ export function resolveNewChatContext(
 
 /** Fetches the team/project lists and resolves a new chat's context. */
 export async function fetchNewChatContext(
-  preferredPath: string,
+  preferredPath: string | null,
   sessions: ChatSession[]
 ): Promise<NewChatContext | null> {
   const [groupNames, projects] = await Promise.all([listL2Groups(), listProjects()])

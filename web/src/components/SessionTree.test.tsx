@@ -110,7 +110,7 @@ describe('SessionTree', () => {
     HTMLElement.prototype.scrollIntoView = vi.fn()
   })
 
-  it('lists projects by name and keeps sessions outside any project in a final bucket', async () => {
+  it('lists projects by name and keeps sessions outside any project in the first bucket', async () => {
     mocks.chatState.sessions = [
       ...mocks.chatState.sessions,
       { id: 'loose-session', type: 'l2', group: 'beta', project_path: '', name: 'Loose chat' },
@@ -118,12 +118,13 @@ describe('SessionTree', () => {
     render(renderTree())
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'app' })).toBeInTheDocument())
-    const order = ['app', 'site', 'sessionTree.noProject'].map((name) =>
+    const order = ['sessionTree.noProject', 'app', 'site'].map((name) =>
       screen.getByRole('button', { name })
     )
     expect(order[0].compareDocumentPosition(order[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(order[1].compareDocumentPosition(order[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // The no-project bucket offers no way to start a new chat there.
+    await userEvent.click(screen.getByRole('button', { name: 'sessionTree.newWithoutProject beta' }))
+    expect(mocks.chatState.beginDraft).toHaveBeenCalledWith('beta', '', undefined)
     expect(screen.getAllByRole('button', { name: /sessionTree\.newInProject/ })).toHaveLength(2)
   })
 
@@ -136,7 +137,7 @@ describe('SessionTree', () => {
     const { container } = render(renderTree())
 
     await waitFor(() => expect(row(container, 'errand-session')).toBeInTheDocument())
-    expect(screen.queryByRole('button', { name: 'sessionTree.noProject' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'sessionTree.noProject' })).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('marks only the chats that are running', async () => {
@@ -267,16 +268,14 @@ describe('SessionTree', () => {
     expect(row(container, 'site-session')?.textContent).not.toContain('alpha')
   })
 
-  it('offers to add a project as the main action when there are none', async () => {
+  it('starts a chat without any registered projects', async () => {
     const user = userEvent.setup()
     mocks.listProjects.mockResolvedValue([])
     mocks.chatState.sessions = []
     render(renderTree())
-    expect(await screen.findByText('sessionTree.noProjects')).toBeInTheDocument()
-    // Header icon + empty-state call to action.
-    const adds = screen.getAllByRole('button', { name: 'sessionTree.addProject' })
-    expect(adds).toHaveLength(2)
-    await user.click(adds[1])
+    await user.click(await screen.findByRole('button', { name: 'sessionTree.newWithoutProject alpha' }))
+    expect(mocks.chatState.beginDraft).toHaveBeenCalledWith('alpha', '', undefined)
+    await user.click(screen.getByRole('button', { name: 'sessionTree.addProject' }))
     expect(await screen.findByText('projects.createProject')).toBeInTheDocument()
   })
 
