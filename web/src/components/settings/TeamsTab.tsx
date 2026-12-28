@@ -20,7 +20,7 @@ import {
 import type { TeamResponse, AgentResponse, HarnessRef, LLMModel, LLMProvider } from '@/types'
 import { AgentModelField, type AgentModelValue } from '@/components/model-select/AgentModelField'
 import { HarnessField } from '@/components/model-select/HarnessField'
-import { harnessLabel } from '@/lib/harness'
+import { harnessLabel, harnessName } from '@/lib/harness'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -428,6 +428,7 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
     effort: editAgent?.reasoning_effort || '',
   }))
   const [harness, setHarness] = useState<HarnessRef | null>(() => editAgent?.harness ?? null)
+  const savedEngine = useRef(editAgent?.harness?.id ?? '')
   const [modelRequired, setModelRequired] = useState(false)
   const [providers, setProviders] = useState<LLMProvider[]>([])
   const [models, setModels] = useState<LLMModel[]>([])
@@ -534,7 +535,12 @@ function AgentDialog({ open, onOpenChange, onSave, editAgent, teams }: AgentDial
       }
       onSave()
       if (isEdit) {
-        toast.success(t('teams.agentUpdated'))
+        const engine = isLeader ? harness?.id ?? '' : ''
+        const changed = isLeader && engine !== savedEngine.current
+        savedEngine.current = engine
+        toast.success(changed
+          ? t('harness.engineChanged', { name: engine ? harnessName(engine) : t('harness.builtin') })
+          : t('teams.agentUpdated'))
       } else {
         toast.success(t('teams.agentCreated'))
         onOpenChange(false)

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import TeamsTab from './TeamsTab'
@@ -37,7 +38,7 @@ vi.mock('@/stores/agentStore', () => ({
 }))
 
 vi.mock('@/lib/i18n', () => {
-  const t = (key: string) => key
+  const t = (key: string, vars?: { name?: string }) => key === 'harness.engineChanged' ? `${key} ${vars?.name}` : key
   return { useTranslation: () => ({ t }) }
 })
 
@@ -82,6 +83,28 @@ describe('TeamsTab agent dialog', () => {
     await waitFor(() => expect(mocks.listAgents.mock.calls.length).toBeGreaterThan(loadsBeforeSave))
     const stillOpen = screen.getByRole('dialog')
     expect(within(stillOpen).queryByText('playwright')).toBeNull()
+  })
+
+  it('announces an engine change only once when saving repeatedly', async () => {
+    const user = userEvent.setup()
+    mocks.listAgents.mockResolvedValue([{ ...worker, is_leader: true, model: 'provider:model' }])
+    render(<TeamsTab />)
+    await user.click(await screen.findByTitle('teams.editAgentTooltip'))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText('harness.engineHint')).toBeInTheDocument()
+    const save = () => user.click(dialog.getByRole('button', { name: 'teams.saveChanges' }))
+    const pick = async (name: string) => {
+      await user.click(dialog.getByRole('combobox', { name: 'harness.engine' }))
+      await user.click(await screen.findByRole('option', { name }))
+    }
+    await pick('Codex')
+    await save()
+    expect(mocks.toastSuccess).toHaveBeenLastCalledWith('harness.engineChanged Codex')
+    await save()
+    expect(mocks.toastSuccess).toHaveBeenLastCalledWith('teams.agentUpdated')
+    await pick('harness.builtin')
+    await save()
+    expect(mocks.toastSuccess).toHaveBeenLastCalledWith('harness.engineChanged harness.builtin')
   })
 
   it('saves a leader on a local CLI without a model', async () => {

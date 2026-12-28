@@ -79,6 +79,7 @@ export function HarnessField({ value, onChange }: HarnessFieldProps) {
           ...withCurrent(harnesses.map((h) => ({ value: h.id, label: h.experimental ? `${h.name} (${t('harness.experimental')})` : h.name })), id),
         ]}
       />
+      <p className="text-[10px] leading-relaxed text-muted-foreground">{t('harness.engineHint')}</p>
       {value && (
         <>
           <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-2">
