@@ -346,12 +346,40 @@ export async function listHarnesses(): Promise<HarnessInfo[]> {
 }
 
 /** Starts the CLI to read its login and models. A good result is reused for a while unless `refresh` is set. */
-export async function checkHarness(id: string, refresh = false): Promise<HarnessStatus> {
-  return request<HarnessStatus>(`/harnesses/${encodeURIComponent(id)}/check${refresh ? "?refresh=1" : ""}`, {
-    method: "POST",
-  });
+const catalogs = new Map<string, { at: number; status: HarnessStatus }>()
+const loading = new Map<string, Promise<HarnessStatus>>()
+
+export async function checkHarness(id: string, refresh = false, session = '', model = ''): Promise<HarnessStatus> {
+  const key = JSON.stringify([id, session])
+  const cached = catalogs.get(key)
+  const selected = cached?.status.models.find(m => m.id === model)
+  if (!refresh && cached && Date.now() - cached.at < 600000 && (!model || (selected && selected.efforts !== null))) return cached.status
+  const query = new URLSearchParams()
+  if (refresh) query.set('refresh', '1')
+  if (session) query.set('session', session)
+  if (model) query.set('model', model)
+  const url = `/harnesses/${encodeURIComponent(id)}/check` + (query.size ? '?' + query : '')
+  const pending = loading.get(url)
+  if (pending) return pending
+  const task = request<HarnessStatus>(url, { method: "POST" }).then(status => {
+    if (status.state === 'ready') {
+      const previous = catalogs.get(key)
+      if (!refresh && previous && previous.status.path === status.path && Date.now() - previous.at < 600000) {
+        for (const m of status.models) {
+          if (m.efforts === null) m.efforts = previous.status.models.find(old => old.id === m.id)?.efforts ?? null
+        }
+      }
+      const oldest = catalogs.keys().next().value
+      if (catalogs.size >= 64 && oldest !== undefined) catalogs.delete(oldest)
+      catalogs.set(key, { at: Date.now(), status })
+    }
+    return status
+  }).finally(() => loading.delete(url))
+  loading.set(url, task)
+  return task
 }
 
 export async function updateHarnessPath(id: string, path: string): Promise<void> {
   await request(`/harnesses/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ path }) });
+  catalogs.clear()
 }

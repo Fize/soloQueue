@@ -27,12 +27,13 @@ function cacheLossOf(err: unknown): CacheAdvice | null {
 /** The view a composer reports for a selection the server has not seen yet. */
 function unstartedStateFor(selection: SessionModelSelection | null): SessionModelState {
   if (!selection) return { selection: null, effective: null, source: 'default' }
+  if (selection.harness) return { selection: null, effective: null, source: 'harness', harness: selection.harness }
   const view: SessionModelView = { ...selection }
   return { selection: view, effective: { ...view }, source: 'user' }
 }
 
 function cleared(selection: SessionModelSelection): boolean {
-  return !selection.provider_id || !selection.model_id
+  return !selection.harness && (!selection.provider_id || !selection.model_id)
 }
 
 /** Last state the store knows for a session, so a remount never flashes "Auto". */

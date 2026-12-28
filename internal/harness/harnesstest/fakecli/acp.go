@@ -86,6 +86,9 @@ func (a *acp) serve() {
 			default:
 				sessions = nil
 			}
+			if pretends("options") {
+				sessions = obj{"options": obj{}}
+			}
 			if pretends("old") {
 				if a.kind == "opencode" {
 					version = "1.19.5"
@@ -95,7 +98,14 @@ func (a *acp) serve() {
 			}
 			reply(obj{"protocolVersion": 1, "agentInfo": obj{"name": "fake", "version": version},
 				"agentCapabilities": obj{"loadSession": true, "promptCapabilities": obj{"image": true}, "sessionCapabilities": sessions}})
+		case "session/options":
+			a.model = "big"
+			reply(a.options())
 		case "session/new", "session/load", "session/resume":
+			if pretends("options") {
+				refuse(-32602, "unexpected session creation")
+				return
+			}
 			if pretends("loggedout") {
 				refuse(-32000, "Authentication required")
 				return
@@ -164,7 +174,11 @@ func (a *acp) options() obj {
 	if !a.builtin() {
 		return obj{"models": obj{"currentModelId": "big", "availableModels": []obj{{"modelId": "big", "name": "Big", "description": "For work"}}}}
 	}
-	list := []obj{{"id": "model", "category": "model", "type": "select", "currentValue": "other", "options": []obj{{"group": "g", "name": "G", "options": models}}}}
+	current := "other"
+	if a.model != "" {
+		current = a.model
+	}
+	list := []obj{{"id": "model", "category": "model", "type": "select", "currentValue": current, "options": []obj{{"group": "g", "name": "G", "options": models}}}}
 	effort := "effort"
 	if a.kind != "opencode" {
 		effort = "thought_level"

@@ -42,6 +42,17 @@ func TestCheckReportsLoginVersionAndModels(t *testing.T) {
 		if id == harness.Pi {
 			want.ID = "For work/big"
 		}
+		if Experimental(id) {
+			if s.Models[0].Efforts != nil {
+				t.Fatal("probed unselected ACP model")
+			}
+			var err error
+			s, err = CheckModel(t.Context(), id, harness.Program{Path: f.Path}, harness.NewProcesses(dir), dir, "big")
+			if err != nil || len(s.Models) != 1 {
+				t.Fatalf("targeted check: %+v %v", s, err)
+			}
+		}
+		want.Current = Experimental(id)
 		if !reflect.DeepEqual(s.Models[0], want) {
 			t.Errorf("model = %+v, want %+v", s.Models[0], want)
 		}
@@ -58,4 +69,13 @@ func TestCheckReportsLoginVersionAndModels(t *testing.T) {
 			t.Errorf("old version: %+v", s)
 		}
 	})
+}
+
+func TestACPOptionsWithoutSession(t *testing.T) {
+	f := harnesstest.New(t, harness.OpenCode)
+	f.Pretend(t, "options")
+	status, err := Check(t.Context(), harness.OpenCode, harness.Program{Path: f.Path}, harness.NewProcesses(t.TempDir()))
+	if err != nil || status.State != Ready || len(status.Models) != 1 || !status.Models[0].Current || len(status.Models[0].Efforts) != 2 {
+		t.Fatalf("options: %+v %v", status, err)
+	}
 }

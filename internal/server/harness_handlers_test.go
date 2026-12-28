@@ -137,6 +137,10 @@ func TestTeamSelectsAHarness(t *testing.T) {
 	}
 	requestJSON[anyJSON](t, m, http.MethodPut, "/api/session/l2/abc/model", selection, http.StatusConflict)
 
+	requestJSON[anyJSON](t, m, http.MethodPut, "/api/session/l2/abc/model", `{"harness":{"model":"big","effort":"high"}}`, http.StatusOK)
+	if got := model("abc"); got.Harness == nil || got.Harness.Model != "big" || got.Harness.Effort != "high" {
+		t.Fatalf("switch: %+v", got)
+	}
 	// An update of other fields keeps the harness.
 	if got := agent(http.MethodPut, "/api/agents/lead", `{"description":"leads"}`, http.StatusOK); got.Harness == nil {
 		t.Error("an unrelated update dropped the harness")

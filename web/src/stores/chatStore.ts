@@ -298,7 +298,8 @@ export const useChatStore = create<ChatState>((set) => ({
         try {
           await setSessionModel(info.id, model)
         } catch {
-          // Fall through: the session exists with the configured default model.
+          // Never send a CLI draft on a different model after a failed override.
+          if (model.harness) return null
         }
       }
       set((s) => ({

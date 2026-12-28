@@ -2,9 +2,10 @@ import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-l
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatInput } from './ChatInput'
-import { getProjectBranches, getSessionModel, uploadFile } from '@/lib/api'
+import { checkHarness, getProjectBranches, getSessionModel, uploadFile } from '@/lib/api'
 
 vi.mock('@/lib/api', () => ({
+  checkHarness: vi.fn().mockResolvedValue({state:'ready', models:[{id:'opus', efforts:['high']}]}),
   listSlashCommands: vi.fn().mockResolvedValue([]),
   getProjectBranches: vi.fn().mockResolvedValue(['main']),
   uploadFile: vi.fn(),
@@ -64,14 +65,17 @@ function renderInput(overrides: Partial<React.ComponentProps<typeof ChatInput>> 
 }
 
 describe('ChatInput engine', () => {
-  it('names the local CLI of a chat instead of offering a model', async () => {
+  it('loads CLI choices only on opening the engine picker', async () => {
     vi.mocked(getSessionModel).mockResolvedValueOnce({
       selection: null, effective: null, source: 'harness', harness: { id: 'claude', model: 'opus', effort: 'high' },
     })
     renderInput({ activeSessionId: 'l2:harness-chat', teamHarness: { id: 'codex' } })
     const badge = await screen.findByTestId('engine-badge')
     expect(badge).toHaveTextContent('Claude Codeopus · high')
-    expect(screen.queryByRole('button', { name: 'Model' })).toBeNull()
+    expect(checkHarness).not.toHaveBeenCalled()
+    await userEvent.setup().click(badge)
+    expect(await screen.findByRole('combobox',{name:'Engine model'})).toBeInTheDocument()
+    expect(checkHarness).toHaveBeenCalledTimes(1)
   })
 
   it('shows what the team would use before the chat exists, and only then', async () => {

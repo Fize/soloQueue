@@ -387,6 +387,31 @@ func (s *Session) ModelCommand(arg string) string {
 	}
 	fields = kept
 	if s.harness != nil {
+		if len(fields) == 1 && fields[0] == "list" {
+			return s.harness.listModels()
+		}
+		if len(fields) > 0 && fields[0] != "show" {
+			ref := s.harness.Ref()
+			switch {
+			case len(fields) == 1 && (fields[0] == "default" || fields[0] == "reset" || fields[0] == "auto"):
+				ref.Model, ref.Effort = "", ""
+			case len(fields) == 2 && fields[0] == "effort":
+				ref.Effort = fields[1]
+			case len(fields) <= 2 && fields[0] != "effort" && (ref.ID != "claude" || !strings.Contains(fields[0], ":")):
+				ref.Model, ref.Effort = fields[0], ""
+				if len(fields) == 2 {
+					ref.Effort = fields[1]
+				}
+			default:
+				return s.describeModelSelection()
+			}
+			if ref.Effort == "default" {
+				ref.Effort = ""
+			}
+			if err := s.ChangeHarnessModel(ref); err != nil {
+				return err.Error()
+			}
+		}
 		return s.describeModelSelection()
 	}
 	if len(fields) == 0 || strings.EqualFold(fields[0], "show") {

@@ -152,6 +152,7 @@ export interface ChatSession {
 }
 
 export interface SessionModelSelection {
+  harness?: HarnessRef;
   provider_id: string;
   model_id: string;
   reasoning_effort?: string;

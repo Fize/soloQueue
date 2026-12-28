@@ -198,7 +198,8 @@ type Model struct {
 	ID          string   `json:"id"` // as Ref.Model takes it
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
-	Efforts     []string `json:"efforts,omitempty"` // as Ref.Effort takes them
+	Current     bool     `json:"current,omitempty"`
+	Efforts     []string `json:"efforts"` // nil until probed, empty when no levels are offered
 }
 
 // Conversation is one running harness process holding one external session.

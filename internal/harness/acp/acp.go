@@ -122,8 +122,9 @@ type features struct {
 		Image bool `json:"image"`
 	} `json:"promptCapabilities"`
 	Session struct {
-		Resume *struct{} `json:"resume"`
-		Delete *struct{} `json:"delete"`
+		Options *struct{} `json:"options"`
+		Resume  *struct{} `json:"resume"`
+		Delete  *struct{} `json:"delete"`
 	} `json:"sessionCapabilities"`
 }
 
@@ -453,4 +454,9 @@ func (c *conversation) current() *turn {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.turn
+}
+
+// ModelOptions exposes the snapshot already received during session setup.
+func (c *conversation) ModelOptions() []harness.Model {
+	return c.session.catalog("")
 }

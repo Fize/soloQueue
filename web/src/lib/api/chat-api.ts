@@ -149,7 +149,7 @@ export async function setSessionModel(
   return request<SessionModelState>(sessionModelPath(sessionId), {
     method: 'PUT',
     body: JSON.stringify(
-      options.confirmCacheLoss ? { ...selection, confirm_cache_loss: true } : selection,
+      selection.harness ? { harness: selection.harness } : options.confirmCacheLoss ? { ...selection, confirm_cache_loss: true } : selection,
     ),
   })
 }

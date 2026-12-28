@@ -292,7 +292,8 @@ export interface HarnessModel {
   id: string;
   name: string;
   description?: string;
-  efforts?: string[];
+  current?: boolean;
+  efforts?: string[] | null;
 }
 
 export interface HarnessStatus {

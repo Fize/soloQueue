@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -42,9 +41,10 @@ type sessionModelResponse struct {
 }
 
 type sessionModelRequest struct {
-	ProviderID      string `json:"provider_id"`
-	ModelID         string `json:"model_id"`
-	ReasoningEffort string `json:"reasoning_effort"`
+	Harness         *harness.Ref `json:"harness"`
+	ProviderID      string       `json:"provider_id"`
+	ModelID         string       `json:"model_id"`
+	ReasoningEffort string       `json:"reasoning_effort"`
 	// ConfirmCacheLoss acknowledges that the switch discards a live prefix cache.
 	ConfirmCacheLoss bool `json:"confirm_cache_loss,omitempty"`
 }
@@ -117,6 +117,9 @@ func (m *Mux) decodeSessionModelRequest(r *http.Request) (session.ModelSelection
 	var req sessionModelRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return session.ModelSelection{}, false, err
+	}
+	if req.Harness != nil {
+		return session.ModelSelection{}, false, session.ErrHarnessSession
 	}
 	sel, err := session.NormalizeModelSelection(session.ModelSelection{
 		ProviderID:      req.ProviderID,
@@ -260,15 +263,50 @@ func (m *Mux) handleSetL2SessionModel(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "session id is required"})
 		return
 	}
-	sel, confirm, err := m.decodeSessionModelRequest(r)
-	if err != nil {
-		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+	var err error
+	var result *harness.Ref
+	var sel session.ModelSelection
+	if h := m.l2SessionHarness(id); h != nil {
+		var req struct {
+			Harness *harness.Ref `json:"harness"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			m.writeJSON(w, 400, map[string]string{"error": "invalid request"})
+			return
+		}
+		if req.Harness == nil || (req.Harness.ID != "" && req.Harness.ID != h.ID) {
+			err = session.ErrHarnessSession
+		} else {
+			h.Model, h.Effort = strings.TrimSpace(req.Harness.Model), strings.TrimSpace(req.Harness.Effort)
+			if strings.ContainsAny(h.Model+h.Effort, "\x00\r\n") {
+				m.writeJSON(w, 400, map[string]string{"error": "invalid CLI selection"})
+				return
+			}
+			if m.l2Store != nil {
+				err = m.l2Store.ChangeHarnessModel(id, *h)
+			} else if _, e := session.LoadMeta(m.workDir, id); e != nil {
+				err = session.ErrL2SessionNotFound
+			} else {
+				err = session.PersistHarnessModel(m.workDir, id, *h)
+			}
+			result = h
+		}
+	} else {
+		var confirm bool
+		sel, confirm, err = m.decodeSessionModelRequest(r)
+		if err != nil {
+			m.writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		err = m.persistL2SessionModel(id, sel, confirm)
+	}
+	if errors.Is(err, session.ErrSessionBusy) {
+		m.writeJSON(w, 409, map[string]string{"error": err.Error()})
 		return
 	}
-	if h := m.l2SessionHarness(id); h != nil {
-		err = fmt.Errorf("model selection: %s manages this itself: %w", harness.DisplayName(h.ID), session.ErrHarnessSession)
-	} else {
-		err = m.persistL2SessionModel(id, sel, confirm)
+	if err == nil && result != nil {
+		m.writeJSON(w, 200, sessionModelResponse{Source: "harness", Harness: newHarnessView(result)})
+		return
 	}
 	if err != nil {
 		if loss, ok := session.IsCacheLoss(err); ok {

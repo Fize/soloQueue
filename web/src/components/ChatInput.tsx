@@ -1030,7 +1030,9 @@ export function ChatInput({
             </>
           ) : null}
 
-          {harness ? <EngineBadge harness={harness} tier={tier} /> : <ModelPicker
+          {harness ? <EngineBadge key={activeSessionId || harness.id} harness={harness} tier={tier}
+            session={unstarted ? undefined : activeSessionId} disabled={streaming || sessionModel.saving}
+            error={sessionModel.error} onChange={(next) => void sessionModel.select({ provider_id: '', model_id: '', harness: next })} /> : <ModelPicker
             state={sessionModel.state}
             saving={sessionModel.saving}
             tier={tier}

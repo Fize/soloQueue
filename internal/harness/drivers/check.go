@@ -38,6 +38,9 @@ type Status struct {
 // Check finds out whether a harness is installed and signed in, and what it
 // offers. It costs no usage: no model is called.
 func Check(ctx context.Context, id string, program harness.Program, procs *harness.Processes) (Status, error) {
+	return CheckModel(ctx, id, program, procs, procs.Dir(), "")
+}
+func CheckModel(ctx context.Context, id string, program harness.Program, procs *harness.Processes, dir, model string) (Status, error) {
 	driver, err := Lookup(id, program.Command)
 	if err != nil {
 		return Status{}, err
@@ -56,7 +59,20 @@ func Check(ctx context.Context, id string, program harness.Program, procs *harne
 	} else {
 		version <- "" // the program may be a launcher such as npx
 	}
-	models, err := driver.Check(ctx, path, procs)
+	var models []harness.Model
+	if acp, ok := driver.(interface {
+		CheckModel(context.Context, string, *harness.Processes, string, string) ([]harness.Model, error)
+	}); ok {
+		models, err = acp.CheckModel(ctx, path, procs, dir, model)
+	} else {
+		models, err = driver.Check(ctx, path, procs)
+		// Native drivers return all known levels. Only ACP needs a lazy lookup.
+		for i := range models {
+			if models[i].Efforts == nil {
+				models[i].Efforts = []string{}
+			}
+		}
+	}
 	status := Status{State: Ready, Path: path, Version: <-version, Models: models}
 	if status.Models == nil {
 		status.Models = []harness.Model{}

@@ -872,3 +872,53 @@ func TestInstructionsForOneTaskReachTheHarness(t *testing.T) {
 		t.Fatalf("start = %q", start)
 	}
 }
+
+func TestHarnessSwitchKeepsHistory(t *testing.T) {
+	eachHarness(t, func(t *testing.T, e *harnessEnv) {
+		s := e.build("switch")
+		if got := ask(t, s, "one"); got.err != nil {
+			t.Fatal(got.err)
+		}
+		before := e.meta("switch")
+		if err := s.ChangeHarnessModel(harness.Ref{ID: e.id, Model: "big", Effort: "high"}); err != nil {
+			t.Fatal(err)
+		}
+		after := e.meta("switch")
+		if after.Model != "big" || after.Effort != "high" || after.ExternalSessionID != before.ExternalSessionID || after.ContextWindow != 0 {
+			t.Fatal(after)
+		}
+		if got := ask(t, s, "two"); got.err != nil || got.done != "told: one | two" {
+			t.Fatalf("%+v", got)
+		}
+		if len(e.fake.Starts()) != 2 || e.meta("switch").PendingSwitch {
+			t.Fatal("did not resume with new spec")
+		}
+	})
+}
+
+func TestHarnessSelectionBeforeFirstMessage(t *testing.T) {
+	dir := t.TempDir()
+	store := newTestStore(t, dir)
+	info, err := store.Create(t.Context(), "fresh", "dev", "project", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := harness.Ref{ID: "codex", Model: "big", Effort: "high"}
+	if err := store.ChangeHarnessModel(info.ID, ref); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := LoadMeta(dir, info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.Group != info.Group || meta.ProjectID != info.ProjectID || meta.WorkDir != store.GetEntry(info.ID).WorkDir || meta.CreatedAt.IsZero() {
+		t.Fatalf("missing session metadata: %+v", meta)
+	}
+	if err := newTestStore(t, dir).restoreFromDisk(t.Context(), info.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ResolveHarness(dir, info.ID, nil)
+	if err != nil || got == nil || got.Ref() != ref {
+		t.Fatalf("restored choice: %+v, %v", got, err)
+	}
+}

@@ -135,7 +135,22 @@ func (m *Mux) handleCheckHarness(w http.ResponseWriter, r *http.Request) {
 		m.writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "harnesses are not available"})
 		return
 	}
-	status, err := m.harnesses.check(r.Context(), id, m.harnessProgram(id), r.URL.Query().Get("refresh") != "")
+	dir := m.harnesses.procs.Dir()
+	model := r.URL.Query().Get("model")
+	refresh := r.URL.Query().Get("refresh") != ""
+	program := m.harnessProgram(id)
+	if sid := strings.TrimPrefix(r.URL.Query().Get("session"), "l2:"); sid != "" && m.l2Store != nil {
+		if s := m.activatedL2Session(sid); s != nil && !refresh && len(program.Command) == 0 {
+			if models := s.HarnessOptions(id, program.Path, harnessCheckTTL); len(models) > 0 && hasOptions(models, model) {
+				m.writeJSON(w, 200, drivers.Status{State: drivers.Ready, Path: program.Path, Models: models})
+				return
+			}
+		}
+		if e := m.l2Store.GetEntry(sid); e != nil && e.WorkDir != "" {
+			dir = e.WorkDir
+		}
+	}
+	status, err := m.harnesses.check(r.Context(), id, dir, model, program, refresh)
 	if err != nil {
 		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -143,16 +158,17 @@ func (m *Mux) handleCheckHarness(w http.ResponseWriter, r *http.Request) {
 	m.writeJSON(w, http.StatusOK, status)
 }
 
-func (h *harnessChecks) check(ctx context.Context, id string, configured harness.Program, refresh bool) (drivers.Status, error) {
+func (h *harnessChecks) check(ctx context.Context, id, dir, model string, configured harness.Program, refresh bool) (drivers.Status, error) {
 	asked := time.Now()
 	h.mu.Lock()
-	c := h.byID[id]
+	key := id + "\x00" + dir
+	c := h.byID[key]
 	if c == nil {
 		if h.byID == nil {
 			h.byID = make(map[string]*harnessCheck)
 		}
 		c = &harnessCheck{}
-		h.byID[id] = c
+		h.byID[key] = c
 	}
 	h.mu.Unlock()
 
@@ -161,16 +177,29 @@ func (h *harnessChecks) check(ctx context.Context, id string, configured harness
 	if c.configured.Path == configured.Path && slices.Equal(c.configured.Command, configured.Command) {
 		fresh := c.status.State == drivers.Ready && time.Since(c.at) < harnessCheckTTL
 		// A check that ended while this one waited answers it as well.
-		if c.at.After(asked) || (fresh && !refresh) {
+		if (c.at.After(asked) || (fresh && !refresh)) && hasOptions(c.status.Models, model) {
 			return c.status, nil
 		}
 	}
 	// The result is kept for others, so a closed page does not stop the check.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), harnessCheckTimeout)
 	defer cancel()
-	status, err := drivers.Check(ctx, id, configured, h.procs)
+	status, err := drivers.CheckModel(ctx, id, configured, h.procs, dir, model)
 	if err != nil {
 		return status, err
+	}
+	if !refresh && c.configured.Path == configured.Path && slices.Equal(c.configured.Command, configured.Command) && time.Since(c.at) < harnessCheckTTL && status.State == drivers.Ready {
+		for i, m := range status.Models {
+			if m.Efforts != nil {
+				continue
+			}
+			for _, old := range c.status.Models {
+				if m.ID == old.ID {
+					status.Models[i].Efforts = old.Efforts
+					break
+				}
+			}
+		}
 	}
 	c.configured, c.at, c.status = configured, time.Now(), status
 	return status, nil
@@ -208,4 +237,16 @@ func (m *Mux) handleUpdateHarness(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.writeJSON(w, http.StatusOK, map[string]string{"configured_path": path})
+}
+
+func hasOptions(models []harness.Model, model string) bool {
+	if model == "" {
+		return true
+	}
+	for _, m := range models {
+		if m.ID == model {
+			return m.Efforts != nil
+		}
+	}
+	return false
 }
