@@ -3,9 +3,16 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/tools"
 	"github.com/xiaobaitu/soloqueue/internal/iface"
 )
@@ -280,5 +287,81 @@ func TestManager_GetToolsWithOverride_EmptyOverrideServers(t *testing.T) {
 	result := mgr.GetToolsWithOverride(ctx, "global-server", overrideCfg)
 	if result != nil {
 		t.Log("Fell back to global when override has empty servers list")
+	}
+}
+
+func TestManager_RetriesFailedConnectAfterWindow(t *testing.T) {
+	t.Parallel()
+
+	var down atomic.Bool
+	down.Store(true)
+	srv := server.NewMCPServer("test", "1.0.0")
+	srv.AddTool(mcp.NewTool("ping"), func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return mcp.NewToolResultText("pong"), nil
+	})
+	streamable := server.NewStreamableHTTPServer(srv)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
+		streamable.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+
+	loader, err := NewLoader("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loader.current = Config{Servers: []ServerConfig{{Name: "remote", URL: ts.URL + "/mcp", Enabled: true}}}
+	mgr := NewManager(loader, nil)
+	workDir := t.TempDir()
+	ctx := iface.ContextWithWorkDir(context.Background(), workDir)
+	key := mcpInstanceKey(workDir, "remote", "global", &loader.current.Servers[0])
+
+	if got := mgr.GetTools(ctx, "remote"); got != nil {
+		t.Fatalf("expected failed connect, got %d tools", len(got))
+	}
+	if _, ok := mgr.retryAfter[key]; !ok {
+		t.Fatal("failed connect was not remembered")
+	}
+
+	down.Store(false)
+	if got := mgr.GetTools(ctx, "remote"); got != nil {
+		t.Fatalf("retried before the window elapsed: %d tools", len(got))
+	}
+
+	mgr.mu.Lock()
+	mgr.retryAfter[key] = time.Now().Add(-time.Second)
+	mgr.mu.Unlock()
+	if got := mgr.GetTools(ctx, "remote"); len(got) != 1 || got[0].Name() != "mcp__remote__ping" {
+		t.Fatalf("expected retry to connect, got %v", got)
+	}
+}
+
+func TestManager_ReloadFiresOnReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mcp.json")
+	if err := os.WriteFile(path, []byte(`{"mcpServers":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loader, err := NewLoader(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := loader.Load(); err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(loader, nil)
+
+	fired := make(chan struct{})
+	mgr.SetOnReload(func() { close(fired) })
+
+	if err := mgr.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-fired:
+	case <-time.After(2 * time.Second):
+		t.Fatal("onReload was not called")
 	}
 }

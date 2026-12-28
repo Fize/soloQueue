@@ -387,6 +387,7 @@ func (bc *buildContext) registerHotReload(rt *Stack) {
 				bc.log.Error(logger.CatMCP, "MCP hot-reload failed", "err", err.Error())
 			}
 		})
+		bc.mcpMgr.SetOnReload(func() { refreshLiveMCPTools(rt) })
 	}
 
 	rt.skillWatcherClose = registerSkillHotReload(bc.skillReg, bc.skillDirs, bc.log)
@@ -559,4 +560,40 @@ func observationStore(workDir string, cfg *config.GlobalService) *observability.
 		return cfg.Get().EffectiveStorage().StoragePolicy()
 	})
 	return store
+}
+
+// refreshLiveMCPTools re-resolves each live agent's MCP tools after mcp.json
+// changed. A server that resolves to nothing keeps its current tools: the name
+// may only be defined in the agent's project config, which GetTools here does
+// not carry.
+func refreshLiveMCPTools(rt *Stack) {
+	if rt.MCPManager == nil || rt.AgentRegistry == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	// Built-in virtual servers are configured in settings.yaml, not mcp.json.
+	virtual := make(map[string]bool)
+	for _, name := range rt.MCPManager.VirtualServerNames() {
+		virtual[name] = true
+	}
+	for _, a := range rt.AgentRegistry.List() {
+		for _, srv := range a.MCPServers() {
+			if srv.Project || virtual[srv.Name] {
+				continue
+			}
+			prefix := "mcp__" + srv.Name + "__"
+			fresh := rt.MCPManager.GetTools(ctx, srv.Name)
+			_, enabled := rt.MCPManager.ServerSource(srv.Name, nil)
+			switch {
+			case fresh != nil:
+				a.ReplaceToolPrefix(prefix, fresh)
+			case !enabled:
+				// Removed or disabled in mcp.json: drop the tools now.
+				a.ReplaceToolPrefix(prefix, nil)
+			}
+			// Otherwise the server is configured but unreachable; keep the
+			// existing tools rather than dropping them on a transient failure.
+		}
+	}
 }

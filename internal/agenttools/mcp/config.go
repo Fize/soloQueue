@@ -2,19 +2,83 @@ package mcp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"sort"
+	"strings"
 )
 
-// ServerConfig defines one MCP server in mcp.json.
+// ServerConfig defines one MCP server in mcp.json. A server with a URL uses
+// streamable HTTP; a server with a Command is spawned over stdio.
 type ServerConfig struct {
 	Name      string            `json:"name"`
-	Command   string            `json:"command"`
-	Args      []string          `json:"args"`
+	Command   string            `json:"command,omitempty"`
+	Args      []string          `json:"args,omitempty"`
 	Env       map[string]string `json:"env,omitempty"`
-	Transport string            `json:"transport"` // "stdio" initially; "sse" later
+	URL       string            `json:"url,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	Transport string            `json:"transport,omitempty"`
 	Enabled   bool              `json:"enabled"`
+}
+
+// transportKind resolves which wire transport serves this entry.
+func (s ServerConfig) transportKind() (string, error) {
+	kind := strings.ToLower(strings.TrimSpace(s.Transport))
+	switch kind {
+	case "sse":
+		return "", fmt.Errorf("server %q: SSE transport is deprecated; use a streamable HTTP url", s.Name)
+	case "", "stdio", "http":
+	default:
+		return "", fmt.Errorf("server %q: unknown transport %q", s.Name, s.Transport)
+	}
+	if s.URL == "" {
+		if s.Command == "" {
+			return "", fmt.Errorf("server %q: needs a command or a url", s.Name)
+		}
+		if kind == "http" {
+			return "", fmt.Errorf("server %q: transport http needs a url", s.Name)
+		}
+		return "stdio", nil
+	}
+	if s.Command != "" {
+		return "", fmt.Errorf("server %q: set either command or url, not both", s.Name)
+	}
+	if kind == "stdio" {
+		return "", fmt.Errorf("server %q: transport stdio needs a command", s.Name)
+	}
+	if !strings.HasPrefix(s.URL, "http://") && !strings.HasPrefix(s.URL, "https://") {
+		return "", fmt.Errorf("server %q: url must start with http:// or https://", s.Name)
+	}
+	return "http", nil
+}
+
+// endpoint returns a log-safe identifier: the command, or scheme and host of the url.
+func (s ServerConfig) endpoint() string {
+	if s.URL == "" {
+		return s.Command
+	}
+	u, err := url.Parse(s.URL)
+	if err != nil {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// Validate reports every server entry that cannot be resolved to a transport.
+func (c Config) Validate() error {
+	var errs []error
+	for _, s := range c.Servers {
+		if s.Name == "" {
+			errs = append(errs, errors.New("server with empty name"))
+			continue
+		}
+		if _, err := s.transportKind(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Config is the top-level mcp.json structure.
@@ -25,12 +89,16 @@ type Config struct {
 }
 
 // serverConfigFromMap is used when decoding the mcpServers map format,
-// where "enabled" is optional and defaults to true.
+// where "enabled" is optional and defaults to true. "type" is accepted as
+// an alias of "transport" because that is what other MCP clients write.
 type serverConfigFromMap struct {
-	Command   string            `json:"command"`
-	Args      []string          `json:"args"`
+	Command   string            `json:"command,omitempty"`
+	Args      []string          `json:"args,omitempty"`
 	Env       map[string]string `json:"env,omitempty"`
-	Transport string            `json:"transport"`
+	URL       string            `json:"url,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	Transport string            `json:"transport,omitempty"`
+	Type      string            `json:"type,omitempty"`
 	Enabled   *bool             `json:"enabled,omitempty"`
 }
 
@@ -52,6 +120,9 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 			}
 			transport := wire.Transport
 			if transport == "" {
+				transport = wire.Type
+			}
+			if transport == "" && wire.URL == "" {
 				transport = "stdio"
 			}
 			servers = append(servers, ServerConfig{
@@ -59,6 +130,8 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 				Command:   wire.Command,
 				Args:      wire.Args,
 				Env:       wire.Env,
+				URL:       wire.URL,
+				Headers:   wire.Headers,
 				Transport: transport,
 				Enabled:   enabled,
 			})
@@ -92,6 +165,8 @@ func (c Config) MarshalJSON() ([]byte, error) {
 			Command:   s.Command,
 			Args:      s.Args,
 			Env:       s.Env,
+			URL:       s.URL,
+			Headers:   s.Headers,
 			Transport: s.Transport,
 			Enabled:   &enabled,
 		}

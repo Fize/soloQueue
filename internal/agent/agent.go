@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -69,6 +70,10 @@ type Agent struct {
 	// to this path. Project configs (.claude/, AGENTS.md, CLAUDE.md) are
 	// loaded relative to this directory.
 	WorkDir string
+
+	// mcpServers are the MCP servers this agent was built with; a hot reload
+	// refreshes those servers' tools in place.
+	mcpServers atomic.Pointer[[]MCPServer]
 
 	// harness runs conversation turns when set; nil means the native loop.
 	harness harness.Engine
@@ -340,6 +345,45 @@ func (a *Agent) RegisterTool(t tools.Tool) error {
 		return fmt.Errorf("agent %q: ToolRegistry is nil", a.Def.ID)
 	}
 	return a.tools.Register(t)
+}
+
+// MCPServer is an MCP server whose tools this agent carries. Project marks a
+// server defined by the agent's project config rather than the global mcp.json.
+type MCPServer struct {
+	Name    string
+	Project bool
+}
+
+// SetMCPServers records the MCP servers whose tools this agent carries.
+func (a *Agent) SetMCPServers(servers []MCPServer) {
+	cp := append([]MCPServer(nil), servers...)
+	a.mcpServers.Store(&cp)
+}
+
+// MCPServers returns the recorded MCP servers.
+func (a *Agent) MCPServers() []MCPServer {
+	if p := a.mcpServers.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// ReplaceToolPrefix unregisters every tool under prefix and registers repl
+// instead, so a live agent picks up MCP server changes without a rebuild.
+func (a *Agent) ReplaceToolPrefix(prefix string, repl []tools.Tool) {
+	if a.tools == nil {
+		return
+	}
+	for _, name := range a.tools.Names() {
+		if strings.HasPrefix(name, prefix) {
+			a.tools.Unregister(name)
+		}
+	}
+	for _, t := range repl {
+		if err := a.tools.Register(t); err != nil && a.Log != nil {
+			a.Log.Warn(logger.CatMCP, "re-register MCP tool failed", "tool", t.Name(), "err", err.Error())
+		}
+	}
 }
 
 func (a *Agent) HasTool(name string) bool {

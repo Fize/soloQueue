@@ -39,14 +39,18 @@ export interface MCPServerConfig {
   command: string
   args: string[]
   env?: Record<string, string>
+  url: string
+  headers?: Record<string, string>
   transport: string
   enabled: boolean
 }
 
 export interface MCPServerWire {
-  command: string
-  args: string[]
+  command?: string
+  args?: string[]
   env?: Record<string, string>
+  url?: string
+  headers?: Record<string, string>
   transport?: string
   enabled?: boolean
 }

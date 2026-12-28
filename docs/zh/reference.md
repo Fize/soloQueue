@@ -152,7 +152,7 @@ QQ、微信、Telegram 和企业微信的凭据及渠道绑定也可以通过 We
 
 企业微信需创建智能机器人并选择 **API 模式 → 使用长连接**，然后在 **WeCom · 企业微信** 中填写 Bot ID 和 Secret。Core 主动连接 `wss://openws.work.weixin.qq.com`，无需公网回调地址。等待状态显示 **Connected** 后，可单聊发送文本或在群内 @ 机器人。支持文本、图片、图文混排及语音转写输入，保留原位更新的流式回复和文字主动通知。当前会话可发送图片与 AMR 语音，不自动转换音频格式；媒体内容每项最多 10 MiB、每条入站消息最多 10 张图片。文件、视频和定时任务媒体通知暂不支持；媒体发送失败时可在 Web Console 查看生成结果。API 不返回 Secret，编辑时留空会保留已保存的值。修改 Bot ID 时必须填写新 Secret，并发送消息建立新的通知路由。渠道凭据保存在 `settings.yaml` 中，请妥善保护该文件。
 
-外部 MCP Server 定义保存在独立的 `mcp.json` 中，不属于 `settings.yaml`。
+外部 MCP Server 定义保存在独立的 `mcp.json` 中，不属于 `settings.yaml`。每个条目要么是 stdio（`command`、`args`、`env`），要么是 streamable HTTP（`url`、`headers`）；有 `url` 即为 HTTP，否则为 stdio。`type` 可作为 `transport` 的别名。不再支持 SSE——声明 SSE 的条目会在保存时被拒绝。由于 `headers` 可能携带凭据，该文件以 `600` 权限写入。智能体通过 YAML 前置元数据中的 `mcp_servers` 按服务器选择性接入。
 
 ---
 

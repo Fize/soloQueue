@@ -60,6 +60,11 @@ func (l *Loader) Load() error {
 	if cfg.Servers == nil {
 		cfg.Servers = []ServerConfig{}
 	}
+	for _, s := range cfg.Servers {
+		if _, err := s.transportKind(); err != nil && l.log != nil {
+			l.log.Warn(logger.CatMCP, "invalid MCP server config", "err", err.Error())
+		}
+	}
 	l.current = cfg
 	return nil
 }
@@ -163,7 +168,8 @@ func (l *Loader) save() error {
 		return fmt.Errorf("marshal: %w", err)
 	}
 	tmp := l.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	// Headers may carry credentials.
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return fmt.Errorf("write tmp: %w", err)
 	}
 	if err := os.Rename(tmp, l.path); err != nil {

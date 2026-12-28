@@ -191,3 +191,144 @@ func TestConfig_MarshalMCPServers(t *testing.T) {
 		t.Errorf("round-trip failed: %+v", parsed)
 	}
 }
+
+func TestConfig_UnmarshalHTTPServer(t *testing.T) {
+	data := []byte(`{
+  "mcpServers": {
+    "cls": {
+      "url": "http://10.0.0.8:8000/mcp",
+      "headers": {"Authorization": "Bearer abc"},
+      "type": "http"
+    },
+    "typed": {
+      "url": "https://example.com/mcp",
+      "enabled": false
+    }
+  }
+}`)
+
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Servers) != 2 {
+		t.Fatalf("expected 2 servers, got %d", len(cfg.Servers))
+	}
+
+	cls := cfg.Servers[0]
+	if cls.URL != "http://10.0.0.8:8000/mcp" || cls.Headers["Authorization"] != "Bearer abc" || cls.Transport != "http" {
+		t.Errorf("unexpected cls server: %+v", cls)
+	}
+	if cls.Command != "" {
+		t.Errorf("expected empty command, got %q", cls.Command)
+	}
+	if typed := cfg.Servers[1]; typed.Transport != "" || typed.Enabled {
+		t.Errorf("url entry should not gain a stdio transport: %+v", typed)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("valid HTTP servers rejected: %v", err)
+	}
+}
+
+func TestConfig_MarshalKeepsHTTPAndStdioApart(t *testing.T) {
+	cfg := Config{Servers: []ServerConfig{
+		{Name: "local", Command: "npx", Args: []string{"-y", "x"}, Transport: "stdio", Enabled: true},
+		{Name: "remote", URL: "http://127.0.0.1:8000/mcp", Headers: map[string]string{"X-Key": "v"}, Enabled: true},
+	}}
+
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var raw struct {
+		MCPServers map[string]map[string]any `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := raw.MCPServers["local"]["url"]; ok {
+		t.Errorf("stdio entry gained a url: %s", data)
+	}
+	if _, ok := raw.MCPServers["remote"]["command"]; ok {
+		t.Errorf("http entry gained a command: %s", data)
+	}
+	if raw.MCPServers["remote"]["headers"].(map[string]any)["X-Key"] != "v" {
+		t.Errorf("headers not round-tripped: %s", data)
+	}
+}
+
+func TestConfig_TransportKindErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		srv  ServerConfig
+	}{
+		{"sse deprecated", ServerConfig{Name: "a", Command: "echo", Transport: "sse"}},
+		{"sse with url", ServerConfig{Name: "a", URL: "http://x/mcp", Transport: "sse"}},
+		{"command and url", ServerConfig{Name: "a", Command: "echo", URL: "http://x/mcp"}},
+		{"neither", ServerConfig{Name: "a"}},
+		{"http without url", ServerConfig{Name: "a", Command: "echo", Transport: "http"}},
+		{"stdio with url", ServerConfig{Name: "a", URL: "http://x/mcp", Transport: "stdio"}},
+		{"bad scheme", ServerConfig{Name: "a", URL: "ftp://x/mcp"}},
+		{"unknown transport", ServerConfig{Name: "a", Command: "echo", Transport: "grpc"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := tc.srv.transportKind(); err == nil {
+				t.Fatal("expected error")
+			}
+			if err := (Config{Servers: []ServerConfig{tc.srv}}).Validate(); err == nil {
+				t.Fatal("expected Validate error")
+			}
+		})
+	}
+}
+
+func TestConfig_TransportKindResolves(t *testing.T) {
+	cases := []struct {
+		name string
+		srv  ServerConfig
+		want string
+	}{
+		{"command", ServerConfig{Name: "a", Command: "echo"}, "stdio"},
+		{"explicit stdio", ServerConfig{Name: "a", Command: "echo", Transport: "stdio"}, "stdio"},
+		{"url", ServerConfig{Name: "a", URL: "http://x/mcp"}, "http"},
+		{"explicit http", ServerConfig{Name: "a", URL: "http://x/mcp", Transport: "http"}, "http"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := tc.srv.transportKind()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoader_SaveUsesPrivateMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "mcp.json")
+	l, err := NewLoader(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Set(func(c *Config) {
+		c.Servers = []ServerConfig{{Name: "remote", URL: "http://x/mcp", Headers: map[string]string{"Authorization": "Bearer t"}, Enabled: true}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Errorf("expected 0600, got %o", perm)
+	}
+}

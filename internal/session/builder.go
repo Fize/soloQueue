@@ -503,8 +503,10 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 	allTools = append(allTools, dt)
 
 	// MCP tools for L1: register tools from agent.mcpServers whitelist.
+	var mcpServers []agent.MCPServer
 	if b.RT.MCPManager != nil {
 		for _, name := range b.RT.L1MCPServers() {
+			mcpServers = append(mcpServers, agent.MCPServer{Name: name})
 			mcpTools := b.RT.MCPManager.GetTools(ctx, name)
 			if mcpTools != nil {
 				allTools = append(allTools, mcpTools...)
@@ -527,6 +529,7 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 		agent.WithToolTimeout("WebFetch", 10*time.Minute),
 		agent.WithToolTimeout("WebSearch", 10*time.Minute),
 	)
+	a.SetMCPServers(mcpServers)
 	registeredInstanceID := ""
 	ownsRegistryEntry := false
 	// A per-run Cron L1 is owned and addressed directly by its temporary

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/tools"
 	"github.com/xiaobaitu/soloqueue/internal/iface"
@@ -19,10 +20,21 @@ type Manager struct {
 	loader       *Loader
 	clients      map[string]*Client
 	toolMap      map[string][]tools.Tool        // server name -> wrapped tools
+	retryAfter   map[string]time.Time           // failed connects are retried after this
 	virtualTools map[string]func() []tools.Tool // in-process tool providers
 	mu           sync.RWMutex
 	log          *logger.Logger
 	executor     *tools.Executor
+	onReload     func()
+}
+
+// SetOnReload registers a callback fired after a config reload drops the
+// cached clients. It runs on its own goroutine: the caller's lock is released
+// by then, so the callback may call GetTools.
+func (m *Manager) SetOnReload(fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onReload = fn
 }
 
 // NewManager creates a new Manager.
@@ -36,6 +48,7 @@ func NewManagerWithExecutor(loader *Loader, executor *tools.Executor, log *logge
 		loader:       loader,
 		clients:      make(map[string]*Client),
 		toolMap:      make(map[string][]tools.Tool),
+		retryAfter:   make(map[string]time.Time),
 		virtualTools: make(map[string]func() []tools.Tool),
 		log:          log,
 		executor:     executor,
@@ -53,6 +66,9 @@ func (m *Manager) RegisterVirtual(name string, getTools func() []tools.Tool) {
 		m.log.Debug(logger.CatMCP, "virtual MCP server registered", "server", name)
 	}
 }
+
+// connectRetryAfter bounds how long a failed connect is remembered.
+const connectRetryAfter = 60 * time.Second
 
 // GetTools returns wrapped tools.Tool instances for the named server.
 // Connects lazily on first call. For virtual servers, calls the registered getter.
@@ -83,6 +99,10 @@ func (m *Manager) GetToolsWithOverride(ctx context.Context, serverName string, o
 		m.mu.RUnlock()
 		return cached
 	}
+	if until, ok := m.retryAfter[instanceKey]; ok && time.Now().Before(until) {
+		m.mu.RUnlock()
+		return nil
+	}
 	m.mu.RUnlock()
 
 	// Slow path: connect to external MCP server.
@@ -92,6 +112,9 @@ func (m *Manager) GetToolsWithOverride(ctx context.Context, serverName string, o
 	// Double-check: may have been connected while waiting for write lock.
 	if cached, ok := m.toolMap[instanceKey]; ok {
 		return cached
+	}
+	if until, ok := m.retryAfter[instanceKey]; ok && time.Now().Before(until) {
+		return nil
 	}
 	if getter, ok := m.virtualTools[serverName]; ok {
 		tools := getter()
@@ -120,9 +143,10 @@ func (m *Manager) GetToolsWithOverride(ctx context.Context, serverName string, o
 				"server", serverName, "err", err.Error(),
 			)
 		}
-		m.toolMap[instanceKey] = nil
+		m.retryAfter[instanceKey] = time.Now().Add(connectRetryAfter)
 		return nil
 	}
+	delete(m.retryAfter, instanceKey)
 
 	mcpTools := client.ListTools()
 	wrapped := make([]tools.Tool, 0, len(mcpTools))
@@ -156,9 +180,13 @@ func (m *Manager) Reload(ctx context.Context) error {
 		delete(m.clients, key)
 	}
 	m.toolMap = make(map[string][]tools.Tool)
+	m.retryAfter = make(map[string]time.Time)
 
 	if m.log != nil {
 		m.log.Info(logger.CatMCP, "MCP config reloaded", "servers", len(cfg.Servers))
+	}
+	if m.onReload != nil {
+		go m.onReload()
 	}
 
 	return nil
@@ -170,6 +198,16 @@ func (m *Manager) resolveWorkDir(ctx context.Context) string {
 		workDir, _ = os.Getwd()
 	}
 	return filepath.Clean(workDir)
+}
+
+// ServerSource reports where a server name resolves from ("project" or
+// "global") and whether that entry is enabled. An unknown name returns "".
+func (m *Manager) ServerSource(name string, overrideCfg *Config) (string, bool) {
+	cfg, source := m.effectiveServerConfig(name, overrideCfg)
+	if cfg == nil {
+		return "", false
+	}
+	return source, cfg.Enabled
 }
 
 func (m *Manager) effectiveServerConfig(serverName string, overrideCfg *Config) (*ServerConfig, string) {
@@ -209,6 +247,7 @@ func (m *Manager) Shutdown() {
 	}
 	m.clients = make(map[string]*Client)
 	m.toolMap = make(map[string][]tools.Tool)
+	m.retryAfter = make(map[string]time.Time)
 	m.virtualTools = make(map[string]func() []tools.Tool)
 }
 

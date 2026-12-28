@@ -74,6 +74,11 @@ func (m *Mux) handleUpdateMCPConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := cfg.Validate(); err != nil {
+		m.writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
 	if err := m.mcpLoader.Set(func(current *mcp.Config) {
 		current.Servers = cfg.Servers
 	}); err != nil {

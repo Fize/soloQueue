@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { MCPTab } from './MCPTab'
@@ -110,7 +111,43 @@ describe('MCPTab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /existing/ }))
 
-    expect(screen.getAllByRole('textbox')).toHaveLength(4)
+    expect(screen.getAllByRole('textbox')).toHaveLength(3)
     expect(screen.getByRole('button', { name: /mcp\.addVariable/ })).toBeInTheDocument()
+  })
+
+  it('switches a server to streamable HTTP and saves url with headers', async () => {
+    const user = userEvent.setup()
+    render(<MCPTab />)
+
+    fireEvent.click(screen.getByRole('button', { name: /existing/ }))
+    await user.click(screen.getByRole('combobox'))
+    await user.click(screen.getByText('mcp.transportHttp'))
+
+    fireEvent.change(screen.getByPlaceholderText('mcp.urlPlaceholder'), {
+      target: { value: 'http://127.0.0.1:8000/mcp' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /mcp\.addHeader/ }))
+
+    fireEvent.change(screen.getAllByPlaceholderText('KEY')[0], {
+      target: { value: 'Authorization' },
+    })
+    fireEvent.change(screen.getAllByPlaceholderText('VALUE')[0], {
+      target: { value: 'Bearer t' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /mcp\.save$/ }))
+
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith({
+        mcpServers: {
+          existing: {
+            url: 'http://127.0.0.1:8000/mcp',
+            headers: { Authorization: 'Bearer t' },
+            transport: 'http',
+            enabled: true,
+          },
+        },
+      })
+    )
   })
 })

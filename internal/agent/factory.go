@@ -920,8 +920,11 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 
 	// 3d. Register MCP tools for servers listed in the agent template.
 	// Project-level MCP config overrides global config for the same server name.
+	var mcpServers []MCPServer
 	if f.mcpManager != nil && len(tmpl.MCPServers) > 0 {
 		for _, serverName := range tmpl.MCPServers {
+			source, _ := f.mcpManager.ServerSource(serverName, projRes.mcpCfg)
+			mcpServers = append(mcpServers, MCPServer{Name: serverName, Project: source == "project"})
 			mcpTools := f.mcpManager.GetToolsWithOverride(ctx, serverName, projRes.mcpCfg)
 			if mcpTools == nil {
 				if f.log != nil {
@@ -970,6 +973,7 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 
 	// 5. Create Agent
 	a = NewAgent(def, llm, f.log, agentOpts...)
+	a.SetMCPServers(mcpServers)
 	if tmpl.IsLeader {
 		a.peerTeams = func() []TargetRef { return f.currentLeaderTargets(tmpl) }
 	}

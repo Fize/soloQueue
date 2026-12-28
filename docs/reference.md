@@ -152,7 +152,7 @@ QQ, WeChat, Telegram, and WeCom credentials and channel bindings can also be man
 
 For WeCom, create an intelligent bot in **API mode → long connection**, then enter its Bot ID and Secret under **WeCom · 企业微信**. Core connects outward to `wss://openws.work.weixin.qq.com`; no public callback URL is needed. Wait for **Connected**, then send a direct text message or @ the bot in a group. The integration accepts text, images, mixed text/images, and platform-transcribed voice. It retains in-place text streams and active text notifications. Current conversations can receive generated images and AMR voice without automatic audio conversion. Media is limited locally to 10 MiB per item and 10 images per inbound message. Files, videos, and scheduled media notifications are not supported; generated results remain available in the Web Console if media delivery fails. The API omits Secret, and leaving it empty when editing preserves the saved value. Changing Bot ID requires a new Secret and an incoming message to establish a new notification route. Protect `settings.yaml`, which stores channel credentials.
 
-`mcp.json` is a separate file for external MCP server definitions; it is not a `settings.yaml` section.
+`mcp.json` is a separate file for external MCP server definitions; it is not a `settings.yaml` section. Each entry is either a stdio server (`command`, `args`, `env`) or a streamable HTTP server (`url`, `headers`); a `url` selects HTTP, otherwise stdio. `type` is accepted as an alias of `transport`. SSE is no longer supported — an entry asking for it is rejected at save time. The file is written with mode `600` because `headers` may carry credentials. Agents opt in per server via `mcp_servers` in their YAML frontmatter.
 
 ---
 

@@ -3,6 +3,7 @@ import { useMCPConfigStore } from '@/stores/mcpConfigStore'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { Select } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/lib/i18n'
 import { toast } from 'sonner'
@@ -10,7 +11,7 @@ import { Save, Plus, Trash2, ChevronDown, ChevronRight } from 'lucide-react'
 import type { MCPServerConfig, MCPConfig } from '@/types'
 
 function emptyServer(): MCPServerConfig {
-  return { name: '', command: '', args: [], transport: 'stdio', enabled: true }
+  return { name: '', command: '', args: [], url: '', transport: 'stdio', enabled: true }
 }
 
 function fromWire(cfg: MCPConfig): MCPServerConfig[] {
@@ -19,7 +20,9 @@ function fromWire(cfg: MCPConfig): MCPServerConfig[] {
     command: s.command ?? '',
     args: s.args ?? [],
     env: s.env,
-    transport: s.transport ?? 'stdio',
+    url: s.url ?? '',
+    headers: s.headers,
+    transport: s.transport || (s.url ? 'http' : 'stdio'),
     enabled: s.enabled ?? true,
   }))
 }
@@ -28,9 +31,80 @@ function toWire(servers: MCPServerConfig[]): MCPConfig {
   const mcpServers: MCPConfig['mcpServers'] = {}
   for (const s of servers) {
     const { name, ...rest } = s
-    mcpServers[name] = rest
+    if (rest.transport === 'http') {
+      mcpServers[name] = {
+        url: rest.url,
+        headers: rest.headers,
+        transport: rest.transport,
+        enabled: rest.enabled,
+      }
+      continue
+    }
+    mcpServers[name] = {
+      command: rest.command,
+      args: rest.args,
+      env: rest.env,
+      transport: rest.transport,
+      enabled: rest.enabled,
+    }
   }
   return { mcpServers }
+}
+
+function RecordEditor({
+  label,
+  pairs,
+  onChange,
+  addLabel,
+  secret,
+}: {
+  label: string
+  pairs: Record<string, string> | undefined
+  onChange: (next: Record<string, string> | undefined) => void
+  addLabel: string
+  secret?: boolean
+}) {
+  const entries = Object.entries(pairs ?? {})
+  const rename = (from: string, to: string) => {
+    const next: Record<string, string> = {}
+    for (const [k, v] of entries) next[k === from ? to : k] = v
+    onChange(next)
+  }
+  const drop = (key: string) => {
+    const next = { ...(pairs ?? {}) }
+    delete next[key]
+    onChange(Object.keys(next).length ? next : undefined)
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label>{label}</Label>
+      <div className="space-y-1 mb-1">
+        {entries.map(([key, value]) => (
+          <div key={key} className="flex gap-2 items-center">
+            <Input
+              value={key}
+              onChange={(e) => rename(key, e.target.value)}
+              placeholder="KEY"
+              className="flex-1"
+            />
+            <Input
+              value={value}
+              type={secret ? 'password' : 'text'}
+              onChange={(e) => onChange({ ...(pairs ?? {}), [key]: e.target.value })}
+              placeholder="VALUE"
+              className="flex-1"
+            />
+            <Button size="sm" variant="outline" onClick={() => drop(key)}>
+              <Trash2 className="h-3 w-3" />
+            </Button>
+          </div>
+        ))}
+      </div>
+      <Button size="sm" variant="outline" onClick={() => onChange({ ...(pairs ?? {}), '': '' })}>
+        <Plus className="mr-1 h-3 w-3" /> {addLabel}
+      </Button>
+    </div>
+  )
 }
 
 export function MCPTab() {
@@ -132,75 +206,60 @@ export function MCPTab() {
                     onChange={(e) => update(i, { name: e.target.value })}
                     placeholder={t('mcp.namePlaceholder')}
                   />
-                  <Input
-                    label={t('mcp.command')}
-                    value={srv.command}
-                    onChange={(e) => update(i, { command: e.target.value })}
-                    placeholder={t('mcp.commandPlaceholder')}
+                  <Select
+                    label={t('mcp.transport')}
+                    value={srv.transport === 'http' ? 'http' : 'stdio'}
+                    onChange={(v) => update(i, { transport: v })}
+                    options={[
+                      { value: 'stdio', label: t('mcp.transportStdio') },
+                      { value: 'http', label: t('mcp.transportHttp') },
+                    ]}
                   />
-                  <div className="flex flex-col gap-1.5">
-                    <Label>{t('mcp.args')}</Label>
-                    <Input
-                      value={srv.args.join(' ')}
-                      onChange={(e) =>
-                        update(i, { args: e.target.value.split(/\s+/).filter(Boolean) })
-                      }
-                      placeholder={t('mcp.argsPlaceholder')}
-                    />
-                    <span className="text-[10px] text-muted-foreground">{t('mcp.argsHelp')}</span>
-                  </div>
-                  <Input label={t('mcp.transport')} value={srv.transport} disabled />
-                  <div className="flex flex-col gap-1.5">
-                    <Label>{t('mcp.envVars')}</Label>
-                    <div className="space-y-1 mb-1">
-                      {srv.env &&
-                        Object.entries(srv.env).map(([key, value]) => (
-                          <div key={key} className="flex gap-2 items-center">
-                            <Input
-                              value={key}
-                              onChange={(e) => {
-                                const newEnv = { ...srv.env }
-                                delete newEnv[key]
-                                newEnv[e.target.value] = value
-                                update(i, { env: newEnv })
-                              }}
-                              placeholder="KEY"
-                              className="flex-1"
-                            />
-                            <Input
-                              value={value}
-                              onChange={(e) => {
-                                const newEnv = { ...srv.env, [key]: e.target.value }
-                                update(i, { env: newEnv })
-                              }}
-                              placeholder="VALUE"
-                              className="flex-1"
-                            />
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                const newEnv = { ...srv.env }
-                                delete newEnv[key]
-                                update(i, { env: Object.keys(newEnv).length ? newEnv : undefined })
-                              }}
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </Button>
-                          </div>
-                        ))}
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        const newEnv = { ...(srv.env || {}), '': '' }
-                        update(i, { env: newEnv })
-                      }}
-                    >
-                      <Plus className="mr-1 h-3 w-3" /> {t('mcp.addVariable')}
-                    </Button>
-                  </div>
+                  {srv.transport === 'http' ? (
+                    <>
+                      <Input
+                        label={t('mcp.url')}
+                        value={srv.url}
+                        onChange={(e) => update(i, { url: e.target.value })}
+                        placeholder={t('mcp.urlPlaceholder')}
+                      />
+                      <RecordEditor
+                        label={t('mcp.headers')}
+                        pairs={srv.headers}
+                        onChange={(headers) => update(i, { headers })}
+                        addLabel={t('mcp.addHeader')}
+                        secret
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Input
+                        label={t('mcp.command')}
+                        value={srv.command}
+                        onChange={(e) => update(i, { command: e.target.value })}
+                        placeholder={t('mcp.commandPlaceholder')}
+                      />
+                      <div className="flex flex-col gap-1.5">
+                        <Label>{t('mcp.args')}</Label>
+                        <Input
+                          value={srv.args.join(' ')}
+                          onChange={(e) =>
+                            update(i, { args: e.target.value.split(/\s+/).filter(Boolean) })
+                          }
+                          placeholder={t('mcp.argsPlaceholder')}
+                        />
+                        <span className="text-[10px] text-muted-foreground">
+                          {t('mcp.argsHelp')}
+                        </span>
+                      </div>
+                      <RecordEditor
+                        label={t('mcp.envVars')}
+                        pairs={srv.env}
+                        onChange={(env) => update(i, { env })}
+                        addLabel={t('mcp.addVariable')}
+                      />
+                    </>
+                  )}
                 </div>
               )}
             </div>

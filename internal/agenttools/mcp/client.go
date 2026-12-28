@@ -2,10 +2,10 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	mcpclient "github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -13,7 +13,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 )
 
-// Client manages a single MCP server connection via stdio transport.
+// Client manages a single MCP server connection.
 type Client struct {
 	cfg      ServerConfig
 	client   *mcpclient.Client
@@ -47,18 +47,16 @@ func (c *Client) Connect(ctx context.Context) error {
 		return nil // already connected
 	}
 
-	stdioTransport := newStdioProcessTransport(c.executor, tools.ProcessSpec{
-		Command:          c.cfg.Command,
-		Args:             c.cfg.Args,
-		Env:              c.cfg.Env,
-		WorkingDirectory: c.workDir,
-	})
-
-	if err := stdioTransport.Start(ctx); err != nil {
-		return fmt.Errorf("start stdio transport for %q: %w", c.cfg.Name, err)
+	t, err := newTransport(c.cfg, c.executor, c.workDir)
+	if err != nil {
+		return err
 	}
 
-	client := mcpclient.NewClient(stdioTransport)
+	if err := t.Start(ctx); err != nil {
+		return fmt.Errorf("start transport for %q: %w", c.cfg.Name, err)
+	}
+
+	client := mcpclient.NewClient(t)
 
 	initReq := mcp.InitializeRequest{}
 	initReq.Params.ProtocolVersion = mcp.LATEST_PROTOCOL_VERSION
@@ -68,29 +66,50 @@ func (c *Client) Connect(ctx context.Context) error {
 	}
 	initReq.Params.Capabilities = mcp.ClientCapabilities{}
 
-	if _, err := client.Initialize(ctx, initReq); err != nil {
+	initCtx, cancelInit := context.WithTimeout(ctx, initializeTimeout)
+	defer cancelInit()
+	if _, err := client.Initialize(initCtx, initReq); err != nil {
 		client.Close()
 		return fmt.Errorf("initialize %q: %w", c.cfg.Name, err)
 	}
 
-	toolsResp, err := client.ListTools(ctx, mcp.ListToolsRequest{})
+	mcpTools, err := listTools(ctx, client)
 	if err != nil {
 		client.Close()
 		return fmt.Errorf("list tools for %q: %w", c.cfg.Name, err)
 	}
 
 	c.client = client
-	c.tools = toolsResp.Tools
+	c.tools = mcpTools
 
 	if c.log != nil {
 		c.log.Info(logger.CatMCP, "MCP server connected",
 			"server", c.cfg.Name,
-			"command", c.cfg.Command,
+			"endpoint", c.cfg.endpoint(),
 			"tools", len(c.tools),
 		)
 	}
 
 	return nil
+}
+
+const (
+	initializeTimeout = 60 * time.Second
+	rpcTimeout        = 30 * time.Second
+)
+
+// listTools collects every page; a single ListTools call returns the first page only.
+func listTools(ctx context.Context, client *mcpclient.Client) ([]mcp.Tool, error) {
+	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
+	defer cancel()
+	collected := []mcp.Tool{}
+	for tool, err := range client.IterTools(ctx, mcp.ListToolsRequest{}) {
+		if err != nil {
+			return nil, err
+		}
+		collected = append(collected, tool)
+	}
+	return collected, nil
 }
 
 // Disconnect closes the MCP client and terminates the subprocess.
@@ -122,6 +141,9 @@ func (c *Client) ListTools() []mcp.Tool {
 
 // CallTool invokes a tool on the MCP server.
 func (c *Client) CallTool(ctx context.Context, name string, args map[string]any) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
+	defer cancel()
+
 	c.mu.Lock()
 	client := c.client
 	c.mu.Unlock()
@@ -181,18 +203,16 @@ func (c *Client) reconnect(ctx context.Context) error {
 		c.tools = nil
 	}
 
-	stdioTransport := newStdioProcessTransport(c.executor, tools.ProcessSpec{
-		Command:          c.cfg.Command,
-		Args:             c.cfg.Args,
-		Env:              c.cfg.Env,
-		WorkingDirectory: c.workDir,
-	})
-
-	if err := stdioTransport.Start(ctx); err != nil {
-		return fmt.Errorf("restart stdio: %w", err)
+	t, err := newTransport(c.cfg, c.executor, c.workDir)
+	if err != nil {
+		return err
 	}
 
-	client := mcpclient.NewClient(stdioTransport)
+	if err := t.Start(ctx); err != nil {
+		return fmt.Errorf("restart transport: %w", err)
+	}
+
+	client := mcpclient.NewClient(t)
 
 	initReq := mcp.InitializeRequest{}
 	initReq.Params.ProtocolVersion = mcp.LATEST_PROTOCOL_VERSION
@@ -202,19 +222,21 @@ func (c *Client) reconnect(ctx context.Context) error {
 	}
 	initReq.Params.Capabilities = mcp.ClientCapabilities{}
 
-	if _, err := client.Initialize(ctx, initReq); err != nil {
+	initCtx, cancelInit := context.WithTimeout(ctx, initializeTimeout)
+	defer cancelInit()
+	if _, err := client.Initialize(initCtx, initReq); err != nil {
 		client.Close()
 		return fmt.Errorf("reinitialize: %w", err)
 	}
 
-	toolsResp, err := client.ListTools(ctx, mcp.ListToolsRequest{})
+	mcpTools, err := listTools(ctx, client)
 	if err != nil {
 		client.Close()
 		return fmt.Errorf("relist tools: %w", err)
 	}
 
 	c.client = client
-	c.tools = toolsResp.Tools
+	c.tools = mcpTools
 
 	if c.log != nil {
 		c.log.Info(logger.CatMCP, "MCP server reconnected",
@@ -243,13 +265,23 @@ func extractTextContent(result *mcp.CallToolResult) (string, error) {
 		if tc, ok := content.(mcp.TextContent); ok {
 			texts = append(texts, tc.Text)
 		} else {
-			// For non-text content, include a JSON representation.
-			data, err := json.Marshal(content)
-			if err == nil {
-				texts = append(texts, string(data))
-			}
+			texts = append(texts, summarizeNonText(content))
 		}
 	}
 
 	return strings.Join(texts, "\n"), nil
+}
+
+// summarizeNonText keeps base64 payloads out of the model's context.
+func summarizeNonText(content mcp.Content) string {
+	switch c := content.(type) {
+	case mcp.ImageContent:
+		return fmt.Sprintf("[image content omitted: %s, %d base64 bytes]", c.MIMEType, len(c.Data))
+	case mcp.AudioContent:
+		return fmt.Sprintf("[audio content omitted: %s, %d base64 bytes]", c.MIMEType, len(c.Data))
+	case mcp.EmbeddedResource:
+		return "[embedded resource omitted]"
+	default:
+		return fmt.Sprintf("[%T content omitted]", content)
+	}
 }
