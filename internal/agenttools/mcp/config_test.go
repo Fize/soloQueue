@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -309,6 +310,9 @@ func TestConfig_TransportKindResolves(t *testing.T) {
 }
 
 func TestLoader_SaveUsesPrivateMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows FileMode does not report Unix owner-only permissions")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "mcp.json")
 	l, err := NewLoader(path, nil)
