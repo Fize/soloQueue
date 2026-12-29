@@ -568,6 +568,9 @@ func (s *Store) requestLocked(session, request string) (Request, error) {
 			r.RecordingStatus = "partial"
 			continue
 		}
+		if dc.UsageType == "router" {
+			continue
+		}
 		if dc.Status == "running" && m.FinishedProcess != processID {
 			dc.Status = "interrupted"
 		}
@@ -640,6 +643,9 @@ func (s *Store) CallPrompt(session, request, id string) (Prompt, error) {
 			return p, nil
 		}
 		return p, e
+	}
+	if dc.UsageType == "router" {
+		return p, nil
 	}
 	if _, err := hex.DecodeString(dc.Hash); err != nil {
 		return p, errors.New("invalid prompt snapshot identity")

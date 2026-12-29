@@ -48,7 +48,7 @@ func TestAdvanceUsageSegmentPersistsOnlySuccessfulBoundary(t *testing.T) {
 	cw := ctxwin.NewContextWindow(10000, 1000, 0, ctxwin.NewTokenizer())
 	cw.Push(ctxwin.RoleUser, "the context snapshot should be saved with the compact boundary")
 	used, limit, _ := cw.TokenUsage()
-	s := &Session{metaWorkDir: workDir, metaL2ID: id, usageMetaPath: MetaFilePath(workDir, id), cw: cw}
+	s := &Session{usageMetaPath: MetaFilePath(workDir, id), cw: cw}
 	s.advanceUsageSegment()
 	meta, err := LoadMeta(workDir, id)
 	if err != nil {
@@ -65,7 +65,7 @@ func TestSessionTelemetryUsagePersistsToMetaSegment(t *testing.T) {
 	if err := SaveMeta(workDir, id, &SessionMeta{Group: "dev"}); err != nil {
 		t.Fatal(err)
 	}
-	s := &Session{TargetID: "l2-" + id + "-session", metaWorkDir: workDir, metaL2ID: id, usageMetaPath: MetaFilePath(workDir, id)}
+	s := &Session{TargetID: "l2-" + id + "-session", usageMetaPath: MetaFilePath(workDir, id)}
 	metadata := telemetry.MetadataFromContext(s.withSessionTelemetry(context.Background()))
 	if metadata.SegmentID != "0" {
 		t.Fatalf("segment id = %q, want 0", metadata.SegmentID)

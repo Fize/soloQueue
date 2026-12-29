@@ -416,7 +416,6 @@ function applyFrame(draft: Draft, frame: TranscriptFrame) {
       const request = draft.request(frame.request_id)
       draft.setRequest({
         ...request,
-        task_type: frame.task_type,
         model_id: frame.model_id,
         provider_id: frame.provider_id,
         agent_instance_id: frame.agent_instance_id,

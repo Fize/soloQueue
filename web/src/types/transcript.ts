@@ -96,7 +96,6 @@ export interface TranscriptFrame {
   segments?: TranscriptSegment[]
   ephemeral?: boolean
   metrics?: TranscriptMetrics
-  task_type?: string
   model_id?: string
   provider_id?: string
   agent_instance_id?: string
@@ -149,7 +148,6 @@ export interface TranscriptRequestState {
   request_id: string
   request_ids?: string[]
   origin?: string
-  task_type?: string
   model_id?: string
   provider_id?: string
   agent_instance_id?: string

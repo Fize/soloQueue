@@ -104,7 +104,7 @@ describe('chatStore session activity', () => {
       },
       streamingSessions: { 'l2:b': true },
     })
-    const route = { requestId: 'r', sessionId: 'l2:a', taskLevel: 'engineering', modelId: 'm' }
+    const route = { requestId: 'r', sessionId: 'l2:a', modelId: 'm' }
     useChatStore.getState().setSessionActivity('l2:a', {
       streaming: true,
       delegating: true,
@@ -153,7 +153,7 @@ describe('chatStore sessions', () => {
       streamingSessions: { [sid]: true },
       delegatingSessions: { [sid]: true },
       systemCommandSessions: { [sid]: true },
-      routeSessions: { [sid]: { requestId: 'r', sessionId: sid, taskLevel: '', modelId: '' } },
+      routeSessions: { [sid]: { requestId: 'r', sessionId: sid, modelId: '' } },
       compactions: { [sid]: [] },
     })
     useInspectorStateStore.getState().updateSession(sid, { open: true })

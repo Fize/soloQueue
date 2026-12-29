@@ -64,13 +64,12 @@ func TestTelemetryMetadata_RoundTrip(t *testing.T) {
 		RunID:     "run-1",
 		AgentID:   "agent-1",
 		Origin:    telemetry.OriginDesktop,
-		TaskType:  "engineering",
 	})
 	got := telemetry.MetadataFromContext(ctx)
 	if got.TeamID != "team-a" || got.UsageType != telemetry.UsageChat {
 		t.Fatalf("base metadata = %+v", got)
 	}
-	if got.RequestID != "request-1" || got.Origin != telemetry.OriginDesktop || got.TaskType != "engineering" {
+	if got.RequestID != "request-1" || got.Origin != telemetry.OriginDesktop {
 		t.Fatalf("correlation metadata = %+v", got)
 	}
 }
@@ -235,7 +234,6 @@ func TestTelemetryClient_RecordsSuccessfulCall(t *testing.T) {
 		SessionID: "session-1",
 		SegmentID: "3",
 		Origin:    telemetry.OriginDesktop,
-		TaskType:  "engineering",
 		OnUsage:   func(usage telemetryctx.Usage) { usageRecorded <- usage },
 	})
 	if _, err := client.Chat(ctx, agent.LLMRequest{ProviderID: "provider-a", Model: "model-a"}); err != nil {
@@ -247,7 +245,7 @@ func TestTelemetryClient_RecordsSuccessfulCall(t *testing.T) {
 	if got.Status != telemetry.StatusSuccess || got.ReasoningTokens != 20 || !got.ReasoningDetailsReported || !got.CacheDetailsReported {
 		t.Fatalf("metric = %+v", got)
 	}
-	if got.RequestID != "request-1" || got.SessionID != "session-1" || got.SegmentID != "3" || got.Origin != telemetry.OriginDesktop || got.TaskType != "engineering" {
+	if got.RequestID != "request-1" || got.SessionID != "session-1" || got.SegmentID != "3" || got.Origin != telemetry.OriginDesktop {
 		t.Fatalf("metadata = %+v", got)
 	}
 	if got.ProviderID != "provider-a" || got.ModelID != "model-a" {
@@ -276,9 +274,6 @@ func TestTelemetryClient_RecordsFailedCall(t *testing.T) {
 	rows := waitForMetrics(t, database, 1)
 	if rows[0].Status != telemetry.StatusError || rows[0].ErrorCode == "" || rows[0].Origin != telemetry.OriginSystem {
 		t.Fatalf("failed metric = %+v", rows[0])
-	}
-	if rows[0].TaskType != "" {
-		t.Fatalf("missing task type must remain empty, got %q", rows[0].TaskType)
 	}
 }
 

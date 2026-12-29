@@ -419,7 +419,6 @@ func (v *View) Apply(f Frame) []string {
 			return nil
 		}
 		r := v.ensureRequest(f.RequestID)
-		r.TaskType = f.TaskType
 		r.ModelID = f.ModelID
 		r.ProviderID = f.ProviderID
 		r.AgentInstanceID = f.AgentInstanceID

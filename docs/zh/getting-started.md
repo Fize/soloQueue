@@ -79,7 +79,7 @@ Core 本身不提供身份认证。不要将其直接暴露到公网；请使用
 在 Web Console 中打开 **Skills** 页面即可查看已安装技能。SoloQueue 从 `${SOLOQUEUE_WORK_DIR:-$HOME/.soloqueue}/skills/` 加载全局技能，也会加载 `<project>/.claude/skills/` 中兼容的项目级技能。Web Console 暂不支持安装和更新 Skill；ClawHub 操作方式见[参考手册](reference.md)。
 
 ### 1. 模型 Provider 配置
-在 Web Console 中打开 **Settings → Models**，配置 Provider、API Key、Model 和任务路由。默认配置使用 DeepSeek，并从环境变量 `DEEPSEEK_API_KEY` 读取 Key。路由值格式为 `provider:model`。
+在 Web Console 中打开 **Settings → Models**，配置 Provider、API Key、Model 和默认模型。默认配置使用 DeepSeek，并从环境变量 `DEEPSEEK_API_KEY` 读取 Key。路由值格式为 `provider:model`。
 
 ### 2. 注册项目
 在 UI 中打开 **Settings → Projects**，使用绝对路径添加已有代码库并命名。该路径会成为项目的默认工作目录，但不构成安全沙箱。
@@ -97,7 +97,7 @@ SoloQueue 不创建沙箱。在已配置的 Docker 容器或 VM 中运行时，�
 
 当前配置文件位于 `${SOLOQUEUE_WORK_DIR:-$HOME/.soloqueue}/settings.yaml`；SoloQueue 首次启动时会创建该文件。你可以直接编辑，格式有效的变更会自动加载。未填写的字段使用内置默认值；显式配置的 `providers`、`models` 等列表会替换对应默认列表。
 
-例如，添加一个兼容 OpenAI API 的 Provider 和 Model，并将任务路由到该 Model：
+例如，添加一个兼容 OpenAI API 的 Provider 和 Model，并将该 Model 设为默认模型：
 
 ```yaml
 providers:

@@ -366,7 +366,6 @@ func (s *Session) publishRequestRouteFrame(requestID string, route RequestRoute)
 	s.publishTranscript(transcript.Frame{
 		Kind:            transcript.KindRequestRoute,
 		RequestID:       requestID,
-		TaskType:        route.TaskType,
 		ModelID:         route.ModelID,
 		ProviderID:      route.ProviderID,
 		AgentInstanceID: route.AgentInstanceID,

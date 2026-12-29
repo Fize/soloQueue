@@ -85,7 +85,7 @@ Route values use `provider-id:model-id`. A route is a preference: when it is emp
 
 | YAML key | Purpose |
 | --- | --- |
-| `model_routes.default` | Optional model used for conversations, scheduled tasks, and the auxiliary classifier. If empty or unavailable, the first enabled model of the first enabled provider is used. The legacy key `fallback` is still read and is dropped on the next save. |
+| `model_routes.default` | Optional model used for conversations and scheduled tasks. If empty or unavailable, the first enabled model of the first enabled provider is used. The legacy key `fallback` is still read and is dropped on the next save. |
 | `model_routes.default_effort` | Optional reasoning effort for the default model: empty lets the provider decide, `off` disables thinking, otherwise one of the model's declared `reasoning_efforts`. |
 | `model_routes.background` | Optional model for work nobody waits on (persona reflection, conversation summaries, the profile helper). Empty uses the default model. |
 | `model_routes.background_effort` | Optional reasoning effort for background work. Empty keeps thinking off; otherwise one of that model's declared `reasoning_efforts`. |

@@ -36,7 +36,6 @@ func TestLoadMeta_PreferMetaJSON(t *testing.T) {
 		Group:         "dev",
 		WorkDir:       "/work",
 		GitBaseRef:    "deadbeef",
-		Level:         "L2",
 		Plans:         []string{"plan/x.md"},
 		Baseline:      map[string]string{"file/a.go": "hash-a"},
 		CtxwinUsed:    4321,
@@ -64,9 +63,6 @@ func TestLoadMeta_PreferMetaJSON(t *testing.T) {
 	}
 	if got.GitBaseRef != "deadbeef" {
 		t.Errorf("GitBaseRef = %q, want deadbeef", got.GitBaseRef)
-	}
-	if got.Level != "L2" {
-		t.Errorf("Level = %q, want L2", got.Level)
 	}
 	if len(got.Plans) != 1 || got.Plans[0] != "plan/x.md" {
 		t.Errorf("Plans = %v, want [plan/x.md]", got.Plans)
@@ -145,7 +141,7 @@ func TestLoadMeta_GenerateMinimalFromGroupFile(t *testing.T) {
 		t.Errorf("Group = %q, want legacy-only-grp", got.Group)
 	}
 	// Every other field is the zero value.
-	if got.Name != "" || got.WorkDir != "" || got.GitBaseRef != "" || got.Level != "" {
+	if got.Name != "" || got.WorkDir != "" || got.GitBaseRef != "" {
 		t.Errorf("skeleton should be minimal, got %+v", got)
 	}
 	if len(got.Plans) != 0 || got.Baseline != nil {
@@ -229,7 +225,6 @@ func TestMergeAndSave_PreservesOtherFields(t *testing.T) {
 		Group:         "dev",
 		WorkDir:       "/seed",
 		GitBaseRef:    "seed-ref",
-		Level:         "L1",
 		Plans:         []string{"plan/seed.md"},
 		Baseline:      map[string]string{"a.go": "h-a"},
 	}
@@ -259,9 +254,6 @@ func TestMergeAndSave_PreservesOtherFields(t *testing.T) {
 	}
 	if got.GitBaseRef != "seed-ref" {
 		t.Errorf("GitBaseRef = %q, want seed-ref (preserved)", got.GitBaseRef)
-	}
-	if got.Level != "L1" {
-		t.Errorf("Level = %q, want L1 (preserved)", got.Level)
 	}
 	if len(got.Plans) != 1 || got.Plans[0] != "plan/seed.md" {
 		t.Errorf("Plans = %v, want [plan/seed.md] (preserved)", got.Plans)
@@ -318,7 +310,6 @@ func TestMergeAndSave_ConcurrentWritesPreserveAllFields(t *testing.T) {
 		Group:         "dev",
 		WorkDir:       "/work",
 		GitBaseRef:    "ref",
-		Level:         "L1",
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
@@ -332,7 +323,7 @@ func TestMergeAndSave_ConcurrentWritesPreserveAllFields(t *testing.T) {
 	}()
 	go func() {
 		defer wg.Done()
-		_ = MergeAndSave(dir, id, func(m *SessionMeta) { m.Level = "L2" })
+		_ = MergeAndSave(dir, id, func(m *SessionMeta) { m.ProjectID = "project" })
 	}()
 	go func() {
 		defer wg.Done()
@@ -350,9 +341,9 @@ func TestMergeAndSave_ConcurrentWritesPreserveAllFields(t *testing.T) {
 		t.Errorf("seed fields lost: group=%q workdir=%q ref=%q", got.Group, got.WorkDir, got.GitBaseRef)
 	}
 	// Each field independently may or may not win (race), but at least one
-	// of {Name, Level, Plans} must reflect the concurrent write.
+	// of {Name, ProjectID, Plans} must reflect the concurrent write.
 	hasName := got.Name == "alpha"
-	hasLevel := got.Level == "L2"
+	hasProject := got.ProjectID == "project"
 	hasPlan := false
 	for _, p := range got.Plans {
 		if p == "plan/x.md" {
@@ -360,7 +351,7 @@ func TestMergeAndSave_ConcurrentWritesPreserveAllFields(t *testing.T) {
 			break
 		}
 	}
-	if !hasName && !hasLevel && !hasPlan {
+	if !hasName && !hasProject && !hasPlan {
 		t.Errorf("all concurrent writes lost: %+v", got)
 	}
 }

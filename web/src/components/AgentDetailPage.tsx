@@ -540,16 +540,6 @@ export function AgentDetailPage() {
                             </dt>
                             <dd className="font-semibold text-foreground">{agent.group || '-'}</dd>
                           </div>
-                          <div className="space-y-1">
-                            <dt className="text-muted-foreground font-bold uppercase tracking-wider text-[9px]">
-                              {t('agent.taskLevel')}
-                            </dt>
-                            <dd className="font-semibold text-foreground">
-	                              {agent.task_type
-	                                ? t('agent.level', { level: agent.task_type })
-                                : '-'}
-                            </dd>
-                          </div>
                           <div className="space-y-1 sm:col-span-2">
                             <dt className="text-muted-foreground font-bold uppercase tracking-wider text-[9px]">
                               {t('agent.instanceId')}

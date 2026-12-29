@@ -6,8 +6,7 @@ const mocks = vi.hoisted(() => ({
   loadHistory: vi.fn(),
   loadMoreHistory: vi.fn().mockResolvedValue(undefined),
   setActiveSession: vi.fn(),
-  chatInputProps: {} as { modelName?: string; taskLevel?: string; sessionUsage?: unknown },
-  agentWorkingProps: {} as { modelName?: string; taskLevel?: string },
+  chatInputProps: {} as { modelName?: string; processing?: boolean; sessionUsage?: unknown },
 }));
 
 const chatStoreState = {
@@ -93,42 +92,29 @@ vi.mock("@/components/ChatInput", () => ({
   },
 }));
 
-vi.mock("@/components/chat/AgentWorkingIndicator", () => ({
-  AgentWorkingIndicator: (props: typeof mocks.agentWorkingProps) => {
-    mocks.agentWorkingProps = props;
-    return <div data-testid="working-indicator" />;
-  },
-}));
-
 beforeEach(() => {
   mocks.chatInputProps = {};
-  mocks.agentWorkingProps = {};
   chatStoreState.streamingSessions = {};
   chatStoreState.routeSessions = {};
   chatStoreState.sessions = [];
 });
 
 describe("AssistantPage", () => {
-  it("passes L1 request metadata through the shared input and working indicator", async () => {
+  it("passes L1 request metadata through the shared input", async () => {
     chatStoreState.streamingSessions = { l1: true };
     chatStoreState.routeSessions = {
       l1: {
         requestId: "req-l1",
         modelId: "l1-model",
-        taskLevel: "general",
       },
     };
 
     render(<AssistantPage />);
 
-    await screen.findByTestId("working-indicator");
-    expect(mocks.agentWorkingProps).toMatchObject({
-      modelName: "l1-model",
-      taskLevel: "general",
-    });
+    await screen.findByTestId("chat-input");
     expect(mocks.chatInputProps).toMatchObject({
       modelName: "l1-model",
-      taskLevel: "general",
+      processing: true,
     });
   });
 

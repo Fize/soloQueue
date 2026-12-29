@@ -246,7 +246,7 @@ func (h *Hub) configureRequestLifecycle() {
 			return nil
 		},
 		OnRoute: func(sessionID, requestID string, route session.RequestRoute) {
-			_ = h.requests.SetRouteMetadata(requestID, route.ModelID, route.ProviderID, route.TaskType, route.AgentInstanceID)
+			_ = h.requests.SetRouteMetadata(requestID, route.ModelID, route.ProviderID, route.AgentInstanceID)
 			logicalSessionID := logicalRuntimeSessionID(sessionID)
 			h.refreshRequestWatchdog(logicalSessionID, requestID, "")
 			h.NextSessionRevision(logicalSessionID)

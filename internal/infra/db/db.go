@@ -275,7 +275,7 @@ CREATE TABLE IF NOT EXISTS kg_aliases (
 	UNIQUE(owner_type, owner_id, alias, canonical)
 );
 
--- usage_metrics (token usage and router stats)
+-- usage_metrics (token usage)
 CREATE TABLE IF NOT EXISTS usage_metrics (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -287,9 +287,7 @@ CREATE TABLE IF NOT EXISTS usage_metrics (
 	completion_tokens INTEGER NOT NULL DEFAULT 0,
 	total_tokens INTEGER NOT NULL DEFAULT 0,
 	cache_hit_tokens INTEGER NOT NULL DEFAULT 0,
-	cache_miss_tokens INTEGER NOT NULL DEFAULT 0,
-	classification_level TEXT NOT NULL DEFAULT '',
-	classification_source TEXT NOT NULL DEFAULT ''
+	cache_miss_tokens INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_usage_metrics_timestamp ON usage_metrics(timestamp);
 CREATE INDEX IF NOT EXISTS idx_usage_metrics_team ON usage_metrics(team_id, usage_type);
@@ -305,7 +303,6 @@ CREATE TABLE IF NOT EXISTS llm_call_metrics (
 	team_id TEXT NOT NULL DEFAULT '',
 	origin TEXT NOT NULL DEFAULT 'unknown',
 	usage_type TEXT NOT NULL DEFAULT 'unknown',
-	task_type TEXT NOT NULL DEFAULT 'unknown',
 	provider_id TEXT NOT NULL DEFAULT '',
 	model_id TEXT NOT NULL DEFAULT '',
 	started_at TEXT NOT NULL,
@@ -326,43 +323,9 @@ CREATE TABLE IF NOT EXISTS llm_call_metrics (
 	created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_llm_call_metrics_finished ON llm_call_metrics(finished_at DESC, call_id DESC);
-CREATE INDEX IF NOT EXISTS idx_llm_call_metrics_dimensions ON llm_call_metrics(team_id, origin, usage_type, task_type, status);
+CREATE INDEX IF NOT EXISTS idx_llm_call_metrics_dimensions ON llm_call_metrics(team_id, origin, usage_type, status);
 CREATE INDEX IF NOT EXISTS idx_llm_call_metrics_model ON llm_call_metrics(provider_id, model_id);
 
--- route_decisions_v2 keeps routing diagnostics separate from token telemetry.
-CREATE TABLE IF NOT EXISTS route_decisions_v2 (
-	decision_id TEXT PRIMARY KEY,
-	request_id TEXT NOT NULL DEFAULT '',
-	session_id TEXT NOT NULL DEFAULT '',
-	run_id TEXT NOT NULL DEFAULT '',
-	team_id TEXT NOT NULL DEFAULT '',
-	task_type TEXT NOT NULL DEFAULT 'unknown',
-	provider_id TEXT NOT NULL DEFAULT '',
-	model_id TEXT NOT NULL DEFAULT '',
-	classification_source TEXT NOT NULL DEFAULT '',
-	status TEXT NOT NULL DEFAULT 'success',
-	decided_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_route_decisions_v2_decided ON route_decisions_v2(decided_at DESC);
-CREATE INDEX IF NOT EXISTS idx_route_decisions_v2_dimensions ON route_decisions_v2(team_id, task_type, classification_source, status);
-
--- classifier_decisions (fast-track vs LLM comparison for optimization)
-CREATE TABLE IF NOT EXISTS classifier_decisions (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
-	prompt_trunc TEXT NOT NULL DEFAULT '',
-	ft_level TEXT NOT NULL DEFAULT '',
-	ft_confidence INTEGER NOT NULL DEFAULT 0,
-	llm_invoked INTEGER NOT NULL DEFAULT 0,
-	llm_level TEXT NOT NULL DEFAULT '',
-	llm_confidence INTEGER NOT NULL DEFAULT 0,
-	llm_error TEXT NOT NULL DEFAULT '',
-	final_level TEXT NOT NULL DEFAULT '',
-	final_source TEXT NOT NULL DEFAULT '',
-	hybrid_applied INTEGER NOT NULL DEFAULT 0,
-	prior_level TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS idx_classifier_decisions_ts ON classifier_decisions(timestamp);
 
 -- cron_execution_history
 CREATE TABLE IF NOT EXISTS cron_execution_history (

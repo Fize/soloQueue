@@ -119,8 +119,6 @@ COPY --from=go-runtime /usr/local/go /usr/local/go
 COPY --from=go-build /out/soloqueue /usr/local/bin/soloqueue
 COPY LICENSE /usr/local/share/licenses/soloqueue/LICENSE
 COPY internal/infra/tokenizer/LICENSE /usr/local/share/licenses/soloqueue/TOKENIZER_LICENSE
-COPY internal/infra/localonnx/LAYA_LICENSE /usr/local/share/licenses/soloqueue/LAYA_LICENSE
-COPY internal/infra/localonnx/LAYA_NOTICE.md /usr/local/share/licenses/soloqueue/LAYA_NOTICE
 ENV HOME=/root \
     PATH=/root/.cargo/bin:/usr/local/go/bin:$PATH
 WORKDIR /root

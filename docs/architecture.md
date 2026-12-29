@@ -21,7 +21,6 @@ flowchart LR
   Bridge --> Sessions
   Core --> Sessions
   Sessions --> Agent[Agent runtime]
-  Agent --> Router[Task router]
   Agent <--> Tools[Tools / Skills / MCP]
   Agent <--> LLM[LLM provider]
   Sessions --> Data[(Work directory<br/>SQLite / JSONL / Markdown)]
@@ -48,14 +47,12 @@ sequenceDiagram
   participant Browser as Web Console
   participant API as HTTP / WebSocket server
   participant Session as Session Manager
-  participant Router as Task router
   participant Agent as Agent runtime
   participant LLM as LLM provider
   participant Tool as Tool subsystem
   Browser->>API: chat_send over /ws
   API-->>Browser: chat_ack (accepted / queued / rejected)
   API->>Session: resolve session and submit prompt
-  Session->>Router: classify task and select route
   Session->>Agent: AskStream
   Agent->>LLM: send context and request
   LLM-->>Agent: response or tool call
@@ -92,19 +89,17 @@ Inputs that are still being sent or are queued appear in a pending tray until th
 | [`internal/transcript`](../internal/transcript) | Session-scoped ordered transcript journals, snapshots, and replay of persisted timelines. |
 | [`internal/session`](../internal/session) | Creates and manages sessions, context windows, timeline writers, and agent instances. |
 | [`internal/agent`](../internal/agent) | Runs the agent loop, handles tool calls, and coordinates delegated agents. |
-| [`internal/router`](../internal/router) and [`internal/llm`](../internal/llm) | Classifies task type and communicates with model providers. |
+| [`internal/llm`](../internal/llm) | Communicates with model providers. |
 | [`internal/agenttools`](../internal/agenttools) | Native tools, Skills, MCP integrations, and language-server support. |
 | [`internal/prompt`](../internal/prompt), [`internal/team/store`](../internal/team/store) | Builds prompts and loads/persists agent and group definitions. |
 | [`internal/cron`](../internal/cron), [`internal/channel`](../internal/channel) | Starts scheduled work and connects external messaging platforms. |
 | [`internal/memory`](../internal/memory), [`internal/infra`](../internal/infra) | Context and memory, timelines, shared database, logging, telemetry, and work-directory support. |
 
-Detailed implementation notes: [Task routing](routing.md), [Agent execution](agent.md), and [Context and memory](context-and-memory.md).
+Detailed implementation notes: [Model selection](routing.md), [Agent execution](agent.md), and [Context and memory](context-and-memory.md).
 
 `runtime.Build` assembles shared services once at startup. The resulting `runtime.Stack` is passed to session construction and the server so that browser requests, channel events, and scheduled tasks use the same configured runtime rather than creating separate copies of core services.
 
-### Routing and agent execution
-
-The router classifies work as `general`, `engineering`, or `research`. The label drives observability only; every turn runs on the single configured default model. Local pattern rules handle clear signals first; an LLM classifier is used when the result is ambiguous. Follow-up turns can retain the previous task level.
+### Agent execution
 
 An Agent maintains the model/tool interaction loop. The model may return a response or request a tool; Core executes the tool, returns its result to the model, and streams progress back through the owning session. Native tools, Skills, and MCP-backed tools are exposed through the same tool execution boundary. The project or agent working directory provides execution context, but is not itself a security sandbox.
 
@@ -137,7 +132,7 @@ These stores have distinct roles: the context window is the active model input; 
 - **Web:** REST for resources, settings, and transcript snapshots; WebSocket for transcript subscriptions and runtime events.
 - **Channels:** QQ, WeChat, Telegram, and WeCom adapters translate platform messages to Core sessions and deliver responses through platform-specific APIs.
 - **Tools:** built-in tools run in the Core process; Skills provide packaged instructions and workflows; MCP connects configured external tool servers; LSP support is configured as an MCP integration.
-- **Providers:** model routing and provider communication are handled by the router and LLM client layers.
+- **Providers:** model routing and provider communication are handled by the configuration and LLM client layers.
 
 ## Security boundary
 

@@ -21,7 +21,6 @@ import {
   YAxis,
 } from 'recharts'
 
-import { LayaStats } from './LayaStats'
 import { ActivityHeatmap, type ActivityDay } from '@/components/ActivityHeatmap'
 import { GlassCard } from '@/components/ui/glass-card'
 import { Select } from '@/components/ui/select'
@@ -51,7 +50,6 @@ interface DashboardFilters {
   team: string
   origin: string
   usageType: string
-  taskType: string
   model: string
   status: string
 }
@@ -60,7 +58,6 @@ const EMPTY_FILTERS: DashboardFilters = {
   team: '',
   origin: '',
   usageType: '',
-  taskType: '',
   model: '',
   status: '',
 }
@@ -74,7 +71,6 @@ const RANGE_HOURS: Record<Exclude<RangeKey, 'custom'>, number> = {
 const BREAKDOWN_DIMENSIONS: StatsDimension[] = [
   'model',
   'usage_type',
-  'task_type',
   'origin',
   'status',
 ]
@@ -185,46 +181,25 @@ function KpiCard({
 function BreakdownList({
   title,
   data,
-  description,
-  showCalls = false,
-  emptyMessage,
 }: {
   title: string
   data?: StatsBreakdown
-  description?: string
-  showCalls?: boolean
-  emptyMessage?: string
 }) {
-  const { t } = useTranslation()
-  const taskLabels: Record<string, string> = showCalls
-    ? {
-        general: t('config.taskTypeGeneral'),
-        engineering: t('config.taskTypeEngineering'),
-        research: t('config.taskTypeResearch'),
-      }
-    : {}
   const maximum = Math.max(...(data?.items.map((item) => item.metrics.total_tokens) ?? [0]), 1)
   return (
     <GlassCard variant="flat" className="min-w-0 p-4" role="region" aria-label={title}>
       <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-      {description && <p className="mt-1 text-xs text-muted-foreground">{description}</p>}
       <div className="mt-4 space-y-3">
         {data?.items.slice(0, 6).map((item) => (
           <div key={item.key}>
             <div className="mb-1.5 flex items-center justify-between gap-3 text-xs">
-              <span className="truncate text-foreground" title={taskLabels[item.key] ?? item.label}>
-                {taskLabels[item.key] ?? item.label}
+              <span className="truncate text-foreground" title={item.label}>
+                {item.label}
               </span>
               <span className="shrink-0 text-right text-muted-foreground">
                 <span className="font-mono tabular-nums">
                   {formatCompact(item.metrics.total_tokens)}
-                  {showCalls && ` ${t('stats.tokens')}`}
                 </span>
-                {showCalls && (
-                  <span className="mt-0.5 block text-[11px] tabular-nums">
-                    {item.metrics.request_count.toLocaleString()} {t('stats.calls')}
-                  </span>
-                )}
               </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -237,7 +212,7 @@ function BreakdownList({
         ))}
         {(!data || data.items.length === 0) && (
           <p className="py-8 text-center text-xs text-muted-foreground">
-            {emptyMessage ?? 'No data for this selection.'}
+            No data for this selection.
           </p>
         )}
       </div>
@@ -261,7 +236,7 @@ function EventTable({ events }: { events: StatsEvent[] }) {
         </thead>
         <tbody className="divide-y divide-border/70">
           {events.map((event) => {
-            const context = [event.origin, event.usage_type, event.task_type].filter(Boolean)
+            const context = [event.origin, event.usage_type].filter(Boolean)
             return (
               <tr key={event.call_id} className="hover:bg-muted/30">
                 <td className="whitespace-nowrap px-3 py-2.5 font-mono text-muted-foreground">
@@ -337,7 +312,6 @@ export function StatsTab() {
       team_id: filters.team || undefined,
       origin: filters.origin || undefined,
       usage_type: filters.usageType || undefined,
-      task_type: filters.taskType || undefined,
       model_id: filters.model || undefined,
       status: filters.status || undefined,
     }),
@@ -451,7 +425,6 @@ export function StatsTab() {
   const hasReliability = Boolean(coverage && coverage.status.known_rows > 0)
   const hasLatency = Boolean(coverage && coverage.latency.known_rows > 0)
   const hasCacheDetail = Boolean(coverage && coverage.cache_detail.known_rows > 0)
-  const hasTaskTypes = Boolean(coverage && coverage.task_type.known_rows > 0)
   const hasOrigins = Boolean(coverage && coverage.origin.known_rows > 0)
   const trendMetrics: TrendMetric[] = [
     'tokens',
@@ -547,11 +520,6 @@ export function StatsTab() {
                 value={filters.usageType}
                 onChange={(value) => updateFilter('usageType', value)}
                 options={optionList(options?.usage_types, t('stats.allUsageTypes'))}
-              />
-              <Select
-                value={filters.taskType}
-                onChange={(value) => updateFilter('taskType', value)}
-                options={optionList(options?.task_types, t('stats.allTaskTypes'))}
               />
               <Select
                 value={filters.model}
@@ -785,29 +753,6 @@ export function StatsTab() {
         </>
       ) : null}
 
-      <section aria-label={t('stats.taskAnalysis')} className="space-y-3">
-        <div>
-          <h3 className="text-sm font-semibold text-foreground">{t('stats.taskAnalysis')}</h3>
-          <p className="mt-1 text-xs text-muted-foreground">{t('stats.taskAnalysisDesc')}</p>
-        </div>
-        <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-          <LayaStats from={rangeValues.from} to={rangeValues.to} team={filters.team} />
-          <BreakdownList
-            title={t('stats.taskTypes')}
-            description={t('stats.taskUsageDesc')}
-            data={hasTaskTypes ? breakdowns.task_type : undefined}
-            showCalls
-            emptyMessage={
-              loading || refreshing
-                ? t('common.loading')
-                : !overview || !breakdowns.task_type
-                  ? t('stats.taskUsageUnavailable')
-                  : t('stats.noTaskUsage')
-            }
-          />
-        </div>
-      </section>
-
       {overview && summary ? (
         <>
           <div className="grid gap-4 xl:grid-cols-3">
@@ -830,7 +775,6 @@ export function StatsTab() {
               <div className="grid gap-3 border-t border-border p-4 sm:grid-cols-2 xl:grid-cols-3">
                 {[
                   [t('stats.origins'), overview.meta.coverage.origin],
-                  [t('stats.taskTypes'), overview.meta.coverage.task_type],
                   [t('stats.reliability'), overview.meta.coverage.status],
                   [t('stats.p95Latency'), overview.meta.coverage.latency],
                   [t('stats.cache'), overview.meta.coverage.cache_detail],

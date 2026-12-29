@@ -6,11 +6,11 @@ This document follows one request from submission to streamed completion and exp
 
 ## Agent and Session responsibilities
 
-An Agent is the execution unit for a configured prompt, model client, tool set, and working directory. A Session owns the conversation-level state around it: the active context window, request lifecycle, cancellation, route continuity, and timeline persistence. The Session submits work to an Agent; the Agent does not own the durable conversation history.
+An Agent is the execution unit for a configured prompt, model client, tool set, and working directory. A Session owns the conversation-level state around it: the active context window, request lifecycle, cancellation, model selection, and timeline persistence. The Session submits work to an Agent; the Agent does not own the durable conversation history.
 
 ## Execution levels: L1, L2, and L3
 
-These labels describe the execution hierarchy, not task difficulty and not the router's `general` / `engineering` / `research` categories. All three levels use the same Agent runtime; the factory gives them different prompts, tools, work contexts, and lifecycle owners.
+These labels describe the execution hierarchy. All three levels use the same Agent runtime; the factory gives them different prompts, tools, work contexts, and lifecycle owners.
 
 ```mermaid
 flowchart TD
@@ -81,7 +81,7 @@ Tool implementations are registered through the runtime's tool subsystem. This k
 
 ## Delegated Agents
 
-Delegation is implemented as a tool flow, not as a separate router model. The delegate tool resolves a named target, can reuse a suitable idle Agent in the same working directory, or asks the Session's Supervisor/Agent factory to create a child. Child Agents inherit the parent working directory. The Supervisor tracks children by template and instance so they can be inspected, stopped, unregistered, and reaped.
+Agents delegate work through tools. The delegate tool resolves a named target, can reuse a suitable idle Agent in the same working directory, or asks the Session's Supervisor/Agent factory to create a child. Child Agents inherit the parent working directory. The Supervisor tracks children by template and instance so they can be inspected, stopped, unregistered, and reaped.
 
 Some delegation runs asynchronously. In that case the parent Agent yields its current job while delegated work continues. The priority mailbox schedules the continuation callback ahead of ordinary new work so the parent can resume with the delegation result while preserving the order of context updates. Structured delegation-start/completion events are separate from ordinary text deltas.
 

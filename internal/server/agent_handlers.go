@@ -392,7 +392,6 @@ type SessionRuntimeInfo struct {
 	AgentInstanceID string    `json:"agent_instance_id,omitempty"`
 	ModelID         string    `json:"model_id,omitempty"`
 	ProviderID      string    `json:"provider_id,omitempty"`
-	TaskType        string    `json:"task_type,omitempty"`
 	State           string    `json:"state"` // "idle", "starting", "streaming", "delegating", "cancelling"
 	Revision        uint64    `json:"revision"`
 	CtxwinUsed      int       `json:"ctxwin_used"`
@@ -440,10 +439,8 @@ type AgentInfoResponse struct {
 	Engine             string `json:"engine,omitempty"` // the harness by name; empty is the native engine
 	Group              string `json:"group"`
 	IsLeader           bool   `json:"is_leader"`
-	TaskType           string `json:"task_type"`
 	ThinkingEnabled    bool   `json:"thinking_enabled"`
 	ReasoningEffort    string `json:"reasoning_effort"`
-	LastLevel          string `json:"last_level"`
 	ErrorCount         int    `json:"error_count"`
 	LastError          string `json:"last_error"`
 	PendingDelegations int    `json:"pending_delegations"`
@@ -996,7 +993,6 @@ func (m *Mux) buildRuntimeStatus(hub *Hub) *RuntimeStatusResponse {
 							AgentInstanceID: req.AgentInstanceID,
 							ModelID:         req.ModelID,
 							ProviderID:      req.ProviderID,
-							TaskType:        req.TaskType,
 							State:           string(req.State),
 							Delegating:      req.Delegating,
 							RunID:           req.RunID,
@@ -1041,7 +1037,6 @@ func (m *Mux) buildRuntimeStatus(hub *Hub) *RuntimeStatusResponse {
 					info.AgentInstanceID = req.AgentInstanceID
 					info.ModelID = req.ModelID
 					info.ProviderID = req.ProviderID
-					info.TaskType = req.TaskType
 					info.State = string(req.State)
 					info.Delegating = req.Delegating
 					info.RunID = req.RunID
@@ -1116,19 +1111,16 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 	for _, a := range registered {
 		high, normal := a.MailboxDepth()
 		isQBot := false
-		lastLevel := ""
 		if m.sessionMgr != nil && m.sessionMgr.Session() != nil {
 			sess := m.sessionMgr.Session()
 			current := sess.CurrentAgent()
 			if a.Def.ID == "l1-agent" || (current != nil && a.Def.ID == current.Def.ID) {
 				isQBot = sess.IsQBot()
-				lastLevel = sess.CurrentLevel()
 			}
 		}
-		if lastLevel == "" && m.l2Store != nil {
+		if m.l2Store != nil {
 			if sess := m.l2Store.FindByAgentInstanceID(a.InstanceID); sess != nil {
 				isQBot = sess.IsQBot()
-				lastLevel = sess.CurrentLevel()
 			}
 		}
 		modelID, providerID, te, re := m.agentModelView(a)
@@ -1142,10 +1134,8 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 			Engine:             m.agentEngine(a),
 			Group:              agentGroup[a.InstanceID],
 			IsLeader:           agentLeader[a.InstanceID],
-			TaskType:           a.EffectiveTaskType(),
 			ThinkingEnabled:    te,
 			ReasoningEffort:    re,
-			LastLevel:          lastLevel,
 			ErrorCount:         int(a.ErrorCount()),
 			LastError:          a.LastError(),
 			PendingDelegations: a.PendingDelegations(),
@@ -1172,11 +1162,9 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 			modelID, providerID, te, re := m.agentModelView(a)
 
 			isQBot := false
-			lastLevel := ""
 			if m.l2Store != nil {
 				if sess := m.l2Store.FindByAgentInstanceID(a.InstanceID); sess != nil {
 					isQBot = sess.IsQBot()
-					lastLevel = sess.CurrentLevel()
 				}
 			}
 
@@ -1190,10 +1178,8 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 				Engine:             m.agentEngine(a),
 				Group:              agentGroup[a.InstanceID],
 				IsLeader:           agentLeader[a.InstanceID],
-				TaskType:           a.EffectiveTaskType(),
 				ThinkingEnabled:    te,
 				ReasoningEffort:    re,
-				LastLevel:          lastLevel,
 				ErrorCount:         int(a.ErrorCount()),
 				LastError:          a.LastError(),
 				PendingDelegations: a.PendingDelegations(),
@@ -1222,7 +1208,6 @@ func (m *Mux) buildAgentList() *AgentListResponse {
 				ReasoningEffort:    childEffort,
 				Group:              agentGroup[child.InstanceID],
 				IsLeader:           false,
-				TaskType:           child.EffectiveTaskType(),
 				ErrorCount:         int(child.ErrorCount()),
 				LastError:          child.LastError(),
 				PendingDelegations: child.PendingDelegations(),

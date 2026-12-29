@@ -2,7 +2,6 @@ export type StatsBucketSize = "hour" | "day" | "week" | "none";
 export type StatsDimension =
   | "usage_type"
   | "model"
-  | "task_type"
   | "origin"
   | "team"
   | "status";
@@ -14,7 +13,6 @@ export interface StatsQuery {
   team_id?: string;
   origin?: string;
   usage_type?: string;
-  task_type?: string;
   provider_id?: string;
   model_id?: string;
   status?: string;
@@ -29,7 +27,6 @@ export interface StatsCoverage {
   total_rows: number;
   legacy_rows: number;
   origin: StatsCoverageCount;
-  task_type: StatsCoverageCount;
   status: StatsCoverageCount;
   latency: StatsCoverageCount;
   cache_detail: StatsCoverageCount;
@@ -113,7 +110,6 @@ export interface StatsFilters {
   teams: StatsFilterOption[];
   origins: StatsFilterOption[];
   usage_types: StatsFilterOption[];
-  task_types: StatsFilterOption[];
   providers: StatsFilterOption[];
   models: StatsFilterOption[];
   statuses: StatsFilterOption[];
@@ -142,7 +138,6 @@ export interface StatsEvent {
   team_id: string | null;
   origin: string | null;
   usage_type: string | null;
-  task_type: string | null;
   provider_id: string | null;
   model_id: string | null;
   started_at: string;

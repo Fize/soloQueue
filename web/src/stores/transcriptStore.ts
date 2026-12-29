@@ -180,7 +180,6 @@ export const useTranscriptStore = create<TranscriptStoreState>((set, get) => {
       const requestRoute: ChatRouteInfo = {
         requestId: request.request_id,
         sessionId,
-        taskLevel: request.task_type ?? '',
         modelId: request.model_id ?? '',
         providerId: request.provider_id,
         agentInstanceId: request.agent_instance_id,

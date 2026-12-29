@@ -52,7 +52,6 @@ export interface ChatInputProps {
   ctxwinLimit?: number
   sessionUsage?: SessionUsage
   modelName?: string
-  taskLevel?: string
 
 
   // Autocomplete: skill names fetched from /api/skills
@@ -136,7 +135,6 @@ export function ChatInput({
   atRootDir = '',
   selectedTarget,
   onClearSelectedTarget,
-  taskLevel,
   teamHarness,
 }: ChatInputProps) {
   const { t } = useTranslation()
@@ -156,6 +154,7 @@ export function ChatInput({
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const composerWidth = useComposerWidth(cardRef)
   const tier: ComposerTier = composerWidth >= 640 ? 'A' : composerWidth >= 420 ? 'B' : 'C'
+  const isRunning = streaming || delegating || processing
   const isDesignMode = useRuntimeStore((s) => s.isDesignMode)
   const setDesignMode = useRuntimeStore((s) => s.setDesignMode)
   const setSidebarCollapsed = useRuntimeStore((s) => s.setSidebarCollapsed)
@@ -906,17 +905,17 @@ export function ChatInput({
             </div>
 
             <div className="flex items-center gap-1">
-              {(streaming || delegating || processing) && (
+              {isRunning && (
                 <button
                   type="button"
                   onClick={onCancel}
                   aria-label={t('common.stopped')}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-[rgba(248,113,113,0.12)] transition-colors hover:bg-[rgba(248,113,113,0.2)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8AB4FF]"
+                  className="composer-stop relative flex h-8 w-8 items-center justify-center rounded-lg bg-[rgba(248,113,113,0.12)] transition-colors hover:bg-[rgba(248,113,113,0.2)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8AB4FF]"
                 >
                   <span aria-hidden="true" className="h-3 w-3 rounded-[2px] bg-[#F87171]" />
                 </button>
               )}
-              {(!(streaming || delegating || processing) || !!inputValue.trim()) && (
+              {(!isRunning || !!inputValue.trim()) && (
                 <button
                   type="button"
                   aria-label={t('chat.sendMessage')}
@@ -1016,20 +1015,8 @@ export function ChatInput({
           )}
         </div>
 
-        {/* Engine group: task type, engine (model + effort), context ring. */}
+        {/* Engine group: engine (model + effort), context ring. */}
         <div className="flex min-w-0 shrink-0 items-center">
-          {taskLevel ? (
-            <>
-              <span
-                className="shrink-0 text-[10px] font-semibold uppercase leading-[14px] tracking-[0.06em] text-[#8C939E]"
-                title={taskLevel}
-              >
-                {taskLevel}
-              </span>
-              <span aria-hidden="true" className="mx-1.5 shrink-0 text-[11px] leading-none text-[rgba(156,163,175,0.4)]">·</span>
-            </>
-          ) : null}
-
           {harness ? <EngineBadge key={activeSessionId || harness.id} harness={harness} tier={tier}
             session={unstarted ? undefined : activeSessionId} disabled={streaming || sessionModel.saving}
             error={sessionModel.error} onChange={(next) => void sessionModel.select({ provider_id: '', model_id: '', harness: next })} /> : <ModelPicker

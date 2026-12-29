@@ -1,6 +1,5 @@
 package cron
 
-import "github.com/xiaobaitu/soloqueue/internal/testfixtures"
 import (
 	"context"
 	"encoding/json"
@@ -19,6 +18,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/infra/db"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/runwatch"
+	"github.com/xiaobaitu/soloqueue/internal/testfixtures"
 )
 
 // mockSession implements the Session interface for testing.
@@ -1175,7 +1175,7 @@ func TestSchedulerAskWithTaskModel(t *testing.T) {
 	if got != (ModelSelection{ProviderID: "p", ModelID: "m", ReasoningEffort: "high"}) {
 		t.Fatalf("resolver received %+v", got)
 	}
-	if sess.modelParams == nil || sess.modelParams.ModelID != "api-model" || sess.modelParams.ReasoningEffort != "high" || sess.modelParams.TaskType != "" {
+	if sess.modelParams == nil || sess.modelParams.ModelID != "api-model" || sess.modelParams.ReasoningEffort != "high" {
 		t.Fatalf("unexpected model params: %+v", sess.modelParams)
 	}
 }

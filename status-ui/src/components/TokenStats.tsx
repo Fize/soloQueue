@@ -47,7 +47,6 @@ interface DashboardFilters {
   team: string;
   origin: string;
   usageType: string;
-  taskType: string;
   model: string;
   status: string;
 }
@@ -56,7 +55,6 @@ const EMPTY_FILTERS: DashboardFilters = {
   team: "",
   origin: "",
   usageType: "",
-  taskType: "",
   model: "",
   status: "",
 };
@@ -65,7 +63,6 @@ const DIMENSIONS: StatsDimension[] = [
   "model",
   "usage_type",
   "team",
-  "task_type",
   "origin",
   "status",
 ];
@@ -279,7 +276,6 @@ export function TokenStats() {
       team_id: filters.team || undefined,
       origin: filters.origin || undefined,
       usage_type: filters.usageType || undefined,
-      task_type: filters.taskType || undefined,
       model_id: filters.model || undefined,
       status: filters.status || undefined,
     }),
@@ -477,7 +473,6 @@ export function TokenStats() {
   const hasLatency = coverage.latency.known_rows > 0;
   const hasCache = coverage.cache_detail.known_rows > 0;
   const hasReasoning = coverage.reasoning_detail.known_rows > 0;
-  const hasTaskTypes = coverage.task_type.known_rows > 0;
   const hasOrigins = coverage.origin.known_rows > 0;
   const trendMetrics: TrendMetric[] = [
     "tokens",
@@ -509,14 +504,12 @@ export function TokenStats() {
     ...(coverage.latency.applicable_rows > 0 ? [[t("tokenStats.latency"), coverage.latency] as [string, StatsCoverageCount]] : []),
     ...(coverage.cache_detail.applicable_rows > 0 ? [[t("tokenStats.cache"), coverage.cache_detail] as [string, StatsCoverageCount]] : []),
     ...(coverage.reasoning_detail.applicable_rows > 0 ? [[t("tokenStats.reasoning"), coverage.reasoning_detail] as [string, StatsCoverageCount]] : []),
-    ...(coverage.task_type.applicable_rows > 0 ? [[t("tokenStats.taskType"), coverage.task_type] as [string, StatsCoverageCount]] : []),
     ...(coverage.origin.applicable_rows > 0 ? [[t("tokenStats.origin"), coverage.origin] as [string, StatsCoverageCount]] : []),
   ];
   const breakdownCards: { dimension: StatsDimension; title: string }[] = [
     { dimension: "model", title: t("tokenStats.byModel") },
     { dimension: "usage_type", title: t("tokenStats.byUsageType") },
     { dimension: "team", title: t("tokenStats.byTeam") },
-    ...(hasTaskTypes ? [{ dimension: "task_type" as const, title: t("tokenStats.byTaskType") }] : []),
     ...(hasOrigins ? [{ dimension: "origin" as const, title: t("tokenStats.byOrigin") }] : []),
     ...(hasReliability ? [{ dimension: "status" as const, title: t("tokenStats.byStatus") }] : []),
   ];
@@ -599,11 +592,10 @@ export function TokenStats() {
               </button>
             )}
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <SelectField label={t("tokenStats.team")} value={filters.team} options={options?.teams} allLabel={t("tokenStats.allTeams")} disabled={unavailable.includes("filters")} onChange={(value) => updateFilter("team", value)} />
             <SelectField label={t("tokenStats.origin")} value={filters.origin} options={options?.origins} allLabel={t("tokenStats.allOrigins")} disabled={unavailable.includes("filters")} onChange={(value) => updateFilter("origin", value)} />
             <SelectField label={t("tokenStats.usageType")} value={filters.usageType} options={options?.usage_types} allLabel={t("tokenStats.allUsageTypes")} disabled={unavailable.includes("filters")} onChange={(value) => updateFilter("usageType", value)} />
-            <SelectField label={t("tokenStats.taskType")} value={filters.taskType} options={options?.task_types} allLabel={t("tokenStats.allTaskTypes")} disabled={unavailable.includes("filters")} onChange={(value) => updateFilter("taskType", value)} />
             <SelectField label={t("tokenStats.model")} value={filters.model} options={options?.models} allLabel={t("tokenStats.allModels")} disabled={unavailable.includes("filters")} onChange={(value) => updateFilter("model", value)} />
             <SelectField label={t("tokenStats.status")} value={filters.status} options={statusOptions} allLabel={t("tokenStats.allStatuses")} disabled={unavailable.includes("filters")} onChange={(value) => updateFilter("status", value)} />
           </div>
@@ -762,7 +754,7 @@ export function TokenStats() {
                 </thead>
                 <tbody>
                   {events.map((event) => {
-                    const context = [event.origin, event.usage_type, event.task_type].filter(Boolean);
+                    const context = [event.origin, event.usage_type].filter(Boolean);
                     const hasModel = event.model_id && event.model_id !== "unknown";
                     const model = hasModel ? `${event.provider_id ? `${event.provider_id}/` : ""}${event.model_id}` : event.legacy ? t("tokenStats.legacy") : t("tokenStats.unavailable");
                     return (

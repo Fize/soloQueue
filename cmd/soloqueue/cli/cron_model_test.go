@@ -65,7 +65,7 @@ func TestCronModelResolver(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Params.ModelID != tc.wantModel || got.Params.ReasoningEffort != tc.wantEff || got.Params.TaskType != "" {
+			if got.Params.ModelID != tc.wantModel || got.Params.ReasoningEffort != tc.wantEff {
 				t.Fatalf("params = %+v", got.Params)
 			}
 		})

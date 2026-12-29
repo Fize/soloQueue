@@ -130,7 +130,7 @@ class ReleaseTests(unittest.TestCase):
                         with tarfile.open(bundle) as archive:
                             files = {member.name: archive.extractfile(member).read() for member in archive.getmembers()}
                             self.assertEqual(archive.getmember("soloqueue").mode, 0o755)
-                    names = {"soloqueue.exe" if system == "windows" else "soloqueue", "LICENSE", "TOKENIZER_LICENSE.txt", "LAYA_LICENSE.txt", "LAYA_NOTICE.txt"}
+                    names = {"soloqueue.exe" if system == "windows" else "soloqueue", "LICENSE", "TOKENIZER_LICENSE.txt"}
                     if system == "windows":
                         names.update({"silk-decoder.exe", "SILK_LICENSES.txt"})
                         self.assertEqual(files["silk-decoder.exe"], b"silk bytes")

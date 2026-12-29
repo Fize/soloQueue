@@ -156,7 +156,6 @@ func (c *TelemetryClient) logCallAsync(
 		TeamID:       metadata.TeamID,
 		Origin:       metadata.Origin,
 		UsageType:    metadata.UsageType,
-		TaskType:     metadata.TaskType,
 		ProviderID:   req.ProviderID,
 		ModelID:      req.Model,
 		StartedAt:    startedAt,

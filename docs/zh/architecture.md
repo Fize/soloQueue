@@ -21,7 +21,6 @@ flowchart LR
   Bridge --> Sessions
   Core --> Sessions
   Sessions --> Agent[Agent 运行时]
-  Agent --> Router[任务路由]
   Agent <--> Tools[工具 / Skills / MCP]
   Agent <--> LLM[LLM Provider]
   Sessions --> Data[(工作目录<br/>SQLite / JSONL / Markdown)]
@@ -48,14 +47,12 @@ sequenceDiagram
   participant Browser as Web Console
   participant API as HTTP / WebSocket 服务
   participant Session as Session Manager
-  participant Router as 任务路由
   participant Agent as Agent 运行时
   participant LLM as LLM Provider
   participant Tool as 工具子系统
   Browser->>API: 通过 /ws 发送 chat_send
   API-->>Browser: chat_ack（accepted / queued / rejected）
   API->>Session: 定位会话并提交请求
-  Session->>Router: 分类任务并选择路由
   Session->>Agent: AskStream
   Agent->>LLM: 发送上下文与请求
   LLM-->>Agent: 返回答复或工具调用
@@ -92,19 +89,17 @@ Web Console 的其他页面通过 REST 接口读写配置、会话、团队、�
 | [`internal/transcript`](../../internal/transcript) | 会话级有序 Transcript 日志、快照，以及持久化时间线的重建。 |
 | [`internal/session`](../../internal/session) | 创建和管理会话、上下文窗口、时间线写入器及 Agent 实例。 |
 | [`internal/agent`](../../internal/agent) | 执行 Agent 循环、处理工具调用并协调委派 Agent。 |
-| [`internal/router`](../../internal/router)、[`internal/llm`](../../internal/llm) | 分类任务并与模型 Provider 通信。 |
+| [`internal/llm`](../../internal/llm) | 与模型 Provider 通信。 |
 | [`internal/agenttools`](../../internal/agenttools) | 原生工具、Skills、MCP 集成和语言服务支持。 |
 | [`internal/prompt`](../../internal/prompt)、[`internal/team/store`](../../internal/team/store) | 组装 Prompt，加载和持久化 Agent 与群组定义。 |
 | [`internal/cron`](../../internal/cron)、[`internal/channel`](../../internal/channel) | 发起定时任务并连接外部消息平台。 |
 | [`internal/memory`](../../internal/memory)、[`internal/infra`](../../internal/infra) | 上下文与记忆、时间线、共享数据库、日志、遥测和工作目录支持。 |
 
-专题说明：[任务路由](../routing.md)、[Agent 执行](../agent.md)、[上下文与记忆](../context-and-memory.md)。
+专题说明：[模型选择](routing.md)、[Agent 执行](../agent.md)、[上下文与记忆](../context-and-memory.md)。
 
 `runtime.Build` 在启动时统一装配共享服务，并将生成的 `runtime.Stack` 提供给会话构造和服务器。因此，来自浏览器、消息渠道和定时任务的请求使用同一套已配置运行时，而不是各自创建一套核心服务。
 
-### 路由与 Agent 执行
-
-路由器将任务分为 `general`、`engineering` 和 `research`。该标签只用于可观测性，所有轮次都使用配置的唯一默认模型。明确的结构特征优先由本地规则处理；无法确定时再调用 LLM 分类器。后续对话可以沿用上一轮任务级别。
+### Agent 执行
 
 Agent 负责模型与工具之间的执行循环。模型可以直接返回答复，也可以请求调用工具；Core 执行工具后将结果交回模型，并通过所属会话向界面推送进度。原生工具、Skills 和 MCP 工具共用工具执行边界。项目目录或 Agent 工作目录决定执行上下文，但本身不是安全沙箱。
 
@@ -137,7 +132,7 @@ Core 的工作目录默认为 `~/.soloqueue`，也可通过 `SOLOQUEUE_WORK_DIR`
 - **Web：** REST 用于资源、设置和 Transcript 快照；WebSocket 用于 Transcript 订阅和运行事件。
 - **消息渠道：** QQ、微信、Telegram 和企业微信适配器将平台消息转换为 Core 会话请求，并通过各平台 API 投递答复。
 - **工具：** 内置工具在 Core 进程中运行；Skills 提供可复用的指令和工作流；MCP 连接配置的外部工具服务；LSP 支持作为 MCP 集成配置。
-- **模型 Provider：** 由路由和 LLM 客户端层负责模型选择与通信。
+- **模型 Provider：** 由配置和 LLM 客户端层负责模型选择与通信。
 
 ## 安全边界
 

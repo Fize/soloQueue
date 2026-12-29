@@ -92,7 +92,6 @@ Other subcommands: `version`.
 - Learned rules: `~/.soloqueue/persona/global/learned.md` — standing user instructions the L1 maintains with `ManageRule` (one rule per line, `<!-- id:rN src:user|assistant YYYY-MM-DD -->` metadata, snapshots in `persona/global/.history/`). A change must quote the user's latest direct message (`internal/session/user_quote.go`); `rules.md` stays user-written
 - Skills: `${SOLOQUEUE_WORK_DIR:-$HOME/.soloqueue}/skills/<skill>/SKILL.md` (global definitions installed and hot-reloaded on skill-directory/entrypoint changes; lifecycle managed by `clawhub`); project-compatible Skills may also come from `<project>/.claude/skills/` when an Agent is created
 - Timeline JSONL: `~/.soloqueue/logs/timelines/`
-- Task level persistence: `logs/timelines/l2-<id>/level` — stores last routing level so restarted sessions preserve task context (prevents "这个功能做完了吗" being misclassified as L0)
 - Shared SQLite: `~/.soloqueue/soloqueue.db`
 - Errands: tables `errands` / `errand_events` in the shared SQLite; `errands` section of `settings.yaml` (enabled, work hours/days, dispatch interval, parallelism). Every status change goes through `errand.CanTransition`. When `errands.enabled` is on, the Runner (`internal/errand/runner.go`, started by `serve`) works each `doing` errand in its own git worktree under `${SOLOQUEUE_WORK_DIR}/worktrees/<project_id>/<errand_id>/` and its own L2 session (through `session.ErrandHost`); L2 reports back with `report_errand`, registered only on sessions bound in `errands.session_id`. A user message or Stop in an errand session moves it to `takeover` before cancelling the Runner's turn (`interjectErrand` / `takeOverErrand` in `internal/server/errand_handlers.go`). Merge / push / worktree removal are `POST /api/errands/{id}/merge`, `POST .../push`, `DELETE .../worktree` (`internal/errand/delivery.go`); the Runner removes merged and expired-cancelled worktrees every 10 minutes. Projects have an optional `worktree_setup` command (schema 29) whose outputs must be gitignored. The Dispatcher (`internal/errand/dispatcher.go`, started by `serve`) triages `inbox` and answers or escalates `blocked` errands in a headless session per pass (`session.BuildErrandDispatcher`: read-only tools plus `dispatch_errands`; logs in `logs/errands/dispatcher/<run_id>/`); it notifies the user whenever an errand enters `waiting_user`. Scheduled-task sessions get `sync_errands` (`Store.Upsert` / `Reconcile` in `internal/errand/sync.go`) to import external todos keyed by source and external id; see [docs/errands.md](docs/errands.md)
 - Local harnesses: a leader template's `harness: {id: claude|codex|pi|opencode|agy|codebuddy, model, effort, cross_team}` makes the L2's chats, errands and delegated tasks run on that local CLI (`internal/harness`, native drivers on the shared `wire` package plus the experimental generic ACP driver in `internal/harness/acp`; behaviour every driver must have is tested in `drivers/drivers_test.go` against the fake CLIs in `harnesstest/`; sessions are bound in `internal/session/harness.go`, delegated tasks get one external session each in `internal/agent/harness_task.go`; executable path in `settings.yaml` under `harnesses.<id>.path`, and additional experimental ACP CLIs under `harnesses.<id>` with `type: acp` and `command`; status, version and models through `Driver.Check` at `/api/harnesses`). The engine is pinned in the session's `meta.json` at creation. SoloQueue tools (`report_errand`, `Preview`, memory, and `delegate` to other teams but never to its own members; `cross_team: false` hides the team and all other teams from each other, see `VisibleLeaderTargets`) reach the CLI through `internal/harness/mcpbridge` and only work during a running turn. Cron runs still use the native loop; see [docs/design/local-l2-harness.md](docs/design/local-l2-harness.md)
@@ -113,20 +112,6 @@ codegraph explore "<symbol names or question>"
 ```
 
 Returns verbatim source of relevant symbols plus call paths in one call. Covers dynamic dispatch (callbacks, React re-render, JSX children) that grep can't follow.
-
-### Task routing (`internal/router/` & `internal/tasktype/`)
-
-The router classifies each user prompt by work nature (not difficulty) purely as a label — the task type is shown in the UI, written to usage metrics, and kept for follow-up continuity, but it never selects a model. One configured model (`model_routes.default`, with an optional `default_effort`) serves every turn; work nobody waits on (persona reflection, conversation summaries, the profile helper) uses the optional `model_routes.background` model, which defaults to the same model with thinking off:
-
-| TaskType | Use case |
-| -------- | -------- |
-| `general` | Conversation, writing, translation, summarizing |
-| `engineering` | Code, debugging, testing, API, deployment |
-| `research` | Web search, documentation lookup, current info |
-
-The classifier uses Local FastTrack rules (code blocks, tracebacks, commands) first. After that, `classifier.engine` picks the engine: `llm` (default) calls the configured classifier model, `laya` runs the local ONNX decision model and never calls the LLM — a failure degrades to the previous/default fallback. `priorLevel` preserves session context for follow-up prompts.
-
-The local engine downloads a pinned 1.3GB checkpoint into `models/laya/laya-multilingual-fp32/` and provisions ONNX Runtime 1.30.0. It runs an isolated internal mode of the main Go executable. Disabling it parks that process for 60s so toggling does not reload the model. `make build` and `make build-go` require cgo and include local inference. Status and actions are exposed at `/api/config/classifier/{status,actions}`.
 
 ### Thinking effort
 
@@ -164,16 +149,14 @@ internal/memory/engine/       long-term memory: BM25 (FTS5) + KG + optional vect
 internal/memory/timeline/     append-only JSONL event sourcing
 internal/preview/       p-<id> hostname → local port proxy, managed dev server processes (docs/preview.md)
 internal/prompt/        prompt assembly, templates, team management
-internal/router/        task classification & model routing (TaskType: general/engineering/research)
-internal/router/laya/   local ONNX decision engine (classifier.engine: laya) + manager lifecycle
-internal/infra/onnxruntime/ pinned ONNX Runtime provisioning (1.24.2 embedding, 1.30.0 decide) from pinned NuGet packages; the GitHub release assets have returned 404 since 2026-11-17, so do not reintroduce those URLs
+internal/infra/onnxruntime/ pinned ONNX Runtime provisioning (1.24.2 embedding) from pinned NuGet packages; the GitHub release assets have returned 404 since 2026-11-17, so do not reintroduce those URLs
 internal/runtime/       shared dependency container (Stack, built once)
 internal/server/        REST + WebSocket HTTP router (chi/v5)
 internal/session/       session manager (single active, inFlight atomic CAS)
 internal/slashcmd/      single slash command registry, per-channel enable table, /cancel (docs/slash-commands.md)
 internal/team/          auto-reload for LLM-written agent/group files
 internal/team/store/    filesystem-backed team & agent persistence
-internal/infra/localonnx/ Go ONNX inference for embedding and local classification
+internal/infra/localonnx/ Go ONNX inference for embedding
 internal/infra/tokenizer/ Go tokenizer used by both local models
 web/                    Full browser Web Console (React 19 + TypeScript + Vite + TailwindCSS v4 + Zustand)
 status-ui/              Independent read-only backend status page

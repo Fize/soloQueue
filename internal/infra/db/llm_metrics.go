@@ -19,7 +19,6 @@ type LLMCallMetric struct {
 	TeamID           string
 	Origin           string
 	UsageType        string
-	TaskType         string
 	ProviderID       string
 	ModelID          string
 	StartedAt        time.Time
@@ -46,21 +45,6 @@ type LLMCallMetric struct {
 	Legacy                   bool
 }
 
-// RouteDecisionMetric is one task-routing decision.
-type RouteDecisionMetric struct {
-	DecisionID           string
-	RequestID            string
-	SessionID            string
-	RunID                string
-	TeamID               string
-	TaskType             string
-	ProviderID           string
-	ModelID              string
-	ClassificationSource string
-	Status               string
-	DecidedAt            time.Time
-}
-
 // InsertLLMCallMetric persists request-level telemetry.
 func (db *DB) InsertLLMCallMetric(ctx context.Context, metric LLMCallMetric) error {
 	db.WMu.Lock()
@@ -69,17 +53,17 @@ func (db *DB) InsertLLMCallMetric(ctx context.Context, metric LLMCallMetric) err
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO llm_call_metrics (
 			call_id, request_id, session_id, segment_id, run_id, agent_id, team_id,
-			origin, usage_type, task_type, provider_id, model_id,
+			origin, usage_type, provider_id, model_id,
 			started_at, finished_at, status, finish_reason, error_code,
 			retry_count, duration_ms, prompt_tokens, completion_tokens,
 			reasoning_tokens, total_tokens, cache_hit_tokens, cache_miss_tokens,
 			reasoning_details_reported, cache_details_reported, attempt_count, attempts_reported,
 			ttft_ms, gen_ms
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
 		metric.CallID, metric.RequestID, metric.SessionID, metric.SegmentID, metric.RunID,
 		metric.AgentID, metric.TeamID, metric.Origin,
-		metric.UsageType, metric.TaskType,
+		metric.UsageType,
 		metric.ProviderID, metric.ModelID,
 		metric.StartedAt.UTC().Format(time.RFC3339Nano),
 		metric.FinishedAt.UTC().Format(time.RFC3339Nano),
@@ -96,32 +80,13 @@ func (db *DB) InsertLLMCallMetric(ctx context.Context, metric LLMCallMetric) err
 	return nil
 }
 
-// InsertRouteDecisionMetric persists routing diagnostics independently of LLM calls.
-func (db *DB) InsertRouteDecisionMetric(ctx context.Context, metric RouteDecisionMetric) error {
-	db.WMu.Lock()
-	defer db.WMu.Unlock()
-	_, err := db.ExecContext(ctx, `
-		INSERT INTO route_decisions_v2 (
-			decision_id, request_id, session_id, run_id, team_id, task_type,
-			provider_id, model_id, classification_source, status, decided_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, metric.DecisionID, metric.RequestID, metric.SessionID, metric.RunID,
-		metric.TeamID, valueOrUnknown(metric.TaskType), metric.ProviderID,
-		metric.ModelID, metric.ClassificationSource, valueOrUnknown(metric.Status),
-		metric.DecidedAt.UTC().Format(time.RFC3339Nano))
-	if err != nil {
-		return fmt.Errorf("insert route decision metric: %w", err)
-	}
-	return nil
-}
-
 // ListLLMCallMetrics returns current and legacy events in descending completion order.
 func (db *DB) ListLLMCallMetrics(ctx context.Context, from, to time.Time) ([]LLMCallMetric, error) {
 	rows, err := db.QueryContext(ctx, `
 		WITH events AS (
 			SELECT
 				call_id, request_id, session_id, segment_id, run_id, agent_id, team_id,
-				origin, usage_type, task_type, provider_id, model_id,
+				origin, usage_type, provider_id, model_id,
 				started_at, finished_at, status, finish_reason, error_code,
 				retry_count, duration_ms, prompt_tokens, completion_tokens,
 				reasoning_tokens, total_tokens, cache_hit_tokens, cache_miss_tokens,
@@ -131,7 +96,7 @@ func (db *DB) ListLLMCallMetrics(ctx context.Context, from, to time.Time) ([]LLM
 			UNION ALL
 			SELECT
 				'legacy:' || id, '', '', '', '', '', team_id,
-				'unknown', usage_type, 'unknown', '', model_name,
+				'unknown', usage_type, '', model_name,
 				timestamp, timestamp, 'unknown', '', '',
 				0, 0, prompt_tokens, completion_tokens,
 				0, total_tokens, cache_hit_tokens, cache_miss_tokens,
@@ -142,14 +107,14 @@ func (db *DB) ListLLMCallMetrics(ctx context.Context, from, to time.Time) ([]LLM
 		)
 		SELECT
 			call_id, request_id, session_id, segment_id, run_id, agent_id, team_id,
-			origin, usage_type, task_type, provider_id, model_id,
+			origin, usage_type, provider_id, model_id,
 			started_at, finished_at, status, finish_reason, error_code,
 			retry_count, duration_ms, prompt_tokens, completion_tokens,
 			reasoning_tokens, total_tokens, cache_hit_tokens, cache_miss_tokens,
 			reasoning_details_reported, cache_details_reported,
 			legacy
 		FROM events
-		WHERE finished_epoch >= ? AND finished_epoch < ?
+		WHERE usage_type <> 'router' AND finished_epoch >= ? AND finished_epoch < ?
 		ORDER BY finished_epoch DESC, call_id DESC
 	`, MetricCategoryTokenUsage, from.UTC().Unix(), to.UTC().Unix())
 	if err != nil {
@@ -165,7 +130,7 @@ func (db *DB) ListLLMCallMetrics(ctx context.Context, from, to time.Time) ([]LLM
 		if err := rows.Scan(
 			&metric.CallID, &metric.RequestID, &metric.SessionID, &metric.SegmentID, &metric.RunID,
 			&metric.AgentID, &metric.TeamID, &metric.Origin, &metric.UsageType,
-			&metric.TaskType, &metric.ProviderID, &metric.ModelID,
+			&metric.ProviderID, &metric.ModelID,
 			&startedAt, &finishedAt, &metric.Status, &metric.FinishReason,
 			&metric.ErrorCode, &metric.RetryCount, &metric.DurationMS,
 			&metric.PromptTokens, &metric.CompletionTokens, &metric.ReasoningTokens,

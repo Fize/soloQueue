@@ -23,9 +23,8 @@ const mocks = vi.hoisted(() => ({
       selectedElement?: unknown,
     ) => Promise<void>;
     modelName?: string;
-    taskLevel?: string;
+    processing?: boolean;
   },
-  agentWorkingProps: {} as { modelName?: string; taskLevel?: string; hideModelInfo?: boolean },
   setInspectorPanelWidth: vi.fn(),
   resizablePaneArgs: {} as {
     inspectorWidth?: number;
@@ -205,12 +204,6 @@ vi.mock("@/components/ChatInput", () => ({
     return <div data-testid="chat-input" />;
   },
 }));
-vi.mock("@/components/chat/AgentWorkingIndicator", () => ({
-  AgentWorkingIndicator: (props: typeof mocks.agentWorkingProps) => {
-    mocks.agentWorkingProps = props;
-    return <div data-testid="working-indicator" />;
-  },
-}));
 vi.mock("./chat/SessionInspectorPanel", () => ({
   SessionInspectorPanel: (props: typeof mocks.inspectorPanelProps) => {
     mocks.inspectorPanelProps = props;
@@ -248,7 +241,6 @@ beforeEach(() => {
   });
   mocks.chatStreamSend.mockClear();
   mocks.chatInputProps = {};
-  mocks.agentWorkingProps = {};
   mocks.designPanelProps = {};
   mocks.inspectorPanelProps = {};
   mocks.resizablePaneArgs = {};
@@ -526,7 +518,9 @@ describe("ChatPage", () => {
     });
   });
 
-  it("passes Team request metadata through the shared input and working indicator", async () => {
+  it.each([false, true])("passes Team request metadata through the shared input (design mode %s)", async (designMode) => {
+    mocks.runtimeStoreState.isDesignMode = designMode;
+    setViewport(1440, 900);
     chatStoreState.messages["channel-l2"] = [{
       id: "user-1",
       role: "user",
@@ -538,21 +532,16 @@ describe("ChatPage", () => {
       "channel-l2": {
         requestId: "req-team",
         modelId: "team-model",
-        taskLevel: "engineering",
       },
     };
 
     render(<ChatPage />);
 
-    await screen.findByTestId("working-indicator");
-    expect(mocks.agentWorkingProps).toMatchObject({
-      modelName: "team-model",
-      taskLevel: "engineering",
-      hideModelInfo: true,
-    });
+    await screen.findByTestId("chat-input");
+    if (designMode) expect(screen.getByTestId("design-panel")).toBeInTheDocument();
     expect(mocks.chatInputProps).toMatchObject({
       modelName: "team-model",
-      taskLevel: "engineering",
+      processing: true,
     });
   });
 

@@ -6,11 +6,11 @@
 
 ## Agent 与 Session 的职责
 
-Agent 是一个执行单元，持有已装配的 Prompt、模型客户端、工具集合和工作目录。Session 管理围绕对话的状态：活动上下文窗口、请求生命周期、取消、路由连续性和时间线持久化。Session 将工作交给 Agent；长期对话历史不由 Agent 自己持有。
+Agent 是一个执行单元，持有已装配的 Prompt、模型客户端、工具集合和工作目录。Session 管理围绕对话的状态：活动上下文窗口、请求生命周期、取消、模型选择和时间线持久化。Session 将工作交给 Agent；长期对话历史不由 Agent 自己持有。
 
 ## 执行层级：L1、L2 与 L3
 
-这些名称描述执行层级，不表示任务难度，也不是路由器中的 `general` / `engineering` / `research` 任务类型。三层共用同一套 Agent 运行时；Factory 会为它们配置不同的 Prompt、工具、工作上下文和生命周期管理方式。
+这些名称描述执行层级。三层共用同一套 Agent 运行时；Factory 会为它们配置不同的 Prompt、工具、工作上下文和生命周期管理方式。
 
 ```mermaid
 flowchart TD
@@ -81,7 +81,7 @@ Session 以自己的 Request ID 和取消生命周期关联该工作，因此能
 
 ## Agent 委派
 
-委派由工具调用实现，不是另一套独立的模型路由器。Delegate 工具会解析目标名称，可以复用同一工作目录下合适的空闲 Agent，也可以请求 Session 的 Supervisor/Agent Factory 创建子 Agent。子 Agent 继承父 Agent 的工作目录。Supervisor 按模板和实例跟踪子 Agent，供查询、停止、注销和回收。
+委派由工具调用实现。Delegate 工具会解析目标名称，可以复用同一工作目录下合适的空闲 Agent，也可以请求 Session 的 Supervisor/Agent Factory 创建子 Agent。子 Agent 继承父 Agent 的工作目录。Supervisor 按模板和实例跟踪子 Agent，供查询、停止、注销和回收。
 
 部分委派以异步方式运行。此时父 Agent 会让出当前 Job，委派任务在后台继续。优先级 mailbox 会让继续回调先于普通新任务执行，使父 Agent 收到委派结果后恢复，同时保证上下文更新顺序。委派开始/完成使用结构化事件表示，不混入普通文本增量。
 

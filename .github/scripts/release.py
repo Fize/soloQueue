@@ -84,8 +84,6 @@ def archive(version, system, arch, binary, output_dir, silk=None, silk_license=N
             shutil.copyfile(silk, stage / "silk-decoder.exe")
             shutil.copyfile(silk_license, stage / "SILK_LICENSES.txt")
         shutil.copyfile(Path(__file__).resolve().parents[2] / "internal/infra/tokenizer/LICENSE", stage / "TOKENIZER_LICENSE.txt")
-        shutil.copyfile(Path(__file__).resolve().parents[2] / "internal/infra/localonnx/LAYA_LICENSE", stage / "LAYA_LICENSE.txt")
-        shutil.copyfile(Path(__file__).resolve().parents[2] / "internal/infra/localonnx/LAYA_NOTICE.md", stage / "LAYA_NOTICE.txt")
         if legacy:
             (stage / "LOCAL_ONNX_UNSUPPORTED.txt").write_text(
                 "Local ONNX models are unavailable on macOS Intel: pinned runtimes do not support this platform.\n", encoding="utf-8")

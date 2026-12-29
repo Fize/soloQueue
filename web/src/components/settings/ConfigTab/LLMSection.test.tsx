@@ -23,9 +23,7 @@ function renderLLMSection(
     <LLMSection
       providers={providers}
       models={[]}
-      defaultModels={{ general: '', engineering: '', research: '', classifier: '', fallback: '' }}
-      classifier={{ engine: 'llm' }}
-      onClassifierChange={vi.fn()}
+      defaultModels={{ default: '' }}
       providerFilter="all"
       onProviderFilterChange={vi.fn()}
       onSaveDefaults={vi.fn()}
@@ -241,7 +239,7 @@ describe('compact model layout', () => {
   const retry = { maxRetries: 3, initialDelayMs: 1000, maxDelayMs: 30000, backoffMultiplier: 2 }
   const providers = ['first', 'second'].map(id => ({ id, name: id, baseUrl: 'https://example.test', apiKeyEnv: '', enabled: true, isDefault: false, timeoutMs: 0, retry }))
   const models = ['first', 'second'].map(providerId => ({ providerId, id: providerId + '-model', name: providerId + ' model', apiModel: providerId + '-remote', contextWindow: 128000, enabled: true, generation: { temperature: 0.7, maxTokens: 4096 }, thinking: { reasoningEfforts: [] } }))
-  render(<LLMSection view="conversation" providers={providers} models={models} providerFilter="second" onProviderFilterChange={vi.fn()} defaultModels={{ general: '', engineering: '', research: '', classifier: '', vision: '', fallback: '' }} classifier={{ engine: 'llm' }} onClassifierChange={vi.fn()} onSaveDefaults={vi.fn()} onDefaultModelsChange={vi.fn()} onCreateProvider={vi.fn()} onUpdateProvider={vi.fn()} onDeleteProvider={vi.fn()} onToggleProviderStatus={vi.fn()} onSetProviderAsDefault={vi.fn()} onCreateModel={vi.fn()} onUpdateModel={vi.fn()} onDeleteModel={vi.fn()} onToggleModelStatus={vi.fn()} />)
+  render(<LLMSection view="conversation" providers={providers} models={models} providerFilter="second" onProviderFilterChange={vi.fn()} defaultModels={{ default: '' }} onSaveDefaults={vi.fn()} onDefaultModelsChange={vi.fn()} onCreateProvider={vi.fn()} onUpdateProvider={vi.fn()} onDeleteProvider={vi.fn()} onToggleProviderStatus={vi.fn()} onSetProviderAsDefault={vi.fn()} onCreateModel={vi.fn()} onUpdateModel={vi.fn()} onDeleteModel={vi.fn()} onToggleModelStatus={vi.fn()} />)
   expect(screen.getByText('second model')).toBeInTheDocument()
   expect(screen.queryByText('first model')).not.toBeInTheDocument()
   expect(screen.queryByLabelText('General')).not.toBeInTheDocument()
@@ -256,7 +254,7 @@ describe('reasoning efforts', () => {
   const renderThinkingModel = (thinking: LLMModel['thinking']) => {
     const update = vi.fn().mockResolvedValue(undefined)
     const model = { providerId: 'test', id: 'm', name: 'Test model', apiModel: 'm', contextWindow: 128000, enabled: true, generation: { temperature: 0.7, maxTokens: 4096 }, thinking }
-    render(<LLMSection view="conversation" providers={[provider]} models={[model]} providerFilter="test" onProviderFilterChange={vi.fn()} defaultModels={{ general: '', engineering: '', research: '', classifier: '', vision: '', fallback: '' }} classifier={{ engine: 'llm' }} onClassifierChange={vi.fn()} onSaveDefaults={vi.fn()} onDefaultModelsChange={vi.fn()} onCreateProvider={vi.fn()} onUpdateProvider={vi.fn()} onDeleteProvider={vi.fn()} onToggleProviderStatus={vi.fn()} onSetProviderAsDefault={vi.fn()} onCreateModel={vi.fn()} onUpdateModel={update} onDeleteModel={vi.fn()} onToggleModelStatus={vi.fn()} />)
+    render(<LLMSection view="conversation" providers={[provider]} models={[model]} providerFilter="test" onProviderFilterChange={vi.fn()} defaultModels={{ default: '' }} onSaveDefaults={vi.fn()} onDefaultModelsChange={vi.fn()} onCreateProvider={vi.fn()} onUpdateProvider={vi.fn()} onDeleteProvider={vi.fn()} onToggleProviderStatus={vi.fn()} onSetProviderAsDefault={vi.fn()} onCreateModel={vi.fn()} onUpdateModel={update} onDeleteModel={vi.fn()} onToggleModelStatus={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Edit Test model' }))
     return update
   }

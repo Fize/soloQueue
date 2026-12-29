@@ -138,7 +138,7 @@ func TestRequestSessionMismatch_CancelValidation(t *testing.T) {
 	if err := h.requests.BindCanceller("req-active", func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.requests.SetRouteMetadata("req-active", "", "", "", "agent-1"); err != nil {
+	if err := h.requests.SetRouteMetadata("req-active", "", "", "agent-1"); err != nil {
 		t.Fatal(err)
 	}
 	runtimeMetrics.updateAgentStream("agent-1", agent.ContentDeltaEvent{RequestID: "req-active", Delta: "partial"})

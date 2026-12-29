@@ -174,36 +174,6 @@ var Version = "0.1.0"
 
 const defaultRequestTimeout time.Duration = 0
 
-// CurrentLevel returns the classification level of the last routed task.
-// Returns "" if no task has been routed yet or routing is disabled.
-func (s *Session) CurrentLevel() string {
-	s.lastLevelMu.RLock()
-	defer s.lastLevelMu.RUnlock()
-	return s.lastLevel
-}
-
-// SetLastLevel sets the session's last classification level.
-// Called during session restore to recover the task level from disk.
-func (s *Session) SetLastLevel(level string) {
-	s.lastLevelMu.Lock()
-	s.lastLevel = level
-	s.lastLevelMu.Unlock()
-}
-
-// ─── TaskRouter Interface ─────────────────────────────────────────────────────
-
-// RouteResult carries the task-type label for the current turn. It is
-// observability only: the label never selects a model.
-type RouteResult struct {
-	Level string // task type label: general | engineering | research
-}
-
-// TaskRouterFunc classifies a user prompt and returns its task-type label.
-// priorLevel is the session's current task level string ("" if none).
-// Used to inject the router without creating import cycles.
-// Returns error if classification fails; caller proceeds without a label.
-type TaskRouterFunc func(ctx context.Context, prompt string, priorLevel string, history []ctxwin.PayloadMessage) (RouteResult, error)
-
 // MemoryHook is called when conversation context is being discarded (compaction or /clear).
 // conversationText is a plain-text representation of the messages being forgotten.
 // recordedAt indicates the date of the conversation segment for correct file routing.
@@ -220,7 +190,7 @@ type ChannelMetadataStore interface {
 // annotate context metadata; the runtime owns reservation and completion.
 type RequestLifecycleHooks struct {
 	OnStart func(context.Context, string, string) error
-	// OnInput observes the accepted user prompt before routing begins. It is
+	// OnInput observes the accepted user prompt before execution begins. It is
 	// used by transports that do not own a browser WebSocket request to publish
 	// the user message into the shared live stream.
 	OnInput func(context.Context, string, string, string)
@@ -259,7 +229,6 @@ func defaultRequestLifecycleHooks() RequestLifecycleHooks {
 type Session struct {
 	TargetID string
 	TeamID   string
-	Router   TaskRouterFunc // Optional: task routing classifier (nil = no routing, use default model)
 	Created  time.Time
 
 	mu                   sync.Mutex
@@ -324,8 +293,6 @@ type Session struct {
 	channelMediaSenders map[string]func(context.Context, []channel.OutboundMedia) error
 	channelSendersMu    sync.RWMutex
 
-	lastLevel          string       // last classified task type
-	lastLevelMu        sync.RWMutex // protects lastLevel
 	modelSelection     ModelSelection
 	modelLookup        ModelLookup
 	defaultModelLookup DefaultModelLookup
@@ -338,10 +305,6 @@ type Session struct {
 	channelRouteKey    string
 	channelRouteOwners int
 
-	// L2-only: coordinates persistent meta.json writes for level/git_base_ref/baseline.
-	// Empty on L1 sessions; MergeAndSave is only called when metaL2ID is non-empty.
-	metaWorkDir   string
-	metaL2ID      string
 	usageMetaPath string
 	usageMu       sync.Mutex
 	usageIndex    int
@@ -451,7 +414,6 @@ type agentGeneration struct {
 // OnRoute before AskStream returns, so it does not depend on the actor having
 // started and survives queueing, yield, and generation replacement.
 type RequestRoute struct {
-	TaskType        string
 	ModelID         string
 	ProviderID      string
 	AgentInstanceID string
@@ -571,18 +533,14 @@ func NewSession(id, teamID string, a *agent.Agent, cw *ctxwin.ContextWindow, tl 
 	return s
 }
 
-func (s *Session) publishRequestRoute(ctx context.Context, a *agent.Agent, result RouteResult) {
+func (s *Session) publishRequestRoute(ctx context.Context, a *agent.Agent) {
 	if a == nil {
 		return
 	}
 	route := RequestRoute{
-		TaskType:        result.Level,
 		AgentInstanceID: a.InstanceID,
 	}
 	if override := iface.ModelOverrideFromContext(ctx); override != nil {
-		if route.TaskType == "" {
-			route.TaskType = override.TaskType
-		}
 		if route.ModelID == "" {
 			route.ModelID = override.ModelID
 		}
@@ -1655,7 +1613,7 @@ func (s *Session) SetPersonaStatePath(p string) {
 // SetPersonaReflection enables persona reflection for this session. L1-only:
 // leave llm nil to disable reflection (L2 sessions). nameFn resolves the
 // assistant name from soul.md at call time; may be nil. providerID/modelID are
-// the fast/classifier model used for reflection LLM calls.
+// the background model used for reflection LLM calls.
 func (s *Session) SetPersonaReflection(llm agent.LLMClient, providerID, modelID string, nameFn func() string) {
 	s.personaLLM = llm
 	s.personaProviderID = providerID
@@ -2506,7 +2464,7 @@ func (s *Session) AskStream(ctx context.Context, prompt string) (result <-chan i
 			return nil, err
 		}
 	}
-	// Routing, memory recall, the leader LLM, local children, and cross-team
+	// Memory recall, the leader LLM, local children, and cross-team
 	// helpers all use this same cancellation root.
 	ctx = askCtx
 	// Note: the release of inFlight is handled by the forwarder goroutine below
@@ -2516,7 +2474,6 @@ func (s *Session) AskStream(ctx context.Context, prompt string) (result <-chan i
 
 	start := time.Now()
 
-	// ── Task routing: classify prompt and set model override ──
 	askAgent = s.CurrentAgent()
 	if askAgent == nil {
 		askCancel(context.Canceled)
@@ -2537,54 +2494,6 @@ func (s *Session) AskStream(ctx context.Context, prompt string) (result <-chan i
 	if effectiveCW <= 0 {
 		effectiveCW = agent.DefaultContextWindow
 	}
-	var turnLevel string
-	if s.Router != nil {
-		s.lastLevelMu.RLock()
-		priorLevel := s.lastLevel
-		s.lastLevelMu.RUnlock()
-
-		routerCtx := telemetry.WithTelemetryContext(ctx, s.TeamID, telemetry.UsageRouter)
-		history := filterPayloadSince(s.cw.BuildPayload(), time.Time{})
-		result, err := s.Router(routerCtx, prompt, priorLevel, history)
-		if err != nil {
-			s.logger.WarnContext(ctx, logger.CatApp, "task router failed, continuing without a task label",
-				"target_id", s.TargetID,
-				"err", err.Error(),
-			)
-			// Don't return — proceed with the default model and no label.
-			result = RouteResult{}
-		}
-
-		if result.Level != "" {
-			turnLevel = result.Level
-			s.logger.DebugContext(ctx, logger.CatApp, "task classified",
-				"target_id", s.TargetID,
-				"level", result.Level,
-			)
-			s.lastLevelMu.Lock()
-			s.lastLevel = result.Level
-			s.lastLevelMu.Unlock()
-
-			// Persist lastLevel to meta.json so it survives restarts.
-			// Without this, a restarted session loses its task level context
-			// and follow-up questions get misclassified as L0 conversation.
-			// L1 sessions leave metaL2ID empty and skip this write.
-			if s.metaL2ID != "" {
-				if err := MergeAndSave(s.metaWorkDir, s.metaL2ID, func(m *SessionMeta) {
-					m.Level = result.Level
-				}); err != nil {
-					s.logger.WarnContext(ctx, logger.CatApp, "persist lastLevel to meta.json failed",
-						"target_id", s.TargetID,
-						"err", err.Error(),
-					)
-				}
-			}
-
-			askCtx = telemetry.WithTelemetryMetadata(askCtx, telemetry.Metadata{TaskType: result.Level})
-			ctx = askCtx
-		}
-	}
-
 	// ── Apply the session model choice ──
 	// A user-selected model overrides the configured default for this turn.
 	var modelOverride iface.ModelOverrideParams
@@ -2732,7 +2641,7 @@ enqueued:
 	// Publish the request route before returning. Actor execution is
 	// asynchronous, so Agent.activeModelOverride is not an authoritative source
 	// for the just-accepted request.
-	s.publishRequestRoute(clientCtx, askAgent, RouteResult{Level: turnLevel})
+	s.publishRequestRoute(clientCtx, askAgent)
 
 	out := make(chan iface.AgentEvent, 64)
 	go func() {
@@ -3555,7 +3464,6 @@ type AgentFactory func(ctx context.Context, teamID string) (*agent.Agent, *ctxwi
 // SessionManager manages the unique active session
 type SessionManager struct {
 	factory            AgentFactory
-	routerFunc         TaskRouterFunc
 	modelLookup        ModelLookup
 	defaultModelLookup DefaultModelLookup
 	memoryHook         MemoryHook
@@ -3609,12 +3517,6 @@ func NewSessionManager(factory AgentFactory, l *logger.Logger) *SessionManager {
 		factory: factory,
 		logger:  l,
 	}
-}
-
-// SetRouter sets the task router function for the session.
-// Must be called before Init(). Not thread-safe for setup.
-func (m *SessionManager) SetRouter(fn TaskRouterFunc) {
-	m.routerFunc = fn
 }
 
 // SetModelLookup sets the enabled-model resolver used for session model
@@ -3786,9 +3688,6 @@ func (m *SessionManager) Init(ctx context.Context, teamID string) (*Session, err
 	s.SetPersonaReflection(m.personaLLM, m.personaProviderID, m.personaModelID, m.personaName)
 	s.SetPersonaModelSource(m.personaModel)
 
-	if m.routerFunc != nil {
-		s.Router = m.routerFunc
-	}
 	if m.memoryHook != nil {
 		s.memoryHook = m.memoryHook
 	}

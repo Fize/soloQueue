@@ -85,7 +85,7 @@ model_routes:
 
 | YAML 字段 | 说明 |
 | --- | --- |
-| `model_routes.default` | 对话、定时任务和辅助分类器可选的首选模型。为空或不可用时，使用第一个已启用 Provider 下的第一个已启用 Model。旧键 `fallback` 仍会被读取，并在下次保存时丢弃。 |
+| `model_routes.default` | 对话和定时任务可选的首选模型。为空或不可用时，使用第一个已启用 Provider 下的第一个已启用 Model。旧键 `fallback` 仍会被读取，并在下次保存时丢弃。 |
 | `model_routes.default_effort` | 默认模型可选的思考强度：留空由服务商决定，`off` 关闭思考，否则取该模型已声明的 `reasoning_efforts` 之一。 |
 | `model_routes.background` | 没人等待结果的工作（人格反思、对话摘要、资料助手）可选使用的模型。留空则使用默认模型。 |
 | `model_routes.background_effort` | 后台工作可选的思考强度。留空保持关闭思考；否则取该模型已声明的 `reasoning_efforts` 之一。 |

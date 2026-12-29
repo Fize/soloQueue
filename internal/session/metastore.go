@@ -40,7 +40,6 @@ type SessionMeta struct {
 	WorkDir       string            `json:"work_dir,omitempty"`
 	GitBaseRef    string            `json:"git_base_ref,omitempty"`
 	Plans         []string          `json:"plans,omitempty"`
-	Level         string            `json:"level,omitempty"`
 	Model         ModelSelection    `json:"model,omitempty"`
 	Baseline      map[string]string `json:"baseline,omitempty"` // path→sha256, non-git projects only
 	CtxwinUsed    int               `json:"ctxwin_used,omitempty"`
@@ -176,11 +175,7 @@ func LoadMeta(workDir, id string) (*SessionMeta, error) {
 	}
 
 	// meta.json absent: try to salvage the group from the legacy `group` file
-	// and persist a minimal skeleton. The other legacy files (meta, level,
-	// baseline) are deliberately not consulted — their content is rebuilt by
-	// the next session activity (level from the router, baseline only matters
-	// if the user re-opens the Changes tab and the snapshot is stale, which
-	// is acceptable for pre-migration sessions).
+	// and persist a minimal skeleton. Ignore the other legacy files.
 	groupPath := filepath.Join(tlDir, "group")
 	if data, err := os.ReadFile(groupPath); err == nil {
 		group := strings.TrimSpace(string(data))

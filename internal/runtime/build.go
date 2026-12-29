@@ -32,8 +32,6 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/memory/engine"
 	"github.com/xiaobaitu/soloqueue/internal/observability"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
-	"github.com/xiaobaitu/soloqueue/internal/router"
-	"github.com/xiaobaitu/soloqueue/internal/router/laya"
 	"github.com/xiaobaitu/soloqueue/internal/runwatch"
 	"github.com/xiaobaitu/soloqueue/internal/storagepolicy"
 	"github.com/xiaobaitu/soloqueue/internal/team/store"
@@ -248,7 +246,6 @@ type buildContext struct {
 	sharedDB          *db.DB
 	memoryEngine      *engine.Engine
 	embeddingManager  *engine.VectorManager
-	classifierManager *laya.Manager
 	planDir           string
 	mcpServers        []string
 	systemPrompt      string
@@ -262,7 +259,6 @@ type buildContext struct {
 	supervisors       []*agent.Supervisor
 	tokenizer         *ctxwin.Tokenizer
 	compactorInstance *LLMCompactor
-	taskRouter        *router.Router
 	runWatch          *runwatch.Manager
 	harnesses         *harness.Pool
 	harnessTools      *mcpbridge.Bridge
@@ -361,12 +357,10 @@ func (bc *buildContext) assembleStack() *Stack {
 		Compactor:         bc.compactorInstance,
 		ToolsCfg:          bc.toolsCfg,
 		Executor:          bc.executor,
-		TaskRouter:        bc.taskRouter,
 		SkillRegistry:     bc.skillReg,
 		MemoryManager:     bc.memoryMgr,
 		MemoryEngine:      bc.memoryEngine,
 		Embedding:         bc.embeddingManager,
-		Classifier:        bc.classifierManager,
 		SharedDB:          bc.sharedDB,
 		MCPManager:        bc.mcpMgr,
 		LSPManager:        bc.lspMgr,
@@ -401,7 +395,7 @@ func (bc *buildContext) registerHotReload(rt *Stack) {
 // user is not waiting on: persona reflection, conversation summaries and the
 // profile helper. The model name must be the one the provider knows (APIModel):
 // the config ID is only our own label, and sending it fails with "model does not
-// exist" whenever the two differ. Like the compactor and the classifier, fall
+// exist" whenever the two differ. Like the compactor, fall
 // back to the ID only when no API name is configured. Thinking stays off unless
 // a background reasoning effort was chosen.
 func backgroundModelRef(settings config.Settings) agent.ModelRef {

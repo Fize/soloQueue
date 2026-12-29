@@ -51,8 +51,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type { LLMProvider, LLMModel, ClassifierConfig, ModelRoutesConfig } from '@/types'
-import { ClassifierEngineControl } from './ClassifierEngineControl'
+import type { LLMProvider, LLMModel, ModelRoutesConfig } from '@/types'
 import { ModelRoutesEditor } from './ModelRoutesEditor'
 
 /** Closed vocabulary, in the order the session picker renders it. */
@@ -78,8 +77,6 @@ interface LLMSectionProps {
   providers: LLMProvider[]
   models: LLMModel[]
 	defaultModels: ModelRoutesConfig
-  classifier: ClassifierConfig
-  onClassifierChange: (config: ClassifierConfig) => void
   providerFilter: string
   onProviderFilterChange: (value: string) => void
   onSaveDefaults: () => void
@@ -100,8 +97,6 @@ export function LLMSection({
   providers,
   models,
   defaultModels,
-  classifier,
-  onClassifierChange,
   providerFilter,
   onProviderFilterChange,
   onSaveDefaults,
@@ -439,23 +434,6 @@ export function LLMSection({
           value={defaultModels}
           onChange={onDefaultModelsChange}
         />
-        <div className="border-t pt-4 grid gap-3">
-          <h4 className="text-sm font-medium text-foreground">{t('config.modelRouteSupportTitle')}</h4>
-          <div className="grid gap-2 rounded-lg bg-muted/30 p-3">
-            <label
-              htmlFor={classifier.engine === 'laya' ? undefined : 'role-select-classifier'}
-              className="text-sm font-semibold text-foreground"
-            >
-              {t('config.modelRouteClassifier')}
-            </label>
-            <div className="min-w-0">
-              <p className="text-xs text-muted-foreground leading-relaxed">{t('config.modelRouteClassifierDesc')}</p>
-            </div>
-            <div className="min-w-0">
-              <ClassifierEngineControl config={classifier} onChange={onClassifierChange} />
-            </div>
-          </div>
-        </div>
         <div className="flex justify-end pt-2">
           <Button size="sm" onClick={onSaveDefaults}>
             {t('config.llmUpdateDefaults')}

@@ -27,8 +27,6 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/memory/engine/embedding"
 	"github.com/xiaobaitu/soloqueue/internal/memory/engine/vectorstore"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
-	"github.com/xiaobaitu/soloqueue/internal/router"
-	"github.com/xiaobaitu/soloqueue/internal/router/laya"
 	"github.com/xiaobaitu/soloqueue/internal/runwatch"
 	"github.com/xiaobaitu/soloqueue/internal/team/store"
 )
@@ -56,11 +54,9 @@ type Stack struct {
 	PromptCfg     *prompt.PromptConfig
 	Tokenizer     *ctxwin.Tokenizer
 	Compactor     ctxwin.Compactor // context compression engine
-	TaskRouter    *router.Router
 	SkillRegistry *skill.SkillRegistry
 	MemoryManager *conversation.Manager // Short-term memory manager
 	Embedding     *engine.VectorManager
-	Classifier    *laya.Manager     // Local task classifier engine (engine: laya)
 	MemoryEngine  *engine.Engine    // Memory engine (BM25 + KG + optional vector)
 	SharedDB      *db.DB            // Shared SQLite connection
 	MCPManager    *mcp.Manager      // MCP server manager
@@ -207,10 +203,6 @@ func (s *Stack) Shutdown() {
 
 	if s.Embedding != nil {
 		s.Embedding.Close()
-	}
-
-	if s.Classifier != nil {
-		s.Classifier.Close()
 	}
 
 	// Close the shared SQLite DB last so any flush performed by the stores
@@ -375,9 +367,6 @@ func (s *Stack) OnSettingsChange(settings config.Settings) error {
 	if err := config.ValidateEmbedding(settings.Embedding); err != nil {
 		return err
 	}
-	if err := config.ValidateClassifier(settings.Classifier); err != nil {
-		return err
-	}
 	s.CfgMu.Lock()
 	defer s.CfgMu.Unlock()
 
@@ -415,13 +404,6 @@ func (s *Stack) OnSettingsChange(settings config.Settings) error {
 		if s.AgentFactory != nil {
 			s.AgentFactory.UpdateDefaultModelID(defaultModel.ProviderID + ":" + defaultModel.ID)
 		}
-		if s.TaskRouter != nil {
-			effectiveModel := defaultModel.APIModel
-			if effectiveModel == "" {
-				effectiveModel = defaultModel.ID
-			}
-			s.TaskRouter.UpdateClassifierModel(defaultModel.ProviderID, effectiveModel)
-		}
 	}
 
 	// Update tools config dynamically, preserving runtime dependencies and fields
@@ -445,24 +427,12 @@ func (s *Stack) OnSettingsChange(settings config.Settings) error {
 	}
 
 	s.rebuildMemoryEngine(settings)
-	s.rebuildClassifier(settings)
 
 	if s.AgentFactory != nil {
 		s.AgentFactory.UpdateLLM(s.LLMClient)
 	}
 	s.Log.Info(logger.CatConfig, "LLM provider, default model, and tools configurations hot-reloaded successfully from DB")
 	return nil
-}
-
-// rebuildClassifier updates routing before starting or stopping the local decision worker.
-func (s *Stack) rebuildClassifier(settings config.Settings) {
-	if s.TaskRouter != nil {
-		s.TaskRouter.UpdateClassifierEngine(router.Engine(settings.Classifier.Engine))
-	}
-	if s.Classifier == nil {
-		return
-	}
-	s.Classifier.Apply(layaConfig(settings.Classifier))
 }
 
 func (s *Stack) rebuildMemoryEngine(settings config.Settings) {

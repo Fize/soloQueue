@@ -3,7 +3,6 @@ import { ChatMessageView } from "@/components/ChatMessage";
 import { sourceLayout } from "@/components/chat/messageSource";
 import { CompactionStatusRows } from "@/components/chat/CompactionStatusRows";
 import { ChatInput } from "@/components/ChatInput";
-import { AgentWorkingIndicator } from "@/components/chat/AgentWorkingIndicator";
 import { Sparkles, Loader2 } from "lucide-react";
 import { useChatStore } from "@/stores/chatStore";
 import { useChatStream } from "@/hooks/useChatStream";
@@ -166,9 +165,7 @@ export function AssistantPage() {
 
   const requestActive = (streaming || delegating || runtimeProcessing || runtimeDelegating) && !isSystemCommandRunning;
   const activeRoute = routeSessions["l1"];
-  const inputProviderName = requestActive ? (effectiveRequestRuntime?.provider_id || activeRoute?.providerId || "") : undefined;
   const inputModelName = requestActive ? (effectiveRequestRuntime?.model_id || activeRoute?.modelId || "") : undefined;
-  const inputTaskLevel = requestActive ? (effectiveRequestRuntime?.task_type || activeRoute?.taskLevel || "") : undefined;
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -243,34 +240,6 @@ export function AssistantPage() {
                   committedRequestIds={compactionEventRequests(finalMessages)}
                 />
               </div>
-              {requestActive && (
-                <div className="mx-auto max-w-3xl px-4 w-full">
-                  <AgentWorkingIndicator
-                    agentName={agentName}
-                    providerName={inputProviderName}
-                    modelName={inputModelName}
-                    taskLevel={inputTaskLevel}
-                    delegating={delegating || runtimeDelegating}
-                    hideModelInfo
-                    compact={false}
-                  />
-                </div>
-              )}
-              <div className="h-2" />
-            </div>
-          )}
-          {finalMessages.length === 0 && requestActive && (
-            <div ref={contentRef}>
-              <div className="mx-auto max-w-3xl px-4 w-full">
-                <AgentWorkingIndicator
-                  agentName={agentName}
-                  providerName={inputProviderName}
-                  modelName={inputModelName}
-                  taskLevel={inputTaskLevel}
-                  delegating={delegating || runtimeDelegating}
-                  compact={false}
-                />
-              </div>
               <div className="h-2" />
             </div>
           )}
@@ -293,7 +262,6 @@ export function AssistantPage() {
               sessionUsage={l1Usage}
               processing={requestActive}
               modelName={inputModelName}
-              taskLevel={inputTaskLevel}
               skillNames={filteredSkillNames}
               onRefreshSkills={refreshSkills}
               activeSessionId="l1"

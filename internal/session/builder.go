@@ -17,16 +17,13 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/harness/drivers"
 	"github.com/xiaobaitu/soloqueue/internal/iface"
-	"github.com/xiaobaitu/soloqueue/internal/infra/db"
 	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/infra/telemetry"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
 	"github.com/xiaobaitu/soloqueue/internal/memory/engine"
 	"github.com/xiaobaitu/soloqueue/internal/memory/timeline"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
-	"github.com/xiaobaitu/soloqueue/internal/router"
 	"github.com/xiaobaitu/soloqueue/internal/runtime"
-	"github.com/xiaobaitu/soloqueue/internal/tasktype"
 	"github.com/xiaobaitu/soloqueue/internal/team"
 	"github.com/xiaobaitu/soloqueue/internal/transcript"
 )
@@ -809,81 +806,6 @@ func BuildFactory(rt *runtime.Stack, workDir string, cfg *config.GlobalService, 
 	return b.Build
 }
 
-// BuildRouterFunc creates a TaskRouterFunc from the runtime Stack's task router.
-// Returns nil if no router is configured (routing disabled).
-func BuildRouterFunc(rt *runtime.Stack) TaskRouterFunc {
-	if rt.TaskRouter == nil {
-		return nil
-	}
-	rtr := rt.TaskRouter
-	return func(ctx context.Context, prompt string, priorLevel string, history []ctxwin.PayloadMessage) (RouteResult, error) {
-		prior, _ := tasktype.Parse(priorLevel)
-		classification, err := rtr.Route(ctx, router.ClassifyInput{Text: prompt, PreviousTaskType: prior}, history)
-
-		// Always record classification in usage_metrics for observability.
-		// On error the level is empty and source is "error" — still valuable
-		// for diagnosing classifier failures.
-		if rt.SharedDB != nil {
-			metadata := telemetry.MetadataFromContext(ctx)
-			bgCtx := context.Background()
-
-			level := classification.TaskType.String()
-			source := string(classification.Source)
-			if err != nil {
-				source = "error"
-			}
-			providerID, modelID := effectiveModelIdentity(rt)
-
-			go func() {
-				_ = rt.SharedDB.InsertRouterClassification(
-					bgCtx,
-					telemetry.UsageRouter, // usageType
-					metadata.TeamID,
-					level,
-					source,
-				)
-				status := telemetry.StatusSuccess
-				if err != nil {
-					status = telemetry.StatusError
-				}
-				_ = rt.SharedDB.InsertRouteDecisionMetric(bgCtx, db.RouteDecisionMetric{
-					DecisionID:           uuid.NewString(),
-					RequestID:            metadata.RequestID,
-					SessionID:            metadata.SessionID,
-					RunID:                metadata.RunID,
-					TeamID:               metadata.TeamID,
-					TaskType:             level,
-					ProviderID:           providerID,
-					ModelID:              modelID,
-					ClassificationSource: source,
-					Status:               status,
-					DecidedAt:            time.Now().UTC(),
-				})
-			}()
-		}
-
-		if err != nil {
-			return RouteResult{}, err
-		}
-
-		return RouteResult{Level: classification.TaskType.String()}, nil
-	}
-}
-
-// effectiveModelIdentity reports the model the session will actually use. Task
-// routing no longer picks models, so this is the configured default.
-func effectiveModelIdentity(rt *runtime.Stack) (providerID, modelID string) {
-	model := rt.ReadDefaultModel()
-	if model == nil {
-		return "", ""
-	}
-	modelID = model.APIModel
-	if modelID == "" {
-		modelID = model.ID
-	}
-	return model.ProviderID, modelID
-}
-
 // BuildMemoryHook creates a MemoryHook that records conversation segments
 // to the short-term memory system.
 func BuildMemoryHook(rt *runtime.Stack) MemoryHook {
@@ -1069,7 +991,7 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	}
 
 	// Persist session metadata (group, work_dir, git_base_ref, baseline) into
-	// the unified meta.json. Subsequent writes (name, plans, level) also go
+	// the unified meta.json. Subsequent writes (name, plans) also go
 	// through metastore.MergeAndSave. This comes before the timeline: a timeline
 	// without a recorded harness means a native session to ResolveHarness.
 	baseline := CaptureBaseline(agentWorkDir)
@@ -1190,18 +1112,10 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	// Direct L2 conversations compact only on user command or CW waterlines.
 	// Idle time must not interrupt the user's next message with compression.
 
-	// Wire router (same as L1).
-	if b.RT.TaskRouter != nil {
-		s.Router = BuildRouterFunc(b.RT)
-	}
 	s.modelLookup = ModelLookupForStack(b.RT)
 	s.leaderModelLookup = LeaderModelLookupForStack(b.RT, group)
 	s.defaultModelLookup = LeaderOrDefault(s.leaderModelLookup, DefaultModelLookupForStack(b.RT))
 
-	// Wire L2 meta.json coordinates so router-driven level writes (and any
-	// other session code path) can persist without re-deriving paths.
-	s.metaWorkDir = b.WorkDir
-	s.metaL2ID = id
 	s.usageMetaPath = MetaFilePath(b.WorkDir, id)
 	if meta, err := LoadMeta(b.WorkDir, id); err == nil {
 		s.usageIndex = meta.Usage.CurrentSegment
@@ -1211,19 +1125,6 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	s.gitBaseRef = baseline.GitBaseRef
 	if baseline.Snapshot != nil {
 		s.metaBaseline = baseline.Snapshot
-	}
-
-	// Restore last task level from meta.json so follow-up questions after
-	// restart don't lose their task context (e.g., "is this feature completed?" staying
-	// at L0).
-	if persisted, lerr := LoadMeta(b.WorkDir, id); lerr == nil && persisted.Level != "" {
-		s.SetLastLevel(persisted.Level)
-		sessLog.Debug(logger.CatApp, "BuildL2: restored task level from meta.json",
-			"level", persisted.Level,
-		)
-	} else if lerr != nil && !errors.Is(lerr, ErrNoGroup) {
-		sessLog.Warn(logger.CatApp, "BuildL2: meta.json read failed",
-			"id", id, "err", lerr.Error())
 	}
 
 	sessLog.Info(logger.CatActor, "BuildL2: session created",
@@ -1297,7 +1198,7 @@ func (b *Builder) BuildL1ForCron(ctx context.Context, id, cronLogDir string) (*S
 
 // BuildL2ForCron builds a simplified L2 session for cron/scheduled tasks.
 // Compared to BuildL2, it skips timeline replay, memory hooks,
-// supervisor registration, router, level file restore, meta file, and baseline
+// supervisor registration, meta file, and baseline
 // capture — cron sessions are short-lived and start fresh every time.
 func (b *Builder) BuildL2ForCron(ctx context.Context, id, group, cronLogDir string) (*Session, error) {
 	agentID := "cron-l2-" + id + "-agent"
@@ -1322,7 +1223,7 @@ func (b *Builder) BuildL2ForCron(ctx context.Context, id, group, cronLogDir stri
 	}
 
 	// Create the L2 agent via the factory.
-	// Scheduled-task level selection owns the per-run model. Clear a template
+	// The scheduled task owns the per-run model. Clear a template
 	// model pin for this temporary agent so the scheduler override can apply;
 	// normal interactive team sessions retain the template pin.
 	cronTmpl := *leaderTmpl
@@ -1453,7 +1354,7 @@ func (b *Builder) BuildL2ForCron(ctx context.Context, id, group, cronLogDir stri
 	if childAgent.Def.ProjectInstructions != "" {
 		cw.Push(ctxwin.RoleUser, childAgent.Def.ProjectInstructions, ctxwin.WithProjectInstructions())
 	}
-	// Build the Session — no idle reaper, no router, no level file, no supervisor
+	// Build the Session — no idle reaper, no supervisor
 	// registration, no memory hooks. Cron sessions are short-lived.
 	sessLogger := sessLog.Child()
 	s := NewSession(sessionID, group, childAgent, cw, tl, sessLogger)

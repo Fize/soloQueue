@@ -22,8 +22,6 @@ interface AgentInfo {
   provider_id: string
   group: string
   is_leader: boolean
-  task_type: string
-  last_level?: string
   error_count: number
   last_error: string
   iteration?: number

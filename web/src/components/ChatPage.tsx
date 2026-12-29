@@ -39,7 +39,6 @@ import {
 import { isRetiredTeam, resolveNewChatContext } from "@/lib/projectTeams";
 import { ChatDesignPanel } from "@/components/ChatDesignPanel";
 import { ErrandStatusBar } from "@/components/chat/ErrandStatusBar";
-import { AgentWorkingIndicator } from "@/components/chat/AgentWorkingIndicator";
 import { AgentDock } from "@/components/chat/AgentDock";
 import { AgentListPopover } from "@/components/chat/AgentListPopover";
 import { AgentDetail, AgentsDialog } from "@/components/chat/AgentsDialog";
@@ -422,7 +421,6 @@ export function ChatPage() {
         provider_id: "",
         group: "",
         is_leader: true,
-	        task_type: "",
         error_count: 0,
         last_error: "",
         pending_delegations: 0,
@@ -461,7 +459,6 @@ export function ChatPage() {
         provider_id: "",
         group: activeGroup,
         is_leader: tmpl.is_leader,
-	        task_type: "",
         error_count: 0,
         last_error: "",
         pending_delegations: 0,
@@ -511,9 +508,7 @@ export function ChatPage() {
   const runtimeProcessing = runtimeRequests.some((runtime) => runtime.state !== "idle" && runtime.state !== "error");
   const runtimeDelegating = runtimeRequests.some((runtime) => runtime.delegating);
   const requestActive = (streaming || delegating || runtimeProcessing || runtimeDelegating) && !isSystemCommandRunning;
-  const inputProviderName = requestActive ? (effectiveRequestRuntime?.provider_id || activeRoute?.providerId || "") : undefined;
   const inputModelName = requestActive ? (effectiveRequestRuntime?.model_id || activeRoute?.modelId || "") : undefined;
-  const inputTaskLevel = requestActive ? (effectiveRequestRuntime?.task_type || activeRoute?.taskLevel || "") : undefined;
   const requestContextUsed = effectiveRequestRuntime?.ctxwin_used ?? sessionRuntime?.ctxwin_used ?? activeSession?.ctxwin_used ?? 0;
   const requestContextLimit = effectiveRequestRuntime?.ctxwin_limit ?? sessionRuntime?.ctxwin_limit ?? activeSession?.ctxwin_limit ?? 0;
 
@@ -1023,7 +1018,6 @@ export function ChatPage() {
                       atRootDir={activeSession?.project_path || ""}
                       processing={requestActive}
                       modelName={inputModelName}
-                      taskLevel={inputTaskLevel}
                     />
                   </div>
                 </div>
@@ -1081,23 +1075,6 @@ export function ChatPage() {
                       </div>
                     )}
 
-                    {/* Bottom-of-stream working indicator — shows a soft
-                        breathing light while the
-                        agent is actively processing. Mounted at the very
-                        end of the stream so it tracks the latest message
-                        and stays anchored when auto-scrolling. */}
-                    {requestActive && (
-                      <AgentWorkingIndicator
-                        agentName={agentDisplayName}
-                        providerName={inputProviderName}
-                        modelName={inputModelName}
-                        taskLevel={inputTaskLevel}
-                        delegating={delegating || runtimeDelegating}
-                        hideModelInfo
-                        compact={designModeActive}
-                      />
-                    )}
-
                     <div className="h-2" />
                   </div>
                   {showReturnToLatest && <button type="button" onClick={jumpToLatest} className="sticky bottom-3 z-10 mx-auto block rounded-full border border-border bg-card px-4 py-2 text-xs font-medium text-foreground shadow-md hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">{t("chat.returnToLatest")}</button>}
@@ -1137,7 +1114,6 @@ export function ChatPage() {
                       atRootDir={activeSession?.project_path || ""}
                       processing={requestActive}
                       modelName={inputModelName}
-                      taskLevel={inputTaskLevel}
                     />
                     )}
                   </div>

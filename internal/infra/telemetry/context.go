@@ -12,7 +12,6 @@ type Metadata = telemetryctx.Metadata
 
 const (
 	UsageChat      = telemetryctx.UsageChat
-	UsageRouter    = telemetryctx.UsageRouter
 	UsageCompactor = telemetryctx.UsageCompactor
 	UsageMemory    = telemetryctx.UsageMemory
 

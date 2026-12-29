@@ -846,7 +846,7 @@ func modelOverrideForContext(ctx context.Context, a *Agent) *ModelParams {
 		return &ModelParams{
 			ProviderID: override.ProviderID, ModelID: override.ModelID,
 			ThinkingEnabled: override.ThinkingEnabled, ReasoningEffort: override.ReasoningEffort,
-			ThinkingType: override.ThinkingType, TaskType: override.TaskType,
+			ThinkingType:  override.ThinkingType,
 			ContextWindow: override.ContextWindow, Vision: override.Vision,
 		}
 	}

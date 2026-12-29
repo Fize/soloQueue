@@ -39,13 +39,6 @@ type SpeechConfig struct {
 	ModelDir string `json:"modelDir" yaml:"model_dir,omitempty"` // "" = ~/.soloqueue/models
 }
 
-// ClassifierConfig selects how the task classifier runs. Engine "laya" uses the local ONNX decision
-// model instead of the configured LLM; the two are alternatives, never a chain.
-type ClassifierConfig struct {
-	Engine   string `json:"engine" yaml:"engine,omitempty"`      // llm | laya
-	ModelDir string `json:"modelDir" yaml:"model_dir,omitempty"` // "" = work dir default
-}
-
 type Settings struct {
 	Storage      StorageConfig       `json:"storage" yaml:"storage,omitempty"`
 	Session      SessionConfig       `json:"session" yaml:"session,omitempty"`
@@ -55,7 +48,6 @@ type Settings struct {
 	Models       []LLMModel          `json:"models" yaml:"models,omitempty"`
 	Embedding    EmbeddingConfig     `json:"embedding" yaml:"embedding,omitempty"`
 	ModelRoutes  ModelRoutesConfig   `json:"modelRoutes" yaml:"model_routes,omitempty"`
-	Classifier   ClassifierConfig    `json:"classifier" yaml:"classifier,omitempty"`
 	QQBots       []QQBotConfig       `json:"qqbots" yaml:"qqbots,omitempty"`
 	WechatBots   []WechatBotConfig   `json:"wechatBots" yaml:"wechat_bots,omitempty"`
 	WecomBots    []WecomBotConfig    `json:"wecomBots" yaml:"wecom_bots,omitempty"`
@@ -338,8 +330,7 @@ type EmbeddingConfig struct {
 
 // ─── Model Routes ─────────────────────────────────────────────────────────────
 
-// ModelRoutesConfig names the models in use. Task routing classifies work but
-// never resolves a model.
+// ModelRoutesConfig names the models in use.
 //
 // Default serves every conversation turn. Background serves short work the user
 // is not waiting on (persona reflection, conversation summaries, the profile
@@ -448,7 +439,6 @@ func (s Settings) MarshalYAMLWithComments() ([]byte, error) {
 		{"providers", "LLM providers", s.Providers},
 		{"models", "LLM models", s.Models},
 		{"model_routes", "Default LLM model", s.ModelRoutes},
-		{"classifier", "Task classifier engine", s.Classifier},
 		{"embedding", "Embedding settings", s.Embedding},
 		{"qqbots", "QQ bot integrations", s.QQBots},
 		{"wechat_bots", "WeChat iLink bot integrations", s.WechatBots},

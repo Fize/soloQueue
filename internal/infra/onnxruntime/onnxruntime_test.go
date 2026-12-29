@@ -238,17 +238,8 @@ func TestSupportedRuntimePolicy(t *testing.T) {
 		{"linux", "arm64", "microsoft.ml.onnxruntime.1.24.2.nupkg", "runtimes/linux-arm64/native/libonnxruntime.so"},
 		{"windows", "amd64", "microsoft.ml.onnxruntime.directml.1.24.2.nupkg", "runtimes/win-x64/native/onnxruntime.dll"},
 	}
-	decide := []struct{ os, arch, pkg, library string }{
-		{"darwin", "arm64", "microsoft.ml.onnxruntime.1.30.0.nupkg", "runtimes/osx-arm64/native/libonnxruntime.dylib"},
-		{"linux", "amd64", "microsoft.ml.onnxruntime.1.30.0.nupkg", "runtimes/linux-x64/native/libonnxruntime.so"},
-		{"linux", "arm64", "microsoft.ml.onnxruntime.1.30.0.nupkg", "runtimes/linux-arm64/native/libonnxruntime.so"},
-		{"windows", "amd64", "microsoft.ml.onnxruntime.1.30.0.nupkg", "runtimes/win-x64/native/onnxruntime.dll"},
-	}
-	for _, test := range append(append([]struct{ os, arch, pkg, library string }{}, embedding...), decide...) {
+	for _, test := range embedding {
 		version := "1.24.2"
-		if strings.Contains(test.pkg, "1.30.0") {
-			version = "1.30.0"
-		}
 		packages, library, err := artifacts(version, test.os, test.arch)
 		if err != nil || len(packages) == 0 {
 			t.Fatal(test, packages, library, err)
@@ -262,7 +253,7 @@ func TestSupportedRuntimePolicy(t *testing.T) {
 			}
 		}
 	}
-	for _, test := range []struct{ version, os, arch string }{{"1.24.2", "darwin", "amd64"}, {"1.30.0", "darwin", "amd64"}, {"1.30.1", "linux", "amd64"}} {
+	for _, test := range []struct{ version, os, arch string }{{"1.24.2", "darwin", "amd64"}, {"1.30.1", "linux", "amd64"}} {
 		if _, _, err := artifacts(test.version, test.os, test.arch); err == nil {
 			t.Fatal("unsupported runtime accepted", test)
 		}

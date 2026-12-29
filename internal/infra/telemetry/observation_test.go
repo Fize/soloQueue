@@ -2,12 +2,13 @@ package telemetry
 
 import (
 	"context"
-	"github.com/xiaobaitu/soloqueue/internal/agent"
-	"github.com/xiaobaitu/soloqueue/internal/llm"
-	"github.com/xiaobaitu/soloqueue/internal/observability"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/xiaobaitu/soloqueue/internal/agent"
+	"github.com/xiaobaitu/soloqueue/internal/llm"
+	"github.com/xiaobaitu/soloqueue/internal/observability"
 )
 
 type observationFake struct{}
@@ -29,7 +30,7 @@ func (observationFake) ChatStream(ctx context.Context, r agent.LLMRequest) (<-ch
 func TestCallObservationStableIdentityAndProviderAttempts(t *testing.T) {
 	s := observability.ForWorkDir(t.TempDir())
 	c := NewTelemetryClient(observationFake{}, nil, s)
-	ctx := WithTelemetryMetadata(context.Background(), Metadata{SessionID: "l1", RequestID: "r", AgentID: "instance", UsageType: UsageRouter})
+	ctx := WithTelemetryMetadata(context.Background(), Metadata{SessionID: "l1", RequestID: "r", AgentID: "instance", UsageType: UsageMemory})
 	_, e := c.Chat(ctx, agent.LLMRequest{Model: "m", Messages: []agent.LLMMessage{{Role: "system", Content: "template"}}})
 	if e != nil {
 		t.Fatal(e)

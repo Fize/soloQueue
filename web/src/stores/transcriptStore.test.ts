@@ -58,7 +58,7 @@ describe('transcriptStore', () => {
 
     useTranscriptStore.getState().receiveFrames('l2:s', 'e1', [
       frame(8, 'request_started', { request_id: 'r' }),
-      frame(9, 'request_route', { request_id: 'r', model_id: 'm', task_type: 'engineering' }),
+      frame(9, 'request_route', { request_id: 'r', model_id: 'm' }),
       frame(10, 'input_committed', { request_id: 'r', item_id: 'in:r', text: 'hi' }),
       frame(11, 'item_delta', { request_id: 'r', item_id: 'out:r:0', text: 'yo' }),
     ])
@@ -66,7 +66,7 @@ describe('transcriptStore', () => {
     expect(entry.state.order).toEqual(['in:r', 'out:r:0'])
     const chat = useChatStore.getState()
     expect(chat.streamingSessions['l2:s']).toBe(true)
-    expect(chat.routeSessions['l2:s']).toMatchObject({ requestId: 'r', modelId: 'm', taskLevel: 'engineering' })
+    expect(chat.routeSessions['l2:s']).toMatchObject({ requestId: 'r', modelId: 'm' })
     expect(chat.activeRequests.r).toMatchObject({ sessionId: 'l2:s', status: 'streaming' })
 
     useTranscriptStore.getState().receiveFrames('l2:s', 'e1', [

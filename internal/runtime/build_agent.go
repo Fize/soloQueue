@@ -1,19 +1,17 @@
 package runtime
 
 import (
+	"path/filepath"
+
 	"github.com/xiaobaitu/soloqueue/internal/agent"
 	"github.com/xiaobaitu/soloqueue/internal/agenttools/skill"
-	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/harness/mcpbridge"
 	"github.com/xiaobaitu/soloqueue/internal/memory/ctxwin"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
-	"github.com/xiaobaitu/soloqueue/internal/router"
-	"github.com/xiaobaitu/soloqueue/internal/router/laya"
-	"path/filepath"
 )
 
-// buildAgentInfra initializes the Agent Registry, Factory, Compactor, and Task Router.
+// buildAgentInfra initializes the Agent Registry, Factory, and Compactor.
 func (bc *buildContext) buildAgentInfra() {
 	// Initialize tools configuration
 	toolsCfg := bc.settings.Tools.ToToolsConfig()
@@ -68,26 +66,4 @@ func (bc *buildContext) buildAgentInfra() {
 	)
 
 	bc.tokenizer = ctxwin.NewTokenizer()
-
-	// ── Task Router Classifier ───────────────────────────────────────────────
-	classifierModel := bc.defaultModel.APIModel
-	if classifierModel == "" {
-		classifierModel = bc.defaultModel.ID
-	}
-	classifierConfig := router.DefaultClassifierConfig()
-	// NewDefaultClassifier normalizes an empty engine in both startup and reload paths.
-	classifierConfig.Engine = router.Engine(bc.settings.Classifier.Engine)
-	bc.classifierManager = laya.New(bc.workDir, bc.log)
-	classifier := router.NewDefaultClassifier(classifierConfig, bc.llmClient, bc.defaultModel.ProviderID, classifierModel, bc.classifierManager, bc.log)
-	bc.taskRouter = router.NewRouter(classifier, bc.log)
-	bc.classifierManager.Apply(layaConfig(bc.settings.Classifier))
-}
-
-// layaConfig maps the persisted classifier settings onto the local manager.
-func layaConfig(c config.ClassifierConfig) laya.Config {
-	return laya.Config{
-		Enabled:  c.Engine == string(router.EngineLaya),
-		ModelDir: c.ModelDir,
-		Device:   "cpu",
-	}
 }

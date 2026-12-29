@@ -64,6 +64,20 @@ function renderInput(overrides: Partial<React.ComponentProps<typeof ChatInput>> 
   return { ...render(<ChatInput {...props} />), props }
 }
 
+describe('ChatInput stop button', () => {
+  it.each(['processing', 'streaming', 'delegating'] as const)('shows a clickable glow only while %s', async (state) => {
+    const { props, rerender } = renderInput({ [state]: true, disabled: state === 'delegating' })
+    const stop = screen.getByRole('button', { name: 'Stop' })
+    expect(stop).toHaveClass('composer-stop')
+    await userEvent.click(stop)
+    expect(props.onCancel).toHaveBeenCalledTimes(1)
+
+    rerender(<ChatInput {...props} processing={false} streaming={false} delegating={false} disabled={false} />)
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument()
+  })
+})
+
 describe('ChatInput engine', () => {
   it('loads CLI choices only on opening the engine picker', async () => {
     vi.mocked(getSessionModel).mockResolvedValueOnce({
@@ -192,15 +206,13 @@ describe('ChatInput workspace selector', () => {
       '/api/files/content?path=%2Ftmp%2Fa%20b%2Fimage.png'
     )
   })
-  it('renders the task type badge and the session model pill', async () => {
+  it('renders the session model pill', async () => {
     renderInput({
       activeSessionId: 'session-a',
-      taskLevel: 'route-task-sentinel',
       modelName: 'route-model-sentinel',
     })
 
     // The composer owns the route badge; the raw model prop is not echoed.
-    expect(screen.getByText('route-task-sentinel')).toBeInTheDocument()
     expect(screen.queryByText('route-model-sentinel')).not.toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Model' })).toHaveTextContent('Flash'),

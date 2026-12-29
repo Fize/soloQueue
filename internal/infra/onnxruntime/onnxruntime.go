@@ -1,9 +1,4 @@
 // Package onnxruntime provisions pinned ONNX Runtime builds without requiring a system install.
-//
-// Two versions are in use and they are not interchangeable: the local embedding worker is built
-// against API 24 (runtime 1.24.2) while the decision worker's `ort` binding refuses anything below
-// 1.29 and is pinned to 1.30.0. Each consumer passes the version it needs; artifacts land under
-// <workDir>/runtimes/<namespace>/<version>/<goos-goarch>/ so the two never collide.
 package onnxruntime
 
 import (
@@ -25,9 +20,7 @@ import (
 // Progress reports a coarse state plus byte counters while artifacts are fetched.
 type Progress func(state string, downloaded, total int64)
 
-// Config selects the runtime build to provision. Namespace keeps each consumer's cache directory
-// (and therefore its on-disk migration path) unchanged: embedding uses "embedding", the local
-// decision worker uses "decide".
+// Config selects the runtime build to provision.
 type Config struct {
 	WorkDir      string
 	Namespace    string
@@ -239,26 +232,24 @@ func downloadOnce(ctx context.Context, client *http.Client, path, name, url, sha
 // package so a substituted upload cannot reach the work directory.
 const (
 	ortCPU124        = "782564d3d68e87269ea1812cc94710ad06fe014faf093f01a6f89d0bd58719d3"
-	ortCPU130        = "30df119bd9164eaa187666d93147448fdd4a9a1a3caf83f1505daf7af2d1c5d2"
 	ortGPULinux124   = "10b07b97e28c931f1c566c4ec6b21aa1e5e4ada96dbfb05aa7e78971f8d1d7ea"
 	ortDirectML124   = "c9b8adb96dfb5578097bea42a7d9b7ff8f300fb3c3a6f3052fe5b702628ab681"
 	directMLRedist15 = "4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9"
 )
 
 func artifacts(version, osname, arch string) ([]artifact, string, error) {
-	cpu := map[string]string{"1.24.2": ortCPU124, "1.30.0": ortCPU130}
 	runtimeCopy := func(id, digest, rid, library string) ([]artifact, string, error) {
 		return []artifact{runtimePackage(id, version, digest, rid)}, library, nil
 	}
 	switch version + "/" + osname + "/" + arch {
 	case "1.24.2/darwin/arm64":
-		return runtimeCopy("microsoft.ml.onnxruntime", cpu[version], "osx-arm64", "runtimes/osx-arm64/native/libonnxruntime.dylib")
+		return runtimeCopy("microsoft.ml.onnxruntime", ortCPU124, "osx-arm64", "runtimes/osx-arm64/native/libonnxruntime.dylib")
 	case "1.24.2/linux/amd64":
 		// The x64 Linux embedding worker keeps its accelerator-capable build; the
 		// package ships the same CPU library beside the CUDA and TensorRT providers.
 		return runtimeCopy("microsoft.ml.onnxruntime.gpu.linux", ortGPULinux124, "linux-x64", "runtimes/linux-x64/native/libonnxruntime.so")
 	case "1.24.2/linux/arm64":
-		return runtimeCopy("microsoft.ml.onnxruntime", cpu[version], "linux-arm64", "runtimes/linux-arm64/native/libonnxruntime.so")
+		return runtimeCopy("microsoft.ml.onnxruntime", ortCPU124, "linux-arm64", "runtimes/linux-arm64/native/libonnxruntime.so")
 	case "1.24.2/windows/amd64":
 		return []artifact{
 			runtimePackage("microsoft.ml.onnxruntime.directml", version, ortDirectML124, "win-x64"),
@@ -270,16 +261,8 @@ func artifacts(version, osname, arch string) ([]artifact, string, error) {
 				rename:  map[string]string{"bin/x64-win/DirectML.dll": "runtimes/win-x64/native/DirectML.dll"},
 			},
 		}, "runtimes/win-x64/native/onnxruntime.dll", nil
-	case "1.30.0/darwin/arm64":
-		return runtimeCopy("microsoft.ml.onnxruntime", cpu[version], "osx-arm64", "runtimes/osx-arm64/native/libonnxruntime.dylib")
-	case "1.30.0/linux/amd64":
-		return runtimeCopy("microsoft.ml.onnxruntime", cpu[version], "linux-x64", "runtimes/linux-x64/native/libonnxruntime.so")
-	case "1.30.0/linux/arm64":
-		return runtimeCopy("microsoft.ml.onnxruntime", cpu[version], "linux-arm64", "runtimes/linux-arm64/native/libonnxruntime.so")
-	case "1.30.0/windows/amd64":
-		return runtimeCopy("microsoft.ml.onnxruntime", cpu[version], "win-x64", "runtimes/win-x64/native/onnxruntime.dll")
 	default:
-		return nil, "", fmt.Errorf("ONNX Runtime %s unsupported on %s/%s; supported: 1.24.2 and 1.30.0 on macOS arm64, Linux amd64/arm64, Windows amd64", version, osname, arch)
+		return nil, "", fmt.Errorf("ONNX Runtime %s unsupported on %s/%s; supported: 1.24.2 on macOS arm64, Linux amd64/arm64, Windows amd64", version, osname, arch)
 	}
 }
 

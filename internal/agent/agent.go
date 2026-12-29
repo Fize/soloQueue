@@ -102,7 +102,7 @@ type Agent struct {
 	priorityMailbox *PriorityMailbox
 
 	// modelOverride is a per-ask model parameter override.
-	// Set by the router before submitting an ask job, consumed by streamLoop,
+	// Set before submitting an ask job, consumed by streamLoop,
 	// and auto-cleared when the ask completes. Thread-safe via atomic pointer.
 	modelOverride atomic.Pointer[ModelParams]
 	// activeModelOverride projects the currently executing tracked job for
@@ -420,7 +420,7 @@ func (a *Agent) MailboxDepth() (high, normal int) {
 }
 
 // SetModelOverride sets per-ask model parameters that take precedence over
-// Definition defaults. Called by the router BEFORE AskStream/Ask.
+// Definition defaults.
 // The override is automatically cleared when the ask completes.
 //
 // Thread-safe (atomic pointer store). Calling with nil clears the override.
@@ -494,15 +494,6 @@ func (a *Agent) EffectiveContextWindow() int {
 		return mp.ContextWindow
 	}
 	return a.Def.ContextWindow
-}
-
-// EffectiveTaskType returns the task type from the current per-ask override.
-// Thread-safe (atomic pointer load).
-func (a *Agent) EffectiveTaskType() string {
-	if mp := a.ModelOverride(); mp != nil {
-		return mp.TaskType
-	}
-	return ""
 }
 
 // RecordError increments the error counter and stores the error message.

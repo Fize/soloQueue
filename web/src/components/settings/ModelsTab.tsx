@@ -10,9 +10,8 @@ import {
   deleteModel,
 	getModelRoutes,
 	updateModelRoutes,
-	getClassifierConfig,
 } from '@/lib/api'
-import type { LLMProvider, LLMModel, ModelRoutesConfig, ClassifierConfig } from '@/types'
+import type { LLMProvider, LLMModel, ModelRoutesConfig } from '@/types'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from 'sonner'
 import { useTranslation } from '@/lib/i18n'
@@ -35,7 +34,6 @@ export function ModelsTab() {
 		backgroundEffort: '',
 	})
 	const [providerFilter, setProviderFilter] = useState('all')
-	const [classifier, setClassifier] = useState<ClassifierConfig>({ engine: 'llm' })
 
 	// Refreshes after a save keep the page mounted; only the first load and a
 	// retry after a failed load show the loading state.
@@ -43,13 +41,11 @@ export function ModelsTab() {
 		if (showLoading) setLoading(true)
     setLoadError('')
 		try {
-			const [dbProviders, dbModels, dbDefaults, dbClassifier] = await Promise.all([
+			const [dbProviders, dbModels, dbDefaults] = await Promise.all([
 				listProviders(),
 				listModels(),
 				getModelRoutes(),
-				getClassifierConfig(),
 			])
-			if (dbClassifier) setClassifier(dbClassifier)
 			setProviders(dbProviders || [])
 			setModels(dbModels || [])
 			setModelRoutes({ defaultEffort: '', background: '', backgroundEffort: '', ...dbDefaults, default: dbDefaults?.default ?? '' })
@@ -184,8 +180,6 @@ export function ModelsTab() {
         providers={providers}
         models={models}
 		defaultModels={modelRoutes}
-        classifier={classifier}
-        onClassifierChange={setClassifier}
         providerFilter={providerFilter}
         onProviderFilterChange={setProviderFilter}
         onSaveDefaults={handleSaveDefaults}

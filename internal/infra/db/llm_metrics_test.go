@@ -25,7 +25,6 @@ func TestInsertAndListLLMCallMetrics(t *testing.T) {
 		TeamID:                   "team-a",
 		Origin:                   "desktop",
 		UsageType:                "chat",
-		TaskType:                 "engineering",
 		ProviderID:               "provider-a",
 		ModelID:                  "model-a",
 		StartedAt:                started,
@@ -69,7 +68,8 @@ func TestMigrationRemovesEstimatedCostColumn(t *testing.T) {
 	}
 	defer database.Close()
 
-	if _, err := database.Exec(`ALTER TABLE llm_call_metrics ADD COLUMN estimated_cost_microusd INTEGER`); err != nil {
+	if _, err := database.Exec(`ALTER TABLE llm_call_metrics ADD COLUMN estimated_cost_microusd INTEGER;
+        ALTER TABLE llm_call_metrics ADD COLUMN task_type TEXT NOT NULL DEFAULT 'unknown'`); err != nil {
 		t.Fatalf("add legacy estimated cost column: %v", err)
 	}
 	metric := LLMCallMetric{
@@ -124,7 +124,7 @@ func TestListLLMCallMetricsIncludesLegacyRows(t *testing.T) {
 	if !got.Legacy || got.ProviderID != "provider-a" || got.ModelID != "model-a" {
 		t.Fatalf("legacy metric = %+v", got)
 	}
-	if got.Status != "unknown" || got.Origin != "unknown" || got.TaskType != "unknown" || !got.CacheDetailsReported {
+	if got.Status != "unknown" || got.Origin != "unknown" || !got.CacheDetailsReported {
 		t.Fatalf("legacy dimensions = %+v", got)
 	}
 }
@@ -166,27 +166,37 @@ func TestLLMCallMetricsMigrationIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestInsertRouteDecisionMetric(t *testing.T) {
-	database, err := Open(":memory:")
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
+func TestLegacyRouterCallsStayOnDiskButOutOfUsageViews(t *testing.T) {
+	database := openTestDB(t)
 	defer database.Close()
-
-	decision := RouteDecisionMetric{
-		DecisionID: "decision-1", RequestID: "request-1", TeamID: "team-a",
-		TaskType: "engineering", ProviderID: "provider-a", ModelID: "model-a",
-		ClassificationSource: "local", Status: "success",
-		DecidedAt: time.Date(2026, 8, 11, 8, 0, 0, 0, time.UTC),
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, usage := range []string{"chat", "router"} {
+		if err := database.InsertTokenUsage(ctx, usage, usage, "m", 1, 2, 3, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := database.InsertLLMCallMetric(ctx, LLMCallMetric{CallID: usage, UsageType: usage, SessionID: "s", RequestID: "r", StartedAt: now, FinishedAt: now}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := database.InsertRouteDecisionMetric(context.Background(), decision); err != nil {
-		t.Fatalf("InsertRouteDecisionMetric: %v", err)
+	calls, err := database.ObservationCalls(ctx, "s", "r")
+	if err != nil || len(calls) != 1 || calls[0].CallID != "chat" {
+		t.Fatalf("calls: %+v, %v", calls, err)
 	}
-	var taskType, source string
-	if err := database.QueryRow(`SELECT task_type, classification_source FROM route_decisions_v2 WHERE decision_id = ?`, decision.DecisionID).Scan(&taskType, &source); err != nil {
-		t.Fatalf("query route decision: %v", err)
+	events, err := database.ListLLMCallMetrics(ctx, now.Add(-time.Hour), now.Add(time.Hour))
+	if err != nil || len(events) != 2 || events[0].UsageType != "chat" || events[1].UsageType != "chat" {
+		t.Fatalf("events: %+v, %v", events, err)
 	}
-	if taskType != "engineering" || source != "local" {
-		t.Fatalf("route decision = %s/%s", taskType, source)
+	usage, err := database.GetTokenUsageAggregated(ctx, "daily", "", "", "", "")
+	if err != nil || len(usage) != 1 || usage[0].UsageType != "chat" {
+		t.Fatalf("usage: %+v, %v", usage, err)
+	}
+	teams, err := database.GetDistinctTeams(ctx)
+	if err != nil || len(teams) != 1 || teams[0] != "chat" {
+		t.Fatalf("teams: %+v, %v", teams, err)
+	}
+	var n int
+	if err := database.QueryRow("SELECT COUNT(*) FROM llm_call_metrics").Scan(&n); err != nil || n != 2 {
+		t.Fatalf("stored calls: %d, %v", n, err)
 	}
 }

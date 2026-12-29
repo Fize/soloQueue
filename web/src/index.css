@@ -525,70 +525,25 @@ html.light .markdown-preview pre code span {
   animation: indeterminate-bar 1.5s ease-in-out infinite;
 }
 
-/* ─── Agent Working Indicator (bottom-of-stream) ────────────────────── */
-/* The "breathing" effect is reserved for the front LED dot
- * (.animate-led-breathing). The outer pill keeps a static gradient
- * with a soft horizontal shimmer so the chip reads as "alive" without
- * scaling/oscillating the level + model text inside it. */
-/* Custom smooth breathing glowing LED light keyframes */
-@keyframes led-breathing {
-  0%, 100% { opacity: 0.65; }
+/* Animate only the halo, keeping the stop target and focus outline steady. */
+@keyframes composer-stop-glow {
+  0%, 100% { opacity: 0.25; }
   50% { opacity: 1; }
 }
 
-.animate-led-breathing {
-  animation: led-breathing 2.4s ease-in-out infinite;
+.composer-stop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px rgb(248 113 113 / 36%), 0 0 9px 2px rgb(248 113 113 / 22%);
+  opacity: 0.55;
+  animation: composer-stop-glow 2.4s ease-in-out infinite;
 }
 
-.agent-working-breathing {
-  border-radius: 9999px;
-  padding-left: 0.5rem;
-  padding-right: 0.5rem;
-  margin-left: -0.5rem;
-  margin-right: -0.5rem;
-}
-
-/* Three bouncing dots — the dots themselves are the same "..." pattern
- * used by the existing LoadingIndicator, but staggered for a softer
- * rhythm. */
-@keyframes agent-working-dot-pulse {
-  0%, 80%, 100% {
-    transform: translateY(0);
-    opacity: 0.4;
-  }
-  40% {
-    transform: translateY(-2px);
-    opacity: 1;
-  }
-}
-
-.agent-working-dot {
-  display: inline-block;
-  animation: agent-working-dot-pulse 1.2s ease-in-out infinite;
-  will-change: transform, opacity;
-}
-
-/* Spark icon gentle twinkle to complement the dot pulse. */
-@keyframes agent-working-spark-spin {
-  0%, 100% { transform: rotate(0deg) scale(1); }
-  50%      { transform: rotate(8deg) scale(1.08); }
-}
-
-.agent-working-spark {
-  animation: agent-working-spark-spin 2.4s ease-in-out infinite;
-  transform-origin: center;
-}
-
-/* Respect users who prefer reduced motion — keep the indicator visible
- * but freeze the breathing and dot motion. Also disable the indeterminate
- * progress bar, spinners, and pulse animations so the UI remains calm. */
 @media (prefers-reduced-motion: reduce) {
-  .animate-led-breathing,
-  .animate-led-ping-1,
-  .animate-led-ping-2,
-  .agent-working-breathing,
-  .agent-working-dot,
-  .agent-working-spark,
+  .composer-stop::after,
   .animate-indeterminate-bar,
   .animate-spin,
   .animate-pulse,

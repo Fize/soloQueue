@@ -88,7 +88,7 @@ func TestDelegateRoutingIsRequestScopedForSyncAndAsync(t *testing.T) {
 	resolver := func(context.Context, string, string, string, string, string, string) (iface.Locatable, bool, error) {
 		return target, false, nil
 	}
-	params := &iface.ModelOverrideParams{ProviderID: "routed-provider", ModelID: "routed-model", TaskType: "engineering"}
+	params := &iface.ModelOverrideParams{ProviderID: "routed-provider", ModelID: "routed-model"}
 	ctx := iface.ContextWithModelOverride(iface.ContextWithWorkDir(context.Background(), t.TempDir()), params)
 
 	syncTool := NewDelegateTool("L2", time.Minute, resolver, nil, nil, WorkDirExplicitOrInherited)
@@ -134,10 +134,10 @@ type pinnedDispatchTarget struct {
 
 func (t *pinnedDispatchTarget) PinnedModelOverride() *iface.ModelOverrideParams { return t.pinned }
 
-// A target with its own model runs on it under any caller route, keeping only
-// the caller's task type; a target without one inherits the caller's route.
+// A target with its own model runs on it under any caller route.
+// A target without one inherits the caller's route.
 func TestDelegateRunsTargetOnItsOwnModel(t *testing.T) {
-	caller := &iface.ModelOverrideParams{ProviderID: "l1", ModelID: "l1-model", ReasoningEffort: "max", ThinkingEnabled: true, TaskType: "engineering"}
+	caller := &iface.ModelOverrideParams{ProviderID: "l1", ModelID: "l1-model", ReasoningEffort: "max", ThinkingEnabled: true}
 	ctx := iface.ContextWithModelOverride(iface.ContextWithWorkDir(context.Background(), t.TempDir()), caller)
 
 	pinned := &pinnedDispatchTarget{pinned: &iface.ModelOverrideParams{ProviderID: "team", ModelID: "team-model", ContextWindow: 4096}}
@@ -146,7 +146,7 @@ func TestDelegateRunsTargetOnItsOwnModel(t *testing.T) {
 		target *pinnedDispatchTarget
 		want   iface.ModelOverrideParams
 	}{
-		{pinned, iface.ModelOverrideParams{ProviderID: "team", ModelID: "team-model", ContextWindow: 4096, TaskType: "engineering"}},
+		{pinned, iface.ModelOverrideParams{ProviderID: "team", ModelID: "team-model", ContextWindow: 4096}},
 		{inheriting, *caller},
 	} {
 		target := tc.target

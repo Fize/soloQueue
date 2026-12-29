@@ -18,7 +18,7 @@ func TestStatsOverviewUsesRequestedTimezoneAndEnvelope(t *testing.T) {
 	database := openStatsTestDB(t)
 	insertStatsMetric(t, database, db.LLMCallMetric{
 		CallID: "call-1", TeamID: "team-a", Origin: "desktop", UsageType: "chat",
-		TaskType: "engineering", ProviderID: "provider-a", ModelID: "model-a",
+		ProviderID: "provider-a", ModelID: "model-a",
 		StartedAt:  time.Date(2026, 8, 11, 16, 29, 59, 0, time.UTC),
 		FinishedAt: time.Date(2026, 8, 11, 16, 30, 0, 0, time.UTC),
 		Status:     "success", DurationMS: 1000, PromptTokens: 100,
@@ -80,7 +80,7 @@ func TestStatsCoverageDistinguishesLegacyMissingAndReportedDetails(t *testing.T)
 	database := openStatsTestDB(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	insertStatsMetric(t, database, db.LLMCallMetric{
-		CallID: "call-known", Origin: "desktop", UsageType: "chat", TaskType: "engineering",
+		CallID: "call-known", Origin: "desktop", UsageType: "chat",
 		ProviderID: "provider-a", ModelID: "model-a", StartedAt: now, FinishedAt: now.Add(time.Second),
 		Status: "success", DurationMS: 1000, TotalTokens: 10, CacheDetailsReported: true,
 	})
@@ -108,7 +108,6 @@ func TestStatsCoverageDistinguishesLegacyMissingAndReportedDetails(t *testing.T)
 					TotalRows  int64              `json:"total_rows"`
 					LegacyRows int64              `json:"legacy_rows"`
 					Origin     statsCoverageCount `json:"origin"`
-					TaskType   statsCoverageCount `json:"task_type"`
 					Cache      statsCoverageCount `json:"cache_detail"`
 					Reasoning  statsCoverageCount `json:"reasoning_detail"`
 				} `json:"coverage"`
@@ -121,9 +120,6 @@ func TestStatsCoverageDistinguishesLegacyMissingAndReportedDetails(t *testing.T)
 	coverage := response.Data.Meta.Coverage
 	if coverage.TotalRows != 3 || coverage.LegacyRows != 1 || coverage.Origin.KnownRows != 1 || coverage.Origin.ApplicableRows != 2 {
 		t.Fatalf("coverage = %+v", coverage)
-	}
-	if coverage.TaskType.KnownRows != 1 || coverage.TaskType.ApplicableRows != 1 {
-		t.Fatalf("task coverage = %+v", coverage.TaskType)
 	}
 	if coverage.Cache.KnownRows != 1 || coverage.Cache.ApplicableRows != 2 || coverage.Reasoning.KnownRows != 0 {
 		t.Fatalf("provider coverage = cache %+v reasoning %+v", coverage.Cache, coverage.Reasoning)
@@ -139,7 +135,7 @@ func TestStatsEndpointsApplyFiltersAndPaginate(t *testing.T) {
 	for index, model := range []string{"model-a", "model-b"} {
 		insertStatsMetric(t, database, db.LLMCallMetric{
 			CallID: "call-" + model, TeamID: "team-a", Origin: "desktop", UsageType: "chat",
-			TaskType: "engineering", ProviderID: "provider-a", ModelID: model,
+			ProviderID: "provider-a", ModelID: model,
 			StartedAt:  now.Add(time.Duration(index) * time.Second),
 			FinishedAt: now.Add(time.Duration(index+1) * time.Second),
 			Status:     "success", DurationMS: 1000, TotalTokens: (index + 1) * 100,

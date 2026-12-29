@@ -13,11 +13,8 @@ export interface AgentInfo {
   engine?: string;
   group: string;
   is_leader: boolean;
-  task_type: string;
   thinking_enabled?: boolean;
   reasoning_effort?: string;
-  level_locked?: boolean;
-  last_level?: string;
   error_count: number;
   last_error: string;
   pending_delegations: number;
@@ -210,7 +207,6 @@ export interface SessionRuntimeState {
       dispatch_id?: string;
 	model_id?: string;
 	provider_id?: string;
-	task_type?: string;
   state: 'idle' | 'starting' | 'streaming' | 'delegating' | 'cancelling' | 'error';
   revision: number;
   ctxwin_used: number;

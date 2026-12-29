@@ -29,7 +29,6 @@ type statsQuery struct {
 	TeamID     string
 	Origin     string
 	UsageType  string
-	TaskType   string
 	ProviderID string
 	ModelID    string
 	Status     string
@@ -44,7 +43,6 @@ type statsCoverage struct {
 	TotalRows       int64              `json:"total_rows"`
 	LegacyRows      int64              `json:"legacy_rows"`
 	Origin          statsCoverageCount `json:"origin"`
-	TaskType        statsCoverageCount `json:"task_type"`
 	Status          statsCoverageCount `json:"status"`
 	Latency         statsCoverageCount `json:"latency"`
 	CacheDetail     statsCoverageCount `json:"cache_detail"`
@@ -127,7 +125,6 @@ type statsEvent struct {
 	TeamID                   *string   `json:"team_id"`
 	Origin                   *string   `json:"origin"`
 	UsageType                *string   `json:"usage_type"`
-	TaskType                 *string   `json:"task_type"`
 	ProviderID               *string   `json:"provider_id"`
 	ModelID                  *string   `json:"model_id"`
 	StartedAt                time.Time `json:"started_at"`
@@ -163,7 +160,6 @@ type statsFilters struct {
 	Teams      []statsFilterOption `json:"teams"`
 	Origins    []statsFilterOption `json:"origins"`
 	UsageTypes []statsFilterOption `json:"usage_types"`
-	TaskTypes  []statsFilterOption `json:"task_types"`
 	Providers  []statsFilterOption `json:"providers"`
 	Models     []statsFilterOption `json:"models"`
 	Statuses   []statsFilterOption `json:"statuses"`
@@ -214,7 +210,7 @@ func (m *Mux) handleGetStatsBreakdowns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dimension := r.URL.Query().Get("dimension")
-	if !containsString([]string{"usage_type", "model", "task_type", "origin", "team", "status"}, dimension) {
+	if !containsString([]string{"usage_type", "model", "origin", "team", "status"}, dimension) {
 		m.writeStatsError(w, http.StatusBadRequest, "invalid_dimension: dimension is required and must be supported")
 		return
 	}
@@ -322,7 +318,6 @@ func (m *Mux) handleGetStatsFilters(w http.ResponseWriter, r *http.Request) {
 		Teams:      statsOptions(rows, func(row db.LLMCallMetric) string { return teamDimension(row.TeamID) }),
 		Origins:    statsOptions(rows, func(row db.LLMCallMetric) string { return statsDimensionKey(row, "origin") }),
 		UsageTypes: statsOptions(rows, func(row db.LLMCallMetric) string { return statsDimensionKey(row, "usage_type") }),
-		TaskTypes:  statsOptions(rows, func(row db.LLMCallMetric) string { return statsDimensionKey(row, "task_type") }),
 		Providers:  statsOptions(rows, func(row db.LLMCallMetric) string { return row.ProviderID }),
 		Models:     statsOptions(rows, func(row db.LLMCallMetric) string { return modelDimension(row) }),
 		Statuses:   statsOptions(rows, func(row db.LLMCallMetric) string { return statsDimensionKey(row, "status") }),
@@ -388,7 +383,6 @@ func (m *Mux) parseStatsQuery(w http.ResponseWriter, r *http.Request, withRange 
 		TeamID:     r.URL.Query().Get("team_id"),
 		Origin:     r.URL.Query().Get("origin"),
 		UsageType:  r.URL.Query().Get("usage_type"),
-		TaskType:   r.URL.Query().Get("task_type"),
 		ProviderID: r.URL.Query().Get("provider_id"),
 		ModelID:    r.URL.Query().Get("model_id"),
 		Status:     r.URL.Query().Get("status"),
@@ -410,8 +404,7 @@ func (m *Mux) parseStatsQuery(w http.ResponseWriter, r *http.Request, withRange 
 		valid []string
 	}{
 		{"origin", query.Origin, []string{"desktop", "api", "qq", "wechat", "cron", "simulation", "system"}},
-		{"usage_type", query.UsageType, []string{"chat", "router", "compactor", "memory", "simulation"}},
-		{"task_type", query.TaskType, []string{"general", "engineering", "research"}},
+		{"usage_type", query.UsageType, []string{"chat", "compactor", "memory", "simulation"}},
 		{"status", query.Status, []string{"success", "error", "cancelled", "timeout"}},
 	}
 	for _, item := range validEnums {
@@ -490,9 +483,6 @@ func filterStatsRows(rows []db.LLMCallMetric, query statsQuery, from, to time.Ti
 			continue
 		}
 		if query.UsageType != "" && row.UsageType != query.UsageType {
-			continue
-		}
-		if query.TaskType != "" && row.TaskType != query.TaskType {
 			continue
 		}
 		if query.ProviderID != "" && row.ProviderID != query.ProviderID {
@@ -586,12 +576,6 @@ func buildStatsMeta(query statsQuery, bucketSize string, rows []db.LLMCallMetric
 		if row.ReasoningDetailsReported {
 			coverage.ReasoningDetail.KnownRows++
 		}
-		if isTaskTypeApplicable(row) {
-			coverage.TaskType.ApplicableRows++
-			if isKnownTaskType(row.TaskType) {
-				coverage.TaskType.KnownRows++
-			}
-		}
 	}
 	return statsMeta{
 		GeneratedAt: time.Now().UTC(), DataFrom: query.From, DataTo: query.To,
@@ -606,17 +590,6 @@ func isKnownOrigin(value string) bool {
 
 func isKnownStatus(value string) bool {
 	return containsString([]string{"success", "error", "cancelled", "timeout"}, value)
-}
-
-func isKnownTaskType(value string) bool {
-	return containsString([]string{"general", "engineering", "research"}, value)
-}
-
-func isTaskTypeApplicable(row db.LLMCallMetric) bool {
-	if row.Legacy || row.UsageType != "chat" {
-		return false
-	}
-	return containsString([]string{"desktop", "api", "qq", "wechat", "cron"}, row.Origin)
 }
 
 func statsBucketSize(period time.Duration) string {
@@ -729,15 +702,11 @@ func buildStatsInsights(current, previous statsMetrics) []statsInsight {
 func statsDimensionKey(row db.LLMCallMetric, dimension string) string {
 	switch dimension {
 	case "usage_type":
-		if containsString([]string{"chat", "router", "compactor", "memory", "simulation"}, row.UsageType) {
+		if containsString([]string{"chat", "compactor", "memory", "simulation"}, row.UsageType) {
 			return row.UsageType
 		}
 	case "model":
 		return modelDimension(row)
-	case "task_type":
-		if isKnownTaskType(row.TaskType) {
-			return row.TaskType
-		}
 	case "origin":
 		if isKnownOrigin(row.Origin) {
 			return row.Origin
@@ -803,8 +772,8 @@ func statsEventFromMetric(row db.LLMCallMetric) statsEvent {
 		CallID: row.CallID, RequestID: optionalString(row.RequestID), SessionID: optionalString(row.SessionID),
 		RunID: optionalString(row.RunID), AgentID: optionalString(row.AgentID), TeamID: optionalString(row.TeamID),
 		Origin: optionalKnownString(row.Origin, isKnownOrigin), UsageType: optionalKnownString(row.UsageType, func(value string) bool {
-			return containsString([]string{"chat", "router", "compactor", "memory", "simulation"}, value)
-		}), TaskType: optionalKnownString(row.TaskType, isKnownTaskType),
+			return containsString([]string{"chat", "compactor", "memory", "simulation"}, value)
+		}),
 		ProviderID: optionalString(row.ProviderID), ModelID: optionalString(row.ModelID), StartedAt: row.StartedAt, FinishedAt: row.FinishedAt,
 		Status: optionalKnownString(row.Status, isKnownStatus), FinishReason: optionalString(row.FinishReason), ErrorCode: optionalString(row.ErrorCode),
 		DurationMS: duration, PromptTokens: row.PromptTokens,

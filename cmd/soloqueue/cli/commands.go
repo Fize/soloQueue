@@ -125,7 +125,6 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 			mgr.SetRunWatch(rt.RunWatch)
 			mgr.SetAgentRegistry(rt.AgentRegistry)
 			session.Version = version
-			mgr.SetRouter(session.BuildRouterFunc(rt))
 			mgr.SetModelLookup(session.ModelLookupForStack(rt))
 			mgr.SetDefaultModelLookup(session.DefaultModelLookupForStack(rt))
 			mgr.SetMemoryHook(session.BuildMemoryHook(rt))
@@ -296,7 +295,6 @@ func serveCmd(use, version string, frontendMode server.FrontendMode) *cobra.Comm
 				server.WithPreviews(previews),
 				server.WithHarnesses(rt.Harnesses.Procs),
 				server.WithEmbeddingManager(rt.Embedding),
-				server.WithClassifierManager(rt.Classifier),
 				server.WithPersonaRefresh(mgr.ReflectNow),
 				server.WithProfileEvidence(server.ProfileEvidenceFromEngine(func() *engine.Engine { return rt.MemoryEngine })),
 				server.WithProfileLLM(func(ctx context.Context, system, user string) (string, error) {

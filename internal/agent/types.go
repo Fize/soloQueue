@@ -115,7 +115,7 @@ const DefaultMaxConsecutiveFailures = 3
 // DefaultCircuitBreakerResetTimeout: cooldown before allowing a recovery probe.
 const DefaultCircuitBreakerResetTimeout = time.Minute
 
-// ModelParams captures per-ask model overrides set by the Router.
+// ModelParams captures per-ask model overrides.
 // Auto-cleared when the ask completes.
 type ModelParams struct {
 	ProviderID string // empty = use agent default; reserved for multi-provider
@@ -125,7 +125,6 @@ type ModelParams struct {
 	ReasoningEffort string // "high" | "max" | ""
 	ThinkingType    string // "enabled" (DeepSeek) | "adaptive" (MiniMax M3)
 
-	TaskType      string
 	ContextWindow int  // 0 = don't change
 	Vision        bool // drop image content when false
 }
@@ -141,7 +140,6 @@ func (m *ModelParams) ToIFaceOverride() *iface.ModelOverrideParams {
 		ThinkingEnabled: m.ThinkingEnabled,
 		ReasoningEffort: m.ReasoningEffort,
 		ThinkingType:    m.ThinkingType,
-		TaskType:        m.TaskType,
 		ContextWindow:   m.ContextWindow,
 		Vision:          m.Vision,
 	}

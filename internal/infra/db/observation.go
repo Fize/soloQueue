@@ -7,7 +7,7 @@ import (
 
 // ObservationCalls uses the request identity rather than scanning all historical metrics.
 func (d *DB) ObservationCalls(ctx context.Context, sessionID, requestID string) ([]LLMCallMetric, error) {
-	rows, e := d.QueryContext(ctx, `SELECT call_id,run_id,agent_id,provider_id,model_id,usage_type,status,started_at,finished_at,duration_ms,retry_count,prompt_tokens,completion_tokens,total_tokens,attempt_count,attempts_reported,ttft_ms,gen_ms FROM llm_call_metrics WHERE session_id=? AND request_id=? ORDER BY started_at,call_id`, sessionID, requestID)
+	rows, e := d.QueryContext(ctx, `SELECT call_id,run_id,agent_id,provider_id,model_id,usage_type,status,started_at,finished_at,duration_ms,retry_count,prompt_tokens,completion_tokens,total_tokens,attempt_count,attempts_reported,ttft_ms,gen_ms FROM llm_call_metrics WHERE session_id=? AND request_id=? AND usage_type <> 'router' ORDER BY started_at,call_id`, sessionID, requestID)
 	if e != nil {
 		return nil, e
 	}

@@ -34,4 +34,4 @@ docker-build: ## Build the container image for the host architecture
 
 
 clean: ## Remove generated binaries and embedded frontend bundles
-	rm -rf soloqueue soloqueue.exe soloqueue-embedding soloqueue-embedding.exe soloqueue-decide soloqueue-decide.exe web/dist status-ui/dist internal/assets/dist/web internal/assets/dist/status
+	rm -rf soloqueue soloqueue.exe soloqueue-embedding soloqueue-embedding.exe web/dist status-ui/dist internal/assets/dist/web internal/assets/dist/status

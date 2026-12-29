@@ -29,13 +29,14 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"github.com/xiaobaitu/soloqueue/internal/storage"
 	"io/fs"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/xiaobaitu/soloqueue/internal/storage"
 
 	_ "net/http/pprof"
 
@@ -56,7 +57,6 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/llm/chatgpt"
 	"github.com/xiaobaitu/soloqueue/internal/memory/engine"
 	"github.com/xiaobaitu/soloqueue/internal/preview"
-	"github.com/xiaobaitu/soloqueue/internal/router/laya"
 	"github.com/xiaobaitu/soloqueue/internal/session"
 	"github.com/xiaobaitu/soloqueue/internal/team/store"
 	"github.com/xiaobaitu/soloqueue/internal/transcript"
@@ -70,7 +70,6 @@ type Mux struct {
 	storage           *storage.Manager
 	storageMu         sync.Mutex
 	embedding         *engine.VectorManager
-	classifier        *laya.Manager
 	log               *logger.Logger
 	mux               chi.Router
 	workDir           string
@@ -242,17 +241,12 @@ func WithL2SessionStore(store *session.L2SessionStore) MuxOption {
 	return func(m *Mux) { m.l2Store = store }
 }
 
-// WithClassifierManager exposes the local task classifier's lifecycle status and actions.
-func WithClassifierManager(manager *laya.Manager) MuxOption {
-	return func(m *Mux) { m.classifier = manager }
-}
-
 // WithEmbeddingManager exposes local lifecycle status and actions.
 func WithEmbeddingManager(manager *engine.VectorManager) MuxOption {
 	return func(m *Mux) { m.embedding = manager }
 }
 
-// WithSharedDB sets the SQLite DB for token and router stats.
+// WithSharedDB sets the SQLite DB for token usage stats.
 func WithSharedDB(db *db.DB) MuxOption {
 	return func(m *Mux) { m.sharedDB = db }
 }
@@ -549,13 +543,6 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 			r.Put("/", m.handleUpdateLSPMCPConfig)
 		})
 
-		r.Route("/classifier", func(r chi.Router) {
-			r.Get("/", m.handleGetClassifierConfig)
-			r.Put("/", m.handleUpdateClassifierConfig)
-			r.Get("/status", m.handleClassifierStatus)
-			r.Post("/actions", m.handleClassifierAction)
-		})
-
 		r.Route("/embedding", func(r chi.Router) {
 			r.Get("/", m.handleGetEmbeddingConfig)
 			r.Put("/", m.handleUpdateEmbeddingConfig)
@@ -627,8 +614,6 @@ func NewMux(workDir string, log *logger.Logger, opts ...MuxOption) *Mux {
 	// Stats routes
 	r.Route("/api/stats", func(r chi.Router) {
 		r.Get("/tokens", m.handleGetTokenStats)
-		r.Get("/router", m.handleGetRouterStats)
-		r.Get("/classifier", m.handleGetClassifierStats)
 		r.Get("/teams", m.handleGetTeams)
 		r.Get("/overview", m.handleGetStatsOverview)
 		r.Get("/breakdowns", m.handleGetStatsBreakdowns)

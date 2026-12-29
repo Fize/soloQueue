@@ -76,7 +76,6 @@ type ModelOverrideParams struct {
 	ThinkingEnabled bool   // enable thinking/reasoning mode
 	ReasoningEffort string // "high" | "max" | ""
 	ThinkingType    string // thinking.type value: "enabled" (DeepSeek) or "adaptive" (MiniMax etc.)
-	TaskType        string // task type: general, engineering, or research
 	ContextWindow   int    // model context window capacity (tokens); 0 = unchanged
 	Vision          bool   // model supports multimodal image_url content parts
 }
@@ -109,7 +108,7 @@ type ModelPinner interface {
 // target with its own model replaces the caller's model override, so a team
 // leader keeps its configured model under any L1 model choice, and a member
 // with its own model keeps it under its leader's. A target without one inherits
-// the caller's override unchanged. The caller's task type is kept either way.
+// the caller's override unchanged.
 func ContextForDelegateTarget(ctx context.Context, target any) context.Context {
 	pinner, ok := target.(ModelPinner)
 	if !ok {
@@ -120,9 +119,6 @@ func ContextForDelegateTarget(ctx context.Context, target any) context.Context {
 		return ctx
 	}
 	next := *pinned
-	if inherited := ModelOverrideFromContext(ctx); inherited != nil {
-		next.TaskType = inherited.TaskType
-	}
 	return ContextWithModelOverride(ctx, &next)
 }
 

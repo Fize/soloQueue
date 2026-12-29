@@ -54,7 +54,7 @@ SoloQueue listens on `127.0.0.1` by default. Its tools inherit the system permis
 - [Getting Started](docs/getting-started.md)
 - [Reference](docs/reference.md)
 - [Architecture](docs/architecture.md)
-- [Task Routing](docs/routing.md)
+- [Model selection](docs/routing.md)
 - [Agent Execution](docs/agent.md)
 - [Context and Memory](docs/context-and-memory.md)
 

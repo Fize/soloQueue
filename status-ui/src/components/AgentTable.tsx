@@ -13,8 +13,6 @@ interface AgentInfo {
   provider_id: string
   group: string
   is_leader: boolean
-  task_type: string
-  last_level?: string
   error_count: number
   last_error: string
   iteration?: number
@@ -136,23 +134,6 @@ export function AgentTable({ agents, supervisors, isConnected, onSelectAgent, t 
           <span style={{ color: 'var(--color-foreground)' }}>{agent.model_id}</span>
         )}
       </td>
-      <td className="px-4 sm:px-6 py-3 whitespace-nowrap">
-        <span
-          className="px-2 py-0.5 rounded text-xs font-mono"
-          style={{
-            backgroundColor: 'var(--color-surface-secondary)',
-            color: 'var(--color-foreground)',
-          }}
-          title={agent.last_level ? t('table.cols.lastLevel', { level: agent.last_level }) : undefined}
-        >
-          {agent.task_type}
-          {agent.last_level && (
-            <span className="ml-1 opacity-50" title={t('table.cols.lastLevel', { level: agent.last_level })}>
-              (prev: {agent.last_level})
-            </span>
-          )}
-        </span>
-      </td>
       <td className="px-4 sm:px-6 py-3 whitespace-nowrap hidden md:table-cell">
         <span className="text-xs font-mono" style={{ color: 'var(--color-muted-foreground)' }}>
           {agent.iteration ?? 0}
@@ -244,12 +225,6 @@ export function AgentTable({ agents, supervisors, isConnected, onSelectAgent, t 
                   {t('table.cols.model')}
                 </th>
                 <th
-                  className="px-4 sm:px-6 py-3 text-xs font-semibold uppercase tracking-wider whitespace-nowrap"
-                  style={{ color: 'var(--color-muted-foreground)' }}
-                >
-                  {t('table.cols.taskType')}
-                </th>
-                <th
                   className="px-4 sm:px-6 py-3 text-xs font-semibold uppercase tracking-wider whitespace-nowrap hidden md:table-cell"
                   style={{ color: 'var(--color-muted-foreground)' }}
                 >
@@ -270,7 +245,7 @@ export function AgentTable({ agents, supervisors, isConnected, onSelectAgent, t 
                   {groupedAgents.length > 1 && (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={6}
                         className="px-4 sm:px-6 py-2 text-[11px] font-semibold uppercase tracking-wider"
                         style={{
                           backgroundColor: 'var(--color-surface-secondary)',

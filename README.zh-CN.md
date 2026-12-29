@@ -54,7 +54,7 @@ SoloQueue 默认仅监听 `127.0.0.1`。工具会继承 SoloQueue 进程的系�
 - [快速入门](docs/zh/getting-started.md)
 - [参考手册](docs/zh/reference.md)
 - [架构](docs/zh/architecture.md)
-- [任务路由](docs/zh/routing.md)
+- [模型选择](docs/zh/routing.md)
 - [Agent 执行](docs/zh/agent.md)
 - [上下文与记忆](docs/zh/context-and-memory.md)
 

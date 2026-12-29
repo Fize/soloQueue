@@ -230,3 +230,17 @@ func TestResolveSelectedRoute(t *testing.T) {
 		}
 	}
 }
+
+func TestOldClassifierSettingIsIgnoredOnSave(t *testing.T) {
+	var st Settings
+	if err := yaml.Unmarshal([]byte("classifier:\n  engine: laya\nembedding:\n  provider: onnx\n"), &st); err != nil {
+		t.Fatal(err)
+	}
+	out, err := st.MarshalYAMLWithComments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "classifier:") || !strings.Contains(string(out), "provider: onnx") {
+		t.Fatal("expected only the embedding provider to survive the settings round trip")
+	}
+}

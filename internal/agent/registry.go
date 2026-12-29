@@ -439,7 +439,6 @@ func (la *LocatableAdapter) SetModelOverride(params *iface.ModelOverrideParams) 
 		ThinkingEnabled: params.ThinkingEnabled,
 		ReasoningEffort: params.ReasoningEffort,
 		ThinkingType:    params.ThinkingType,
-		TaskType:        params.TaskType,
 		ContextWindow:   params.ContextWindow,
 		Vision:          params.Vision,
 	})

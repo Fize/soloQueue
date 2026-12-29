@@ -80,7 +80,7 @@ The Core has no built-in authentication. Do not expose it directly to the public
 Open **Skills** in the Web Console to inspect installed skills. SoloQueue loads global skills from `${SOLOQUEUE_WORK_DIR:-$HOME/.soloqueue}/skills/` and compatible project skills from `<project>/.claude/skills/`. Skill installation and updates are not available in the Web Console; see the [Reference Manual](reference.md) for the ClawHub workflow.
 
 ### 1. Model Provider Setup
-Use **Settings → Models** in the Web Console to configure a provider, API key, model, and task routes. The default configuration uses DeepSeek and reads its key from `DEEPSEEK_API_KEY`. Route values use `provider:model` format.
+Use **Settings → Models** in the Web Console to configure a provider, API key, model, and model preferences. The default configuration uses DeepSeek and reads its key from `DEEPSEEK_API_KEY`. Route values use `provider:model` format.
 
 ### 2. Registering a Project
 Open **Settings → Projects**, add a repository using its absolute filesystem path, and assign a short name. The selected path becomes the project's default working directory; it is not a security sandbox.

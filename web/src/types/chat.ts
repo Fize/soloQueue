@@ -206,7 +206,6 @@ export interface SessionUsageTotals {
 export interface ChatRouteInfo {
   requestId: string;
   sessionId: string;
-  taskLevel: string;
   modelId: string;
   providerId?: string;
   agentInstanceId?: string;

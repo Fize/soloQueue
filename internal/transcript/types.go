@@ -144,7 +144,6 @@ type Frame struct {
 	Metrics *Metrics `json:"metrics,omitempty"`
 
 	// Request lifecycle payload.
-	TaskType        string `json:"task_type,omitempty"`
 	ModelID         string `json:"model_id,omitempty"`
 	ProviderID      string `json:"provider_id,omitempty"`
 	AgentInstanceID string `json:"agent_instance_id,omitempty"`
@@ -196,7 +195,6 @@ type RequestState struct {
 	RequestID       string   `json:"request_id"`
 	RequestIDs      []string `json:"request_ids,omitempty"`
 	Origin          string   `json:"origin,omitempty"`
-	TaskType        string   `json:"task_type,omitempty"`
 	ModelID         string   `json:"model_id,omitempty"`
 	ProviderID      string   `json:"provider_id,omitempty"`
 	AgentInstanceID string   `json:"agent_instance_id,omitempty"`

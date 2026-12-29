@@ -1,6 +1,5 @@
 package session
 
-import "github.com/xiaobaitu/soloqueue/internal/testfixtures"
 import (
 	"context"
 	"encoding/json"
@@ -28,6 +27,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/memory/timeline"
 	"github.com/xiaobaitu/soloqueue/internal/runwatch"
 	"github.com/xiaobaitu/soloqueue/internal/slashcmd"
+	"github.com/xiaobaitu/soloqueue/internal/testfixtures"
 	"github.com/xiaobaitu/soloqueue/internal/transcript"
 )
 
@@ -724,21 +724,11 @@ func TestSession_AskStream_ForegroundWatchdogAndDeadlinePreserveCompletedToolHis
 		})
 	}
 }
-func TestSession_AskStream_IgnoresRouterContextWindow(t *testing.T) {
+func TestSession_AskStream_ResizesContextWindow_Default(t *testing.T) {
 	fake := &agenttest.FakeLLM{StreamDeltas: [][]string{{"ok"}}}
 	a := startAgent(t, fake)
 	cw := ctxwin.NewContextWindow(1048576, 2000, 0, ctxwin.NewTokenizer())
 	s := NewSession("s1", "t1", a, cw, nil, nil)
-
-	// Task routing labels the turn; it must not change the context window.
-	s.Router = func(ctx context.Context, prompt string, priorLevel string, history []ctxwin.PayloadMessage) (RouteResult, error) {
-		return RouteResult{Level: "engineering"}, nil
-	}
-
-	_, max, _ := cw.TokenUsage()
-	if max != 1048576 {
-		t.Fatalf("initial maxTokens = %d, want %d", max, 1048576)
-	}
 
 	ch, err := s.AskStream(context.Background(), "hi")
 	if err != nil {
@@ -747,31 +737,9 @@ func TestSession_AskStream_IgnoresRouterContextWindow(t *testing.T) {
 	for range ch {
 	}
 
-	_, max, _ = cw.TokenUsage()
-	if max != 1048576 {
-		t.Errorf("after AskStream maxTokens = %d, want 1048576 (router must not resize)", max)
-	}
-}
-
-func TestSession_AskStream_ResizesContextWindow_DefaultWithoutRouter(t *testing.T) {
-	fake := &agenttest.FakeLLM{StreamDeltas: [][]string{{"ok"}}}
-	a := startAgent(t, fake)
-	cw := ctxwin.NewContextWindow(1048576, 2000, 0, ctxwin.NewTokenizer())
-	s := NewSession("s1", "t1", a, cw, nil, nil)
-
-	// No router set
-
-	ch, err := s.AskStream(context.Background(), "hi")
-	if err != nil {
-		t.Fatalf("AskStream: %v", err)
-	}
-	for range ch {
-	}
-
-	// Without router, CW should remain at default (agent's Def.ContextWindow)
 	_, max, _ := cw.TokenUsage()
 	if max != 1048576 {
-		t.Errorf("without router maxTokens = %d, want 1048576", max)
+		t.Errorf("maxTokens = %d, want 1048576", max)
 	}
 }
 
@@ -1148,9 +1116,6 @@ func TestRequestRouteFramesStayExactAcrossAsyncYield(t *testing.T) {
 	a := agent.NewAgent(agent.Definition{ID: "leader", ModelID: "default", ProviderID: "default-provider"}, &agenttest.FakeLLM{}, nil)
 	s := NewSession("route-yield", "team", a, ctxwin.NewContextWindow(10000, 1000, 0, ctxwin.NewTokenizer()), nil, nil)
 	s.SetTranscriptRegistry(transcript.NewRegistry(transcript.Config{Grace: time.Hour}))
-	s.Router = func(_ context.Context, prompt, _ string, _ []ctxwin.PayloadMessage) (RouteResult, error) {
-		return RouteResult{Level: "level-" + prompt}, nil
-	}
 	var sourcesMu sync.Mutex
 	var sources []chan agent.AgentEvent
 	s.askStreamHistory = func(context.Context, *ctxwin.ContextWindow, string) (<-chan agent.AgentEvent, error) {
@@ -1190,7 +1155,7 @@ func TestRequestRouteFramesStayExactAcrossAsyncYield(t *testing.T) {
 		t.Fatal("async yield did not release Session flight")
 	}
 
-	second, err := s.AskStream(telemetry.WithTelemetryMetadata(context.Background(), telemetry.Metadata{RequestID: "second-req"}), "second")
+	second, err := s.AskStreamWithModel(telemetry.WithTelemetryMetadata(context.Background(), telemetry.Metadata{RequestID: "second-req"}), "second", &iface.ModelOverrideParams{ModelID: "second-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1199,7 +1164,7 @@ func TestRequestRouteFramesStayExactAcrossAsyncYield(t *testing.T) {
 	if !ok1 || !ok2 {
 		t.Fatalf("missing route frames: first=%v second=%v", ok1, ok2)
 	}
-	if firstRoute.TaskType != "level-first" || secondRoute.TaskType != "level-second" {
+	if firstRoute.ModelID != "default" || secondRoute.ModelID != "second-model" {
 		t.Fatalf("routes crossed async yield: first=%+v second=%+v", firstRoute, secondRoute)
 	}
 	if secondRoute.Seq <= firstRoute.Seq {
@@ -1385,9 +1350,6 @@ func TestRebuiltGenerationUsesDefinitionModel(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = fresh.Stop(time.Second) })
 	s := NewSession("route-rebuild", "team", old, ctxwin.NewContextWindow(10000, 1000, 0, ctxwin.NewTokenizer()), nil, nil)
-	s.Router = func(context.Context, string, string, []ctxwin.PayloadMessage) (RouteResult, error) {
-		return RouteResult{Level: "engineering"}, nil
-	}
 	s.SetAgentRebuilder(func(context.Context) (*agent.Agent, error) { return fresh, nil })
 	stream, err := s.AskStream(context.Background(), "repair")
 	if err != nil {
@@ -1720,61 +1682,6 @@ func TestSession_CancelCurrent_SourceCancelErrorIsSilent(t *testing.T) {
 		if errorEvent, ok := event.(agent.ErrorEvent); ok {
 			t.Fatalf("explicit cancellation emitted terminal error: %v", errorEvent.Err)
 		}
-	}
-}
-
-func TestSession_CancelCurrent_CancelsRouterRequest(t *testing.T) {
-	fake := &agenttest.FakeLLM{Responses: []string{"response after router cancel"}}
-	a := startAgent(t, fake)
-	s := NewSession("s1", "t1", a, ctxwin.NewContextWindow(1048576, 2000, 0, ctxwin.NewTokenizer()), nil, nil)
-	routerStarted := make(chan struct{})
-	routerCalls := 0
-	s.Router = func(ctx context.Context, _ string, _ string, _ []ctxwin.PayloadMessage) (RouteResult, error) {
-		routerCalls++
-		if routerCalls == 1 {
-			close(routerStarted)
-			<-ctx.Done()
-			return RouteResult{}, ctx.Err()
-		}
-		return RouteResult{Level: "L2"}, nil
-	}
-
-	type streamResult struct {
-		ch  <-chan iface.AgentEvent
-		err error
-	}
-	firstResult := make(chan streamResult, 1)
-	go func() {
-		ch, err := s.AskStream(context.Background(), "cancel during routing")
-		firstResult <- streamResult{ch: ch, err: err}
-	}()
-
-	select {
-	case <-routerStarted:
-	case <-time.After(time.Second):
-		t.Fatal("router request did not start")
-	}
-	if err := s.CancelCurrent("stop router"); err != nil {
-		t.Fatalf("CancelCurrent: %v", err)
-	}
-	first := <-firstResult
-	if first.ch != nil {
-		for range first.ch {
-		}
-	}
-
-	second, err := s.AskStream(context.Background(), "route again")
-	if err != nil {
-		t.Fatalf("AskStream after router cancel: %v", err)
-	}
-	gotDone := false
-	for ev := range second {
-		if _, ok := ev.(agent.DoneEvent); ok {
-			gotDone = true
-		}
-	}
-	if !gotDone {
-		t.Fatal("AskStream after router cancel completed without DoneEvent")
 	}
 }
 
@@ -2126,8 +2033,6 @@ func TestSession_AskStream_CloseTurnDoneIdempotent(t *testing.T) {
 		t.Error("delegationPending should be false after closeTurnDone")
 	}
 }
-
-// ─── Level lock helpers ─────────────────────────────────────────────────
 
 // startTimelineSession builds a session whose CW push hook writes to a real
 // timeline (mirroring the production builder wiring), returning the session
@@ -2600,7 +2505,6 @@ func TestSessionAskIsolatedWithModelUsesAndClearsOverride(t *testing.T) {
 	ch, err := s.AskIsolatedWithModel(context.Background(), "run task", &iface.ModelOverrideParams{
 		ProviderID: "scheduled-provider",
 		ModelID:    "scheduled-model",
-		TaskType:   "engineering",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -2629,7 +2533,6 @@ func TestSessionAskStreamWithModelUsesAndClearsOverride(t *testing.T) {
 	ch, err := s.AskStreamWithModel(context.Background(), "run task", &iface.ModelOverrideParams{
 		ProviderID: "stream-provider",
 		ModelID:    "stream-model",
-		TaskType:   "general",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -2925,7 +2828,7 @@ func TestSyntheticSummaryExcludedFromMemoryAndActivity(t *testing.T) {
 	}
 	for _, msg := range filterPayloadSince(payload, time.Time{}) {
 		if msg.IsSummary {
-			t.Fatal("summary was retained in memory/router input")
+			t.Fatal("summary was retained in memory input")
 		}
 	}
 }

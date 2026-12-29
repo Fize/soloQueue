@@ -14,7 +14,6 @@ const (
 
 const (
 	UsageChat      = "chat"
-	UsageRouter    = "router"
 	UsageCompactor = "compactor"
 	UsageMemory    = "memory"
 )
@@ -42,7 +41,6 @@ type Metadata struct {
 	TeamID           string
 	Origin           string
 	UsageType        string
-	TaskType         string
 	SegmentID        string
 	OnUsage          func(Usage)
 }
@@ -107,9 +105,6 @@ func WithMetadata(ctx context.Context, metadata Metadata) context.Context {
 	}
 	if metadata.UsageType != "" {
 		current.UsageType = metadata.UsageType
-	}
-	if metadata.TaskType != "" {
-		current.TaskType = metadata.TaskType
 	}
 	if metadata.SegmentID != "" {
 		current.SegmentID = metadata.SegmentID

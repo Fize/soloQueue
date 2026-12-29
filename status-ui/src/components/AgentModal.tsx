@@ -34,8 +34,6 @@ interface AgentInfo {
   provider_id: string
   group: string
   is_leader: boolean
-  task_type: string
-  last_level?: string
   error_count: number
   last_error: string
   iteration?: number
@@ -164,7 +162,7 @@ export function AgentModal({ agent, stream, onClose, t }: AgentModalProps) {
 
         {/* Agent info grid */}
         <div
-          className="px-5 py-4 grid grid-cols-2 sm:grid-cols-4 gap-4 border-b shrink-0"
+          className="px-5 py-4 grid grid-cols-2 sm:grid-cols-3 gap-4 border-b shrink-0"
           style={{ borderColor: 'var(--color-border)' }}
         >
           <div className="flex flex-col gap-0.5">
@@ -188,21 +186,6 @@ export function AgentModal({ agent, stream, onClose, t }: AgentModalProps) {
             </span>
             <span className="text-sm font-mono" style={{ color: 'var(--color-foreground)' }}>
               {agent.group || 'Global'}
-            </span>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[11px] font-medium" style={{ color: 'var(--color-muted-foreground)' }}>
-              {t('modal.level')}
-            </span>
-            <span
-              className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono w-fit"
-              style={{
-                backgroundColor: 'var(--color-surface-secondary)',
-                color: 'var(--color-foreground)',
-              }}
-              title={agent.last_level ? t('modal.lastLevel', { level: agent.last_level }) : undefined}
-            >
-              {agent.task_type}
             </span>
           </div>
         </div>

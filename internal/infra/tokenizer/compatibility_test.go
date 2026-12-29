@@ -14,7 +14,6 @@ func TestModelTokenizationCompatibility(t *testing.T) {
 		inputs    []string
 		want      [][]int
 	}{
-		{"laya", "SOLOQUEUE_TEST_LAYA_TOKENIZER", []string{"Hello", "  <mask>", "query: hello  world", "😀 café e\u0301"}, [][]int{{25957}, {4}, {8164, 235292, 25612, 235248, 2134}, {79937, 18688, 526, 236703}}},
 		{"embedding", "SOLOQUEUE_TEST_EMBEDDING_TOKENIZER", []string{"Hello", "  <mask>", "query: hello  world", "😀 café e\u0301"}, [][]int{{35378}, {6, 250001}, {41, 1294, 12, 33600, 31, 8999}, {21119, 26216, 393}}},
 	}
 	for _, tc := range tests {

@@ -35,7 +35,6 @@ type ActiveRequest struct {
 	AgentInstanceID    string
 	ModelID            string
 	ProviderID         string
-	TaskType           string
 	OwnerClientID      string
 	State              RequestState
 	StartedAt          time.Time
@@ -445,7 +444,7 @@ func (r *ActiveRequestRegistry) SetRoute(requestID, agentInstanceID string) erro
 }
 
 // SetRouteMetadata records the immutable route selected for one request.
-func (r *ActiveRequestRegistry) SetRouteMetadata(requestID, modelID, providerID, taskType, agentInstanceID string) error {
+func (r *ActiveRequestRegistry) SetRouteMetadata(requestID, modelID, providerID, agentInstanceID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	req, ok := r.byRequest[requestID]
@@ -454,7 +453,6 @@ func (r *ActiveRequestRegistry) SetRouteMetadata(requestID, modelID, providerID,
 	}
 	req.ModelID = modelID
 	req.ProviderID = providerID
-	req.TaskType = taskType
 	req.AgentInstanceID = agentInstanceID
 	if req.State == RequestStateStarting {
 		req.State = RequestStateStreaming
@@ -617,7 +615,6 @@ func (r *ActiveRequestRegistry) snapshot(req *ActiveRequest) ActiveRequest {
 		AgentInstanceID: req.AgentInstanceID,
 		ModelID:         req.ModelID,
 		ProviderID:      req.ProviderID,
-		TaskType:        req.TaskType,
 		OwnerClientID:   req.OwnerClientID,
 		State:           req.State,
 		StartedAt:       req.StartedAt,
