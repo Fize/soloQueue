@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { ChatMessage } from '@/types'
 import {
@@ -15,6 +15,14 @@ function toolSegment(over: Partial<ToolSegment> = {}): ToolSegment {
 }
 
 describe('ToolCallSegment tool sources', () => {
+  it('shows both the Bash exit error and the command output', () => {
+    const error = 'command exited with code 7'
+    const result = '{"exit_code":7,"stdout":"out","stderr":"err","truncated":false}'
+    render(<ToolCallSegment segment={toolSegment({ error, result })} />)
+    fireEvent.click(screen.getByText('Bash'))
+    expect(screen.getByText(/command exited with code 7/)).toHaveTextContent(result)
+  })
+
   it('marks lsp calls with the LSP identity', () => {
     const { container } = render(
       <ToolCallSegment segment={toolSegment({ name: 'lsp__hover', args: '{"file":"/a/b.ts"}' })} />

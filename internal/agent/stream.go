@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -1251,10 +1252,14 @@ func (a *Agent) execToolStream(ctx context.Context, iter int, tc llm.ToolCall, o
 			"timeout", isToolTimeout,
 		)
 		var errResult string
+		var exitErr *tools.ShellExitError
 		if isToolTimeout {
 			cause := &runwatch.Cause{Code: runwatch.CodeToolStalled, OperationID: tc.ID}
 			err = cause
 			errResult = fmt.Sprintf("error: tool timeout after %s (%s)", timeoutDur, cause.Error())
+		} else if result != "" && errors.As(err, &exitErr) {
+			// Preserve the command output for the model and report failure via the event.
+			errResult = result
 		} else {
 			errResult = "error: " + err.Error()
 		}

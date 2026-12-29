@@ -41,8 +41,8 @@ func TestShell_NonZeroExit(t *testing.T) {
 	tool := mkShellTool(t, 1<<20)
 	raw, _ := json.Marshal(shellExecArgs{Command: "exit 7"})
 	out, err := tool.Execute(context.Background(), string(raw))
-	if err != nil {
-		t.Fatalf("Execute: %v", err)
+	if e, ok := err.(*ShellExitError); !ok || e.ExitCode != 7 {
+		t.Fatalf("expected ShellExitError with code 7, got %v", err)
 	}
 	var r shellExecResult
 	_ = json.Unmarshal([]byte(out), &r)

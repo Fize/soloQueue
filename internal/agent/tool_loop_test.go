@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -454,5 +455,45 @@ func newBlockingTool() *blockingTool {
 	return &blockingTool{
 		started: make(chan struct{}),
 		ch:      make(chan struct{}),
+	}
+}
+
+func TestAgent_BashExitPreservesOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell redirection")
+	}
+	var content string
+	fake := &agenttest.FakeLLM{
+		ToolCallsByTurn: [][]llm.ToolCall{{{
+			ID: "c1", Function: llm.FunctionCall{Name: "Bash", Arguments: `{"command":"echo out; echo err >&2; exit 7"}`},
+		}}},
+		Responses: []string{"recovered"},
+		Hook: func(req LLMRequest) {
+			if n := len(req.Messages); n > 0 && req.Messages[n-1].Role == "tool" {
+				content = req.Messages[n-1].Content
+			}
+		},
+	}
+	a := startedAgentWithTools(t, fake, tools.BuildBase(tools.DefaultConfig())...)
+	events, err := a.AskStream(context.Background(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var done ToolExecDoneEvent
+	var reply string
+	for event := range events {
+		switch e := event.(type) {
+		case ToolExecDoneEvent:
+			done = e
+		case DoneEvent:
+			reply = e.Content
+		}
+	}
+	var exitErr *tools.ShellExitError
+	if !errors.As(done.Err, &exitErr) || exitErr.ExitCode != 7 || done.Result != content {
+		t.Fatalf("completion=%+v model content=%q", done, content)
+	}
+	if reply != "recovered" || content != `{"exit_code":7,"stdout":"out\n","stderr":"err\n","truncated":false}` {
+		t.Fatalf("reply=%q content=%q", reply, content)
 	}
 }

@@ -143,7 +143,9 @@ export function ToolCallSegment({
                   segment.error ? 'bg-destructive/5 text-destructive/90' : 'bg-muted/40'
                 }`}
               >
-                {segment.error || segment.result}
+                {segment.name === 'Bash' && segment.error && segment.result?.startsWith('{')
+                  ? `${segment.error}\n${segment.result}`
+                  : segment.error || segment.result}
               </pre>
             </div>
           )}

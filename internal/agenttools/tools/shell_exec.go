@@ -92,6 +92,15 @@ type shellExecArgs struct {
 	WorkingDirectory string `json:"working_directory,omitempty"`
 }
 
+// ShellExitError accompanies a structured result when the command exits unsuccessfully.
+type ShellExitError struct {
+	ExitCode int
+}
+
+func (e *ShellExitError) Error() string {
+	return fmt.Sprintf("command exited with code %d", e.ExitCode)
+}
+
 type shellExecResult struct {
 	ExitCode  int    `json:"exit_code"`
 	Stdout    string `json:"stdout"`
@@ -189,6 +198,9 @@ func (t *shellExecTool) Execute(ctx context.Context, raw string) (string, error)
 		}
 	}
 	b, _ := json.Marshal(shellRes)
+	if res.ExitCode != 0 {
+		return string(b), &ShellExitError{ExitCode: res.ExitCode}
+	}
 	return string(b), nil
 }
 
