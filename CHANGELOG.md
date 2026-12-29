@@ -2,6 +2,38 @@
 
 Notable changes are recorded here for each release in English and Simplified Chinese.
 
+## [0.6.0-rc.3] - 2026-12-29
+
+### Added
+
+- Connect to Streamable HTTP MCP servers and configure custom request headers in the Web Console.
+- Choose the local CLI model and reasoning effort for each chat, even before the first message.
+
+### Changed
+
+- Local engines now receive the team leader’s system prompt and global rules and can delegate to team members. They still use their own skills and MCP servers.
+- Team settings now clarify that changing the engine affects only new chats. Existing chats keep their current engine.
+- Active agents refresh their tools when MCP server settings change. SoloQueue saves `mcp.json` with owner-only permissions on Unix.
+
+### Fixed
+
+- MCP clients now fetch every page of the tool list and retry failed connections on the next request after a 60-second cooldown.
+
+### 新增
+
+- 支持在 Web 控制台接入 Streamable HTTP MCP 服务并配置自定义请求头。
+- 支持为每个会话单独选择本地 CLI 的模型和思考强度，发送首条消息前即可设置。
+
+### 变更
+
+- 本地引擎现在会收到团队负责人的系统提示词和全局规则，可将任务委派给团队成员，仍使用自身的技能和 MCP 服务。
+- 团队设置中明确提示，切换引擎仅对新会话生效，已有会话继续使用原引擎。
+- 修改 MCP 服务配置后，运行中的 Agent 会刷新工具列表。Unix 系统上保存的 `mcp.json` 仅允许文件所有者读写。
+
+### 修复
+
+- 修复 MCP 工具列表分页时只加载第一页的问题。连接失败后，客户端会在 60 秒后的下一次请求中重试。
+
 ## [0.6.0-rc.2] - 2026-12-25
 
 ### Added
