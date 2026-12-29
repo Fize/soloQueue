@@ -455,7 +455,7 @@ func (b *Builder) buildL1(ctx context.Context, teamID, cronLogDir string) (*agen
 
 		if ok {
 			tmpl.TaskPrompt = systemPrompt
-			if systemPrompt != "" {
+			if systemPrompt != "" && (!tmpl.Harness.Enabled() || iface.IsCronExecution(ctx)) {
 				if tmpl.SystemPrompt != "" {
 					tmpl.SystemPrompt = tmpl.SystemPrompt + "\n\n# Skill/Custom execution logic:\n" + systemPrompt
 				} else {
@@ -1064,12 +1064,7 @@ func (b *Builder) BuildL2(ctx context.Context, id, group, workDir string) (*Sess
 	if binding != nil {
 		// The factory resolved the directory of a session without a project.
 		binding.workDir = childAgent.WorkDir
-		var toolNames []string
-		for _, t := range childAgent.HarnessTools(harnessSessionTools...) {
-			toolNames = append(toolNames, t.Name())
-		}
-		binding.prompt = harness.SystemPrompt(harness.PromptSpec{Name: leaderTemplate.Name,
-			WorkDir: childAgent.WorkDir, Tools: toolNames, Extra: errandPrompt})
+		binding.prompt = childAgent.HarnessPrompt(leaderTemplate.SystemPrompt, errandPrompt, false)
 		systemPrompt, projectInstructions = binding.prompt, ""
 	}
 

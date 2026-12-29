@@ -210,7 +210,7 @@ func harnessConversationContinuesAfterRestart(t *testing.T, e *harnessEnv) {
 		}
 		prompt = start.DeveloperInstructions
 	}
-	if strings.Contains(starts[0], "TEAM RULES") || !strings.Contains(prompt, e.project) || strings.Contains(starts[0], "PROJECT RULES") || strings.Contains(starts[0], "delegate") {
+	if !strings.Contains(prompt, "TEAM RULES") || strings.Contains(prompt, "Your working directory is") || strings.Contains(starts[0], "PROJECT RULES") || strings.Contains(starts[0], "delegate") {
 		t.Fatalf("system prompt: %q", starts[0])
 	}
 	if got := roles(s); got != "system user assistant user assistant user assistant" {
@@ -511,7 +511,7 @@ func delegatedTasksUseSessionsOfTheirOwn(t *testing.T, e *harnessEnv) {
 	}
 	for i, start := range starts {
 		task := i > 0
-		if strings.Contains(start, ephemeral) != task || strings.Contains(start, "delegated one task to you") != task || strings.Contains(start, "TEAM RULES") {
+		if strings.Contains(start, ephemeral) != task || strings.Contains(start, "delegated one task to you") != task || !strings.Contains(start, "TEAM RULES") {
 			t.Fatalf("start %d = %q", i, start)
 		}
 	}
@@ -641,7 +641,7 @@ func errandIsDoneByTheHarness(t *testing.T, e *harnessEnv) {
 		t.Fatalf("meta = %+v", meta)
 	}
 	for _, start := range e.fake.Starts() {
-		if !strings.Contains(start, "<errand_workspace>") || !strings.Contains(start, "- report_errand:") {
+		if !strings.Contains(start, "<errand_workspace>") || strings.Contains(start, "- report_errand:") {
 			t.Fatalf("errand prompt: %q", start)
 		}
 		if token := regexp.MustCompile(`[0-9a-f]{64}`).FindString(start); token != "" {
@@ -661,7 +661,7 @@ func errandIsDoneByTheHarness(t *testing.T, e *harnessEnv) {
 func TestErrandToolsAreNotOfferedElsewhere(t *testing.T) {
 	e := newHarnessEnv(t)
 	s := e.build("chat")
-	if got := ask(t, s, `CALL report_errand {"action":"done","summary":"x"}`); !strings.HasPrefix(got.done, "[] ") {
+	if got := ask(t, s, `CALL report_errand {"action":"done","summary":"x"}`); !strings.HasPrefix(got.done, "[delegate,inspect_delegation] ") {
 		t.Fatalf("a chat was offered tools: %+v", got)
 	}
 }
@@ -725,7 +725,7 @@ func harnessAsksAnotherTeam(t *testing.T, e *harnessEnv) {
 			t.Fatal(ev.Err)
 		}
 	}
-	if answer != "delegate: [delegate] native reply" { // the fake lists the tools first
+	if answer != "delegate: [delegate,inspect_delegation] native reply" { // the fake lists the tools first
 		t.Fatalf("answer = %q", answer)
 	}
 	if len(models) != 1 || models[0] == "opus" {
@@ -735,8 +735,8 @@ func harnessAsksAnotherTeam(t *testing.T, e *harnessEnv) {
 	if len(records) != 1 || records[0].ToolCallID != callID || records[0].Status != dispatch.StatusCompleted || records[0].Kind != dispatch.KindPeerHelp {
 		t.Fatalf("records = %+v, call %q", records, callID)
 	}
-	// Members are not reachable: the harness has subagents of its own.
-	if got := ask(t, s, `CALL delegate {"target":"member","task_name":"x","task":"y","dynamic_worker":true}`).done; !strings.Contains(got, "not another team") {
+	// A dynamic worker cannot shadow a member.
+	if got := ask(t, s, `CALL delegate {"target":"member","task_name":"x","task":"y","dynamic_worker":true}`).done; !strings.Contains(got, "conflicts") {
 		t.Fatalf("member: %q", got)
 	}
 }
@@ -745,7 +745,7 @@ func TestTeamsOnHarnessesAskEachOther(t *testing.T) {
 	e := newHarnessEnv(t)
 	e.addTeam(&harness.Ref{ID: e.id})
 	s := e.build("chat")
-	if got := ask(t, s, askOps); got.done != "[delegate] told: check it" {
+	if got := ask(t, s, askOps); got.done != "[delegate,inspect_delegation] told: check it" {
 		t.Fatalf("answer = %+v", got)
 	}
 	// Asking back would be a loop.
@@ -802,17 +802,20 @@ func TestCrossTeamSwitchHidesOtherTeamsFromTheHarness(t *testing.T) {
 		e.addTeam(nil)
 		e.setCrossTeam("leader", false)
 		s := e.build("chat")
-		if got := ask(t, s, askOps).done; !strings.HasPrefix(got, "[] ") || strings.Contains(got, "native reply") {
+		if got := ask(t, s, askOps).done; !strings.Contains(got, "not a visible target") || strings.Contains(got, "native reply") {
 			t.Fatalf("off: %q", got)
+		}
+		if got := ask(t, s, `CALL delegate {"target":"member","task_name":"member task","task":"review"}`).done; !strings.Contains(got, "native reply") {
+			t.Fatalf("member: %q", got)
 		}
 		external := e.meta("chat").ExternalSessionID
 		// The open session follows the switch and keeps its conversation.
 		e.setCrossTeam("leader", true)
-		if got := ask(t, s, askOps+" ").done; got != "[delegate] native reply" {
+		if got := ask(t, s, askOps+" ").done; got != "[delegate,inspect_delegation] native reply" {
 			t.Fatalf("on: %q", got)
 		}
 		e.setCrossTeam("leader", false)
-		if got := ask(t, s, askOps+"  ").done; !strings.HasPrefix(got, "[] ") || strings.Contains(got, "native reply") {
+		if got := ask(t, s, askOps+"  ").done; !strings.Contains(got, "not a visible target") || strings.Contains(got, "native reply") {
 			t.Fatalf("off again: %q", got)
 		}
 		if got := e.meta("chat").ExternalSessionID; external == "" || got != external {
@@ -868,7 +871,7 @@ func TestInstructionsForOneTaskReachTheHarness(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = a.Stop(time.Second) })
 	e.delegate(context.Background(), a, "go")
-	if start := e.fake.Starts()[0]; !strings.Contains(start, "ONLY FOR THIS TASK") || strings.Contains(start, "TEAM RULES") {
+	if start := e.fake.Starts()[0]; !strings.Contains(start, "ONLY FOR THIS TASK") || !strings.Contains(start, "TEAM RULES") {
 		t.Fatalf("start = %q", start)
 	}
 }
@@ -920,5 +923,73 @@ func TestHarnessSelectionBeforeFirstMessage(t *testing.T) {
 	got, err := ResolveHarness(dir, info.ID, nil)
 	if err != nil || got == nil || got.Ref() != ref {
 		t.Fatalf("restored choice: %+v, %v", got, err)
+	}
+}
+
+func TestHarnessRoleRulesAndProjectMember(t *testing.T) {
+	e := newHarnessEnv(t)
+	e.addTeam(nil)
+	e.setCrossTeam("leader", false)
+	global := filepath.Join(e.builder.WorkDir, "persona", "global")
+	project := filepath.Join(e.project, ".claude", "agents")
+	for _, dir := range []string{global, project} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file, body := range map[string]string{
+		filepath.Join(global, "custom.md"):    "GLOBAL POLICY",
+		filepath.Join(global, "user.md"):      "PRIVATE PROFILE",
+		filepath.Join(global, "learned.md"):   "- ALWAYS VERIFY <!-- id:r1 src:user 2026-10-01 -->",
+		filepath.Join(project, "reviewer.md"): "---\nname: reviewer\ndescription: Review changes\n---\nPRIVATE WORKER ROLE",
+	} {
+		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := e.build("chat")
+	call := `CALL delegate {"target":"reviewer","task_name":"check","task":"review changes"}`
+	if got := ask(t, s, call).done; !strings.Contains(got, "native reply") {
+		t.Fatal(got)
+	}
+	start := e.fake.Starts()[0]
+	for _, want := range []string{"TEAM RULES", "GLOBAL POLICY", "ALWAYS VERIFY", "Review changes"} {
+		if strings.Count(start, want) != 1 {
+			t.Errorf("missing or repeated %s", want)
+		}
+	}
+	for _, bad := range []string{"PRIVATE PROFILE", "PRIVATE WORKER ROLE", "src:user", "ops-lead", "Your working directory is"} {
+		if strings.Contains(start, bad) {
+			t.Errorf("unexpected %s", bad)
+		}
+	}
+	if err := os.Remove(filepath.Join(project, "reviewer.md")); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(t, s, call+" ").done; !strings.Contains(got, "not a visible target") {
+		t.Fatal(got)
+	}
+}
+
+func TestHarnessDynamicWorkerAndInspection(t *testing.T) {
+	e := newHarnessEnv(t)
+	s := e.build("chat")
+	if got := ask(t, s, `CALL delegate {"target":"review","task_name":"review","task":"review","dynamic_worker":true,"parallel_tasks":["a","b"],"efficiency_reason":"independent"}`).done; !strings.Contains(got, "native reply") {
+		t.Fatal(got)
+	}
+	if got := ask(t, s, `CALL inspect_delegation {"action":"list"}`).done; !strings.Contains(got, "dispatches") {
+		t.Fatal(got)
+	}
+	if got := ask(t, s, `CALL delegate {"target":"review","task_name":"review","task":"review","work_dir":"/"}`).done; !strings.Contains(got, "unknown field") {
+		t.Fatal(got)
+	}
+}
+
+func TestHarnessLeaderCopyDelegatesToMember(t *testing.T) {
+	e := newHarnessEnv(t)
+	e.addTeam(nil)
+	got := e.delegate(context.Background(), nil, `CALL delegate {"target":"member","task_name":"review","task":"review"}`)
+	if !strings.Contains(got.done, "native reply") {
+		t.Fatalf("%+v", got)
 	}
 }

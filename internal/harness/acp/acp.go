@@ -122,9 +122,10 @@ type features struct {
 		Image bool `json:"image"`
 	} `json:"promptCapabilities"`
 	Session struct {
-		Options *struct{} `json:"options"`
-		Resume  *struct{} `json:"resume"`
-		Delete  *struct{} `json:"delete"`
+		SystemPrompt *struct{} `json:"systemPrompt"`
+		Options      *struct{} `json:"options"`
+		Resume       *struct{} `json:"resume"`
+		Delete       *struct{} `json:"delete"`
 	} `json:"sessionCapabilities"`
 }
 
@@ -212,7 +213,9 @@ func (c *conversation) open(ctx context.Context, spec harness.SessionSpec) error
 	if spec.ResumeID == "" {
 		c.session, err = c.newSession(ctx, spec.WorkDir)
 	} else {
-		c.instructions = "" // the session has them
+		if c.features.Session.SystemPrompt == nil {
+			c.instructions = ""
+		} // legacy sessions already have instructions
 		c.session, err = c.resume(ctx, spec.ResumeID, spec.WorkDir)
 	}
 	if err == nil && spec.Model != "" {
@@ -224,9 +227,17 @@ func (c *conversation) open(ctx context.Context, spec harness.SessionSpec) error
 	return c.explain(err)
 }
 
+func (c *conversation) setup(params obj) obj {
+	if c.features.Session.SystemPrompt != nil && c.instructions != "" {
+		params["systemPrompt"] = obj{"mode": "append", "content": []obj{{"type": "text", "text": c.instructions}}}
+		c.instructions = ""
+	}
+	return params
+}
+
 func (c *conversation) newSession(ctx context.Context, dir string) (*session, error) {
 	s := &session{}
-	if err := c.call(ctx, "session/new", obj{"cwd": dir, "mcpServers": c.mcpServers}, s); err != nil {
+	if err := c.call(ctx, "session/new", c.setup(obj{"cwd": dir, "mcpServers": c.mcpServers}), s); err != nil {
 		return nil, err
 	}
 	if s.ID == "" {
@@ -249,7 +260,7 @@ func (c *conversation) resume(ctx context.Context, id, dir string) (*session, er
 		method = "session/load" // also replays the messages, which nobody reads
 	}
 	s := &session{}
-	err := c.call(ctx, method, obj{"sessionId": id, "cwd": dir, "mcpServers": c.mcpServers}, s)
+	err := c.call(ctx, method, c.setup(obj{"sessionId": id, "cwd": dir, "mcpServers": c.mcpServers}), s)
 	var rpc *rpcError
 	if errors.As(err, &rpc) && rpc.unknownSession() {
 		return nil, harness.ErrResumeRejected

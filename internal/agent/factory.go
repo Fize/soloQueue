@@ -48,7 +48,7 @@ type AgentTemplate struct {
 	// when set. Scheduled tasks use the native engine.
 	Harness *harness.Ref
 	// TaskPrompt is the caller's instructions for one delegated task. They are
-	// also part of SystemPrompt, which a harness does not get.
+	// merged into SystemPrompt only for native execution.
 	TaskPrompt string
 }
 
@@ -740,16 +740,37 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 	}
 
 	// 2b. L2 leader / Top-level agent: inject single unified delegate tool
-	if tmpl.IsLeader {
+	harnessLeader := !iface.IsCronExecution(ctx) && tmpl.Harness.Enabled() && isTeamLeader(tmpl, templates)
+	var catalog func() []TargetRef
+	if tmpl.IsLeader || harnessLeader {
 		workDirPolicy := tools.WorkDirInheritOnly
 		if tmpl.Group == "" {
 			workDirPolicy = tools.WorkDirExplicitOrInherited
 		}
-		workerTargets := VisibleWorkerTargets(templates, tmpl, projRes.agents)
-		visibleTargets := func() []TargetRef {
-			return append(slices.Clone(workerTargets), f.currentLeaderTargets(tmpl)...)
+		// Refresh project members for CLI turns without reloading unrelated project files.
+		workerCatalog := func() (map[string]AgentTemplate, []AgentTemplate) {
+			if !harnessLeader {
+				return templates, projRes.agents
+			}
+			current := f.currentTemplates()
+			var members []AgentTemplate
+			if effectiveWorkDir != "" && effectiveWorkDir != f.workDir && !f.isTemporaryWorkspace(effectiveWorkDir) {
+				members, _ = LoadAgentTemplates(filepath.Join(effectiveWorkDir, ".claude", "agents"))
+				// A project file cannot expose a hidden leader through its ID.
+				members = slices.DeleteFunc(members, func(m AgentTemplate) bool {
+					_, leader := findLeaderTemplate(current, CanonicalTargetID(m))
+					return leader
+				})
+			}
+			return current, members
 		}
-
+		visibleTargets := func() []TargetRef {
+			current, members := workerCatalog()
+			workers := VisibleWorkerTargets(current, tmpl, members)
+			slices.SortFunc(workers, func(a, b TargetRef) int { return strings.Compare(a.ID, b.ID) })
+			return append(workers, f.currentLeaderTargets(tmpl)...)
+		}
+		catalog = visibleTargets
 		delegateResolver := func(ctx context.Context, targetName, systemPrompt, modelID, task, workDir, skillID string) (iface.Locatable, bool, error) {
 			dynamicWorker := tools.DynamicWorkerRequested(ctx)
 			if ref, ok := ResolveTarget(targetName, visibleTargets()); ok {
@@ -763,14 +784,25 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 					return nil, false, fmt.Errorf("dynamic target %q conflicts with an existing visible target", targetName)
 				}
 				// Otherwise the name of a hidden team would start its leader.
-				if _, ok := findLeaderTemplate(f.currentTemplates(), targetName); ok {
+				if _, ok := findLeaderTemplate(f.currentTemplates(), strings.TrimSpace(targetName)); ok {
 					return nil, false, fmt.Errorf("dynamic target %q is the name of a team leader", targetName)
 				}
-			} else if loc, ok := f.registry.LocateIdleInWorkDir(targetName, effectiveWorkDir); ok {
-				return loc, false, nil
+			} else if harnessLeader {
+				_, members := workerCatalog()
+				for _, m := range members {
+					if !m.IsLeader && CanonicalTargetID(m) == targetName {
+						child, _, err := f.Create(ctx, m, effectiveWorkDir)
+						if err != nil {
+							return nil, false, err
+						}
+						return &LocatableAdapter{Agent: child}, true, nil
+					}
+				}
 			}
-
 			if !dynamicWorker {
+				if loc, ok := f.registry.LocateIdleInWorkDir(targetName, effectiveWorkDir); ok {
+					return loc, false, nil
+				}
 				current := f.currentTemplates()
 				if peerTmpl, ok := findLeaderTemplate(current, targetName); ok && peerTmpl.ID != tmpl.ID {
 					child, _, err := f.CreateWithOptions(ctx, peerTmpl, effectiveWorkDir, CreateOptions{MemoryPolicy: MemoryDisabled})
@@ -783,7 +815,8 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 					return NewSelfReapableAdapter(child, peerSv), true, nil
 				}
 
-				for _, peer := range visibleWorkers(templates, tmpl, projRes.agents) {
+				workers, projects := workerCatalog()
+				for _, peer := range visibleWorkers(workers, tmpl, projects) {
 					if strings.EqualFold(CanonicalTargetID(peer), targetName) {
 						freshTmpl, ok := f.ResolveTemplate(ctx, peer.ID)
 						if !ok {
@@ -829,7 +862,8 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 					ok = true
 				}
 			}
-			if !ok {
+			// A CLI dynamic worker must not inherit an out-of-scope template.
+			if !ok && !(harnessLeader && dynamicWorker) {
 				if t, ok2 := templates[strings.ToLower(targetName)]; ok2 {
 					childTmpl = t
 					ok = true
@@ -974,11 +1008,12 @@ func (f *DefaultFactory) CreateWithOptions(ctx context.Context, tmpl AgentTempla
 	// 5. Create Agent
 	a = NewAgent(def, llm, f.log, agentOpts...)
 	a.SetMCPServers(mcpServers)
-	if tmpl.IsLeader {
-		a.peerTeams = func() []TargetRef { return f.currentLeaderTargets(tmpl) }
+	a.targets = catalog
+	if f.workDir != "" {
+		a.globalDir = filepath.Join(f.workDir, "persona", "global")
 	}
 	// L1 delegates to a copy of the leader template that is not marked as one.
-	if f.harnessTasks.Pool != nil && tmpl.Harness.Enabled() && isTeamLeader(tmpl, templates) {
+	if f.harnessTasks.Pool != nil && harnessLeader {
 		a.harnessTask = f.harnessTasks.engine(a, tmpl)
 	}
 

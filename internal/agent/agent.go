@@ -79,9 +79,8 @@ type Agent struct {
 	harness harness.Engine
 	// harnessTask runs delegated tasks when set.
 	harnessTask harness.Engine
-	// peerTeams returns the leaders of other teams a leader may ask now. nil for
-	// an agent that leads no team.
-	peerTeams func() []TargetRef
+	targets     func() []TargetRef
+	globalDir   string
 
 	// InstanceID is the unique identifier (UUID) for an Agent instance, separate from Def.ID (template/role identifier).
 	// Supports multiple Agent instances of the same template coexisting (parallel scheduling).
