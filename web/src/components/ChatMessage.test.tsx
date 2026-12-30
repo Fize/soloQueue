@@ -366,3 +366,61 @@ describe('ChatMessageView user source header', () => {
     expect(screen.queryByTestId('user-message-header')).toBeNull()
   })
 })
+
+describe('ChatMessageView long user input', () => {
+  const withHeights = (scrollHeight: number, clientHeight: number) => {
+    const scroll = vi
+      .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+      .mockReturnValue(scrollHeight)
+    const client = vi
+      .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+      .mockReturnValue(clientHeight)
+    return () => {
+      scroll.mockRestore()
+      client.mockRestore()
+    }
+  }
+
+  it('folds an overflowing user message and expands it on demand', () => {
+    const restore = withHeights(800, 256)
+    try {
+      const { container } = render(
+        <ChatMessageView message={message('user', 'a very long user input')} />
+      )
+
+      expect(container.querySelector('.max-h-64')).toBeTruthy()
+      fireEvent.click(screen.getByText('chat.expandMessage'))
+      expect(container.querySelector('.max-h-64')).toBeNull()
+      fireEvent.click(screen.getByText('chat.collapseMessage'))
+      expect(container.querySelector('.max-h-64')).toBeTruthy()
+    } finally {
+      restore()
+    }
+  })
+
+  it('hides the toggle when the message fits in the max height', () => {
+    const restore = withHeights(120, 120)
+    try {
+      const { container } = render(<ChatMessageView message={message('user', 'short input')} />)
+
+      expect(container.querySelector('.max-h-64')).toBeTruthy()
+      expect(screen.queryByText('chat.expandMessage')).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it('never folds assistant output', () => {
+    const restore = withHeights(800, 256)
+    try {
+      const { container } = render(
+        <ChatMessageView message={message('assistant', 'long answer')} />
+      )
+
+      expect(container.querySelector('.max-h-64')).toBeNull()
+      expect(screen.queryByText('chat.expandMessage')).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+})

@@ -1,7 +1,16 @@
 import type { ChatMessage, RewindFillDetail } from '@/types'
-import { User, Sparkles, Copy, Check, RotateCcw, Trash2, CornerDownRight } from 'lucide-react'
+import {
+  User,
+  Sparkles,
+  Copy,
+  Check,
+  RotateCcw,
+  Trash2,
+  CornerDownRight,
+  ChevronDown,
+} from 'lucide-react'
 import { useTranslation } from '@/lib/i18n'
-import { useState, useMemo, memo } from 'react'
+import { useState, useMemo, useEffect, useRef, memo } from 'react'
 import { toast } from 'sonner'
 import { getModelColorVar } from '@/lib/utils'
 import { useRuntimeStore } from '@/stores/runtimeStore'
@@ -59,6 +68,10 @@ function ChatMessageViewInner({
   const compact = isDesignMode
   const [confirmAction, setConfirmAction] = useState<'rewind' | 'delete' | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
+  const [userBodyExpanded, setUserBodyExpanded] = useState(false)
+  const [userBodyOverflows, setUserBodyOverflows] = useState(false)
+  const userBodyRef = useRef<HTMLDivElement>(null)
+  const userBodyFolded = isUser && !userBodyExpanded
   const modelColorVar = useMemo(
     () => getModelColorVar(isUser ? undefined : modelName),
     [isUser, modelName]
@@ -68,6 +81,19 @@ function ChatMessageViewInner({
   // the resulting `grouped` array reference is stable across renders that
   // do not change the structural shape of the segments.
   const grouped = useMemo(() => groupSegments(displaySegments(renderedMessage)), [renderedMessage])
+
+  // The toggle only appears once the folded body measurably hides content.
+  useEffect(() => {
+    if (!isUser || userBodyExpanded) return
+    const el = userBodyRef.current
+    if (!el) return
+    const measure = () => {
+      if (el.scrollHeight > el.clientHeight + 1) setUserBodyOverflows(true)
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [isUser, userBodyExpanded, renderedMessage])
 
   const handleConfirmAction = async () => {
     if (!confirmAction || actionLoading || !currentSessionId || !message.timestamp) return
@@ -235,7 +261,20 @@ function ChatMessageViewInner({
             {isEmpty ? (
               <LoadingIndicator />
             ) : (
-              <div className="space-y-2">
+              <div
+                ref={isUser ? userBodyRef : undefined}
+                className={`space-y-2 ${userBodyFolded ? 'max-h-64 overflow-hidden' : ''}`}
+                style={
+                  userBodyFolded && userBodyOverflows
+                    ? {
+                        maskImage:
+                          'linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent)',
+                        WebkitMaskImage:
+                          'linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent)',
+                      }
+                    : undefined
+                }
+              >
                 {grouped.map((item) => {
                   if (item.type === 'worked') {
                     return (
@@ -309,6 +348,19 @@ function ChatMessageViewInner({
               </div>
             )}
           </div>
+
+          {isUser && userBodyOverflows && (
+            <button
+              type="button"
+              onClick={() => setUserBodyExpanded((v) => !v)}
+              className="self-start mt-1 -ml-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground/80 hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
+            >
+              <ChevronDown
+                className={`h-3 w-3 transition-transform ${userBodyExpanded ? 'rotate-180' : ''}`}
+              />
+              {userBodyExpanded ? t('chat.collapseMessage') : t('chat.expandMessage')}
+            </button>
+          )}
 
           {!isUser && message.speeds && message.speeds.length > 0 && (
             <TokenSpeed speeds={message.speeds} />
