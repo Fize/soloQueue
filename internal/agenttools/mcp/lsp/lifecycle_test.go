@@ -310,6 +310,20 @@ func TestDiagnosticWaitersWakeWhenDocumentChanges(t *testing.T) {
 	}
 }
 
+// Cancel only after a partial frame has reached the pipe. A deadline started
+// before reading the file can expire before the writer even runs on busy CI.
+type cancelDocumentWriter struct {
+	io.Writer
+	cancel context.CancelFunc
+}
+
+func (w cancelDocumentWriter) Write(p []byte) (int, error) {
+	if len(p) >= 2<<20 {
+		w.cancel()
+	}
+	return w.Writer.Write(p)
+}
+
 func TestBlockedDocumentWriteDoesNotBlockShutdown(t *testing.T) {
 	manager, file := newLifecycleManager(t)
 	manager.mu.Lock()
@@ -325,10 +339,14 @@ func TestBlockedDocumentWriteDoesNotBlockShutdown(t *testing.T) {
 	if err := os.WriteFile(file, []byte(strings.Repeat("x", 2<<20)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := manager.ensureOpenContext(ctx, client, file, PathToURI(file)); err == nil {
-		t.Fatal("blocked write did not honor cancellation")
+	tr := client.transport
+	tr.writeMu.Lock()
+	tr.writer = cancelDocumentWriter{tr.writer, cancel}
+	tr.writeMu.Unlock()
+	if err := manager.ensureOpenContext(ctx, client, file, PathToURI(file)); err != context.Canceled {
+		t.Fatalf("blocked write returned %v, want context.Canceled", err)
 	}
 	finished := make(chan struct{})
 	go func() { manager.Shutdown(); close(finished) }()

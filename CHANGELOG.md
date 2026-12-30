@@ -2,6 +2,48 @@
 
 Notable changes are recorded here for each release in English and Simplified Chinese.
 
+## [0.6.0] - 2026-12-30
+
+### Added
+
+- Queue errands for agents to run during working hours in separate Git worktrees. Sync todos from scheduled tasks, take over a running errand, and review, merge or push the result.
+- Run team leaders on Claude Code, Codex or Pi. Choose a model and reasoning effort per chat. ACP support for OpenCode, Antigravity CLI, CodeBuddy Code and custom clients is experimental.
+- Local engines receive the leader's system prompt and global rules, can delegate to team members and can collaborate across teams. Changing a team's engine affects new chats only.
+- Save standing instructions with `ManageRule`, connect Streamable HTTP MCP servers with custom headers, and open agent-run dev servers through preview URLs.
+- Follow delegated work in the Agents tab and use `/cancel` to list or stop running tasks.
+
+### Changed
+
+- The default server port is back to 57647. Update saved URLs and tunnels that use 57689.
+- New recurring tasks default to channel notifications off. Each task has its own notification setting.
+- Long user messages collapse in chat. The running indicator appears on the Stop button. Task classification and the workspace Previews tab have been removed.
+
+### Fixed
+
+- Preserve command output on nonzero exits and the last part of a reply when stopped.
+- Preserve project and workspace state and resolve the leader's model and skills before the first message.
+- Load all pages of MCP tools and refresh active agents' tools after MCP settings change.
+
+### 新增
+
+- 支持安排差事，Agent 在工作时段内使用独立的 Git 工作树执行。可通过定时任务同步待办，随时接管差事，检查、合并或推送执行结果。
+- 团队负责人可使用 Claude Code、Codex 或 Pi，每个会话可单独选择模型和思考强度。通过 ACP 接入 OpenCode、Antigravity CLI、CodeBuddy Code 及自定义客户端的功能仍处于实验阶段。
+- 本地引擎可继承负责人的系统提示词和全局规则，向团队成员委派任务或跨团队协作。切换团队引擎只影响新会话。
+- 支持通过 `ManageRule` 保存长期指令，为 Streamable HTTP MCP 服务配置自定义请求头，并通过预览地址访问 Agent 启动的开发服务。
+- 可在 Agents 标签页查看委派进度，使用 `/cancel` 列出或停止运行中的任务。
+
+### 变更
+
+- 默认服务端口恢复为 57647。使用 57689 的用户请更新已保存的地址和隧道配置。
+- 新建的周期任务默认关闭渠道通知，可为每个任务单独设置。
+- 聊天中自动折叠较长的用户消息，运行指示移至停止按钮。移除任务分类功能和工作区的预览标签页。
+
+### 修复
+
+- 命令以非零状态退出时保留输出，停止回复时保留末尾内容。
+- 修复项目和工作区状态丢失，以及发送首条消息前负责人模型和技能解析异常的问题。
+- 加载所有分页的 MCP 工具，并在 MCP 配置变更后刷新运行中 Agent 的工具列表。
+
 ## [0.6.0-rc.3] - 2026-12-29
 
 ### Added
