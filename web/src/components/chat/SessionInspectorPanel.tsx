@@ -1,7 +1,6 @@
 import { SessionFilePanel } from '@/components/SessionFilePanel'
 import { SessionPlanPanel } from '@/components/SessionPlanPanel'
 import { SessionChangesPanel } from '@/components/SessionChangesPanel'
-import { SessionPreviewPanel } from '@/components/SessionPreviewPanel'
 import type { InspectorTab } from '@/stores/inspectorStateStore'
 import { useTranslation } from '@/lib/i18n'
 import { useState } from 'react'
@@ -97,8 +96,6 @@ export function SessionInspectorPanel({
             selectedPlan={selectedPlan}
             onSelectedPlanChange={onSelectedPlanChange}
           />
-        ) : inspectorTab === 'previews' ? (
-          <SessionPreviewPanel key={activeSession.id} sessionId={activeSession.id} />
         ) : (
           <SessionChangesPanel sessionId={activeSession.id} />
         )}

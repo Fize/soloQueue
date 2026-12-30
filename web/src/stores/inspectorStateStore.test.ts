@@ -279,6 +279,16 @@ describe('inspectorStateStore', () => {
             selectedFile: null,
             lastActivity: now,
           },
+          previews: {
+            open: true,
+            tab: 'previews',
+            selectedPlan: '',
+            panelWidth: 300,
+            projectPath: '',
+            expandedDirectories: ['src'],
+            selectedFile: 'src/main.ts',
+            lastActivity: now,
+          },
         },
       }),
     )
@@ -288,6 +298,11 @@ describe('inspectorStateStore', () => {
     expect(sessions.legacy).toMatchObject({ open: true, tab: 'files' })
     expect(sessions.agents).toMatchObject({ open: false, tab: 'files', panelWidth: 300 })
     expect(sessions.agents).not.toHaveProperty('selectedAgent')
+    expect(sessions.previews).toMatchObject({
+      open: false,
+      tab: 'files',
+      selectedFile: 'src/main.ts',
+    })
   })
 
   it('clamps panel widths before updating persisted state', () => {

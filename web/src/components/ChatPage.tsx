@@ -20,7 +20,6 @@ import {
   Layers,
   Palette,
   FileText,
-  Globe,
   Users,
 } from "lucide-react";
 import { useAgentStore } from "@/stores/agentStore";
@@ -326,15 +325,6 @@ export function ChatPage() {
     if (!activeSessionId || sessionsLoading || !sessionsLoaded || !activeSession) return;
     updateInspectorSession(activeSessionId, { projectPath: activeSession.project_path || "" });
   }, [activeSessionId, activeSession, sessionsLoading, sessionsLoaded, updateInspectorSession]);
-
-  // Safety check: redirect away from plan tab if plans list becomes empty
-  useEffect(() => {
-    if (sessionsLoading || !sessionsLoaded || !activeSession) return;
-    if (inspectorTab === "plan" && (!activeSession?.plans || activeSession.plans.length === 0)) {
-      // Keep the inspector on an available tab when the plan list disappears.
-      updateInspectorSnapshot({ tab: "files", selectedPlan: "" });
-    }
-  }, [activeSession, sessionsLoading, sessionsLoaded, inspectorTab, updateInspectorSnapshot]);
 
   // Sync selectors from active session when session changes
   useEffect(() => {
@@ -916,34 +906,18 @@ export function ChatPage() {
                     {tabLabel("changes", "Changes")}
                   </button>
                   <button
-                    disabled={!!activeDraft}
-                    onClick={() => updateInspectorSnapshot({ tab: "previews" })}
-                      title={t("preview.tab")}
+                    onClick={() => updateInspectorSnapshot({ tab: "plan" })}
+                    title={"Plan"}
                     className={cn(
                       "flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
-                      inspectorTab === "previews"
+                      inspectorTab === "plan"
                         ? "bg-primary/10 text-primary"
                         : "text-muted-foreground hover:text-foreground hover:bg-foreground/5",
                     )}
                   >
-                    <Globe className="h-3.5 w-3.5" />
-                    {tabLabel("previews", t("preview.tab"))}
+                    <FileText className="h-3.5 w-3.5" />
+                    {tabLabel("plan", "Plan")}
                   </button>
-                  {activeSession?.plans && activeSession.plans.length > 0 && (
-                    <button
-                      onClick={() => updateInspectorSnapshot({ tab: "plan" })}
-                      title={"Plan"}
-                      className={cn(
-                        "flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
-                        inspectorTab === "plan"
-                          ? "bg-primary/10 text-primary"
-                          : "text-muted-foreground hover:text-foreground hover:bg-foreground/5",
-                      )}
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                      {tabLabel("plan", "Plan")}
-                    </button>
-                  )}
                 </div>
                 <button
                   onClick={() => toggleInspector(false)}

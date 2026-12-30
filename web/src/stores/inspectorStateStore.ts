@@ -8,9 +8,11 @@ export const INSPECTOR_RELATIVE_PATH_MAX_LENGTH = 1024
 export const INSPECTOR_PANEL_MIN_WIDTH = 200
 export const INSPECTOR_PANEL_MAX_WIDTH = 1200
 
-export type InspectorTab = 'files' | 'changes' | 'plan' | 'previews'
+export type InspectorTab = 'files' | 'changes' | 'plan'
 
-const INSPECTOR_TABS: readonly string[] = ['files', 'changes', 'plan', 'previews']
+const INSPECTOR_TABS: readonly string[] = ['files', 'changes', 'plan']
+// Tabs whose stored selection falls back to files instead of dropping the session state.
+const RETIRED_TABS: readonly string[] = ['agents', 'previews']
 
 export interface InspectorSessionState {
   open: boolean
@@ -85,7 +87,7 @@ function sanitizeInspectorSessionState(value: unknown): InspectorSessionState | 
   if (
     typeof snapshot.open !== 'boolean' ||
     typeof snapshot.tab !== 'string' ||
-    (!INSPECTOR_TABS.includes(snapshot.tab) && snapshot.tab !== 'agents') ||
+    (!INSPECTOR_TABS.includes(snapshot.tab) && !RETIRED_TABS.includes(snapshot.tab)) ||
     typeof snapshot.selectedPlan !== 'string' ||
     typeof snapshot.panelWidth !== 'number' ||
     !Number.isFinite(snapshot.panelWidth) ||
@@ -107,9 +109,9 @@ function sanitizeInspectorSessionState(value: unknown): InspectorSessionState | 
     ),
   ).slice(0, INSPECTOR_EXPANDED_DIRECTORIES_MAX)
   return {
-    // Retire the old Agents tab without discarding the user's file selection.
-    open: snapshot.open && snapshot.tab !== 'agents',
-    tab: snapshot.tab === 'agents' ? 'files' : snapshot.tab as InspectorTab,
+    // Retire removed tabs without discarding the user's file selection.
+    open: snapshot.open && !RETIRED_TABS.includes(snapshot.tab),
+    tab: RETIRED_TABS.includes(snapshot.tab) ? 'files' : snapshot.tab as InspectorTab,
     selectedPlan: snapshot.selectedPlan,
     panelWidth: clampInspectorPanelWidth(snapshot.panelWidth),
     projectPath: snapshot.projectPath,

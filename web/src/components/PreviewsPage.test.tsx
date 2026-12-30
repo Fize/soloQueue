@@ -14,7 +14,6 @@ import { getPreviewLogs, listPreviews, registerPreview, stopPreview } from '@/li
 import { usePreviewStore } from '@/stores/previewStore'
 import { wsManager } from '@/lib/websocket'
 import { PreviewsPage } from './PreviewsPage'
-import { SessionPreviewPanel } from './SessionPreviewPanel'
 
 function preview(overrides: Partial<Preview> = {}): Preview {
   return {
@@ -82,18 +81,5 @@ describe('PreviewsPage', () => {
     vi.mocked(listPreviews).mockResolvedValue([preview()])
     wsManager.dispatch({ type: 'previews_updated' })
     await waitFor(() => expect(usePreviewStore.getState().previews).toHaveLength(1))
-  })
-})
-
-describe('SessionPreviewPanel', () => {
-  it('shows only the previews the session started', async () => {
-    vi.mocked(listPreviews).mockResolvedValue([
-      preview({ id: 'aaaa2345', name: 'mine', owner_id: 'sess1' }),
-      preview({ id: 'bbbb2345', name: 'theirs', owner_id: 'other', port: 1 }),
-    ])
-    usePreviewStore.setState({ previews: [], loaded: false, error: null })
-    render(<SessionPreviewPanel sessionId="l2:sess1" />)
-    expect(await screen.findByText('mine')).toBeTruthy()
-    expect(screen.queryByText('theirs')).toBeNull()
   })
 })

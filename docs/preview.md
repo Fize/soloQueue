@@ -28,7 +28,6 @@ Scheduled task runs do not get the tool.
 ## Managing previews
 
 - The **Previews** page lists every preview with its status, port, command and log, and stops it. Stopping a started preview kills its whole process group; stopping a manual one only removes the mapping.
-- The chat inspector's **Previews** tab lists the previews the current conversation started.
 - Removing an errand worktree stops the previews running inside it first.
 - When SoloQueue exits, every started preview is stopped. Manual mappings remain.
 

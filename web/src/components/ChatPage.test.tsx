@@ -324,7 +324,7 @@ describe("ChatPage", () => {
       { id: "turn", role: "user", timestamp: "", segments: [] },
       delegatedMessage("current"),
     ];
-    useInspectorStateStore.getState().updateSession("channel-l2", { open: true, tab: "previews" });
+    useInspectorStateStore.getState().updateSession("channel-l2", { open: true, tab: "files" });
     render(<ChatPage />);
     const panel = screen.getByTestId("inspector-panel");
     expect(screen.queryByTitle("chat.agents.tab")).toBeNull();
@@ -344,7 +344,7 @@ describe("ChatPage", () => {
     expect(mocks.resizablePaneArgs.inspectorWidth).toBe(300);
     expect(screen.getByTestId("inspector-panel")).toBe(panel);
     expect(panel).toBeVisible();
-    expect(panel).toHaveAttribute("data-tab", "previews");
+    expect(panel).toHaveAttribute("data-tab", "files");
   });
 
   it("does not persist temporary side reading or transfer it across chats", () => {
