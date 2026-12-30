@@ -190,8 +190,6 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
     return result
   }, [allSessions, data.projects, projectKeyFor])
 
-  // On active session change: open its project and collapse the others.
-  // Preserves each bucket's own "show all" flag.
   useEffect(() => {
     if (!activeSessionId) {
       focusedSessionPathRef.current = null
@@ -211,18 +209,7 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
       return
     }
 
-    setExpandedProjects((prev) => {
-      let changed = false
-      const next = { ...prev }
-      for (const b of buckets) {
-        const target = b.key === activeKey
-        if (next[b.key] !== target) {
-          next[b.key] = target
-          changed = true
-        }
-      }
-      return changed ? next : prev
-    })
+    setExpandedProjects((prev) => (prev[activeKey] ? prev : { ...prev, [activeKey]: true }))
     // Scroll after state settles (next frame)
     requestAnimationFrame(() => {
       const el = document.querySelector(`[data-session-id="${activeSessionId}"]`)
@@ -230,7 +217,7 @@ export function SessionTree({ open = true, onToggle, active = false }: SessionTr
         el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
       }
     })
-  }, [activeSessionId, allSessions, buckets, data.projects.length, projectKeyFor])
+  }, [activeSessionId, allSessions, data.projects.length, projectKeyFor])
 
   // Unstarted new chats are labelled differently from an already-started
   // session whose title has not been generated yet.

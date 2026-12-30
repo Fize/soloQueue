@@ -173,8 +173,51 @@ describe('SessionTree', () => {
       mocks.chatState.activeSessionId = 'site-session'
       rerender(renderTree())
     })
-    await waitFor(() => expect(row(container, 'app-session')).not.toBeInTheDocument())
+    await waitFor(() => expect(row(container, 'site-session')).toBeInTheDocument())
+    // Switching focus no longer folds the project that was open.
+    expect(row(container, 'app-session')).toBeInTheDocument()
+  })
+
+  it('selecting a session expands its own project without folding the others', async () => {
+    const user = userEvent.setup()
+    const { container, rerender } = render(renderTree())
+
+    await waitFor(() => expect(row(container, 'app-session')).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: 'site' }))
     expect(row(container, 'site-session')).toBeInTheDocument()
+
+    act(() => {
+      mocks.chatState.activeSessionId = 'site-session'
+      mocks.chatState.sessions = [...mocks.chatState.sessions]
+      rerender(renderTree())
+    })
+    await waitFor(() => expect(row(container, 'site-session')).toBeInTheDocument())
+    // The manually expanded project stays open while focus moves elsewhere.
+    expect(row(container, 'app-session')).toBeInTheDocument()
+  })
+
+  it('selecting a session reopens its own project after a manual collapse', async () => {
+    const user = userEvent.setup()
+    const { container, rerender } = render(renderTree())
+
+    await waitFor(() => expect(row(container, 'app-session')).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: 'app' }))
+    expect(row(container, 'app-session')).not.toBeInTheDocument()
+
+    act(() => {
+      mocks.chatState.activeSessionId = 'site-session'
+      mocks.chatState.sessions = [...mocks.chatState.sessions]
+      rerender(renderTree())
+    })
+    await waitFor(() => expect(row(container, 'site-session')).toBeInTheDocument())
+    expect(row(container, 'app-session')).not.toBeInTheDocument()
+
+    act(() => {
+      mocks.chatState.activeSessionId = 'app-session'
+      mocks.chatState.sessions = [...mocks.chatState.sessions]
+      rerender(renderTree())
+    })
+    await waitFor(() => expect(row(container, 'app-session')).toBeInTheDocument())
   })
 
   it('restores expansion from storage after a page reload', async () => {

@@ -160,9 +160,7 @@ function SessionFilePanelInner({
       return Object.fromEntries([projectPath, ...restoredDirectories].map((path) => [path, true]))
     })()
   const [loadingNodes, setLoadingNodes] = useState<Record<string, boolean>>({})
-  const [modalOpen, setModalOpen] = useState(
-    () => Boolean(cachedSession?.selectedPath) && panelWidth < INLINE_THRESHOLD
-  )
+  const [modalOpen, setModalOpen] = useState(false)
   const [refreshError, setRefreshError] = useState(false)
   const [terminalMessage, setTerminalMessage] = useState<string | null>(null)
   const [previewRefresh, setPreviewRefresh] = useState({ sequence: 0, force: false })

@@ -298,11 +298,12 @@ export function ChatPage() {
   } else if (sideDetail && !sideAgent) {
     setSideDetail(null);
   }
+  const workspaceSession = activeSession ?? activeDraft;
   const showInspector = inspectorSnapshot.open || !!sideAgent;
-  const panelOpen = Boolean((showInspector && activeSession) || designModeActive);
+  const panelOpen = Boolean((showInspector && workspaceSession) || designModeActive);
   // The panel stays mounted while its width animates to 0; the content unmounts
   // after the 300ms transition so polling panels stop fetching.
-  const workspaceOpen = designModeActive || (hasActiveSession && inspectorSnapshot.open);
+  const workspaceOpen = designModeActive || (!!workspaceSession && inspectorSnapshot.open);
   const [panelContentAlive, setPanelContentAlive] = useState(workspaceOpen);
   useEffect(() => {
     const t = setTimeout(() => setPanelContentAlive(workspaceOpen), workspaceOpen ? 0 : 320);
@@ -353,15 +354,14 @@ export function ChatPage() {
   // 768 = ChatGPT/Claude body column, plus 32 container padding and 40 avatar gutter
   const MESSAGE_MAX_W = 840;
   const messageMaxWidth = useMemo(() => {
-    const panelVisible = (showInspector && activeSession) || designModeActive;
     const mainContentWidth =
-      containerWidth - (panelVisible ? panelWidth + 4 : 0); // 4px = handle width
+      containerWidth - (panelOpen ? panelWidth + 4 : 0); // 4px = handle width
     if (mainContentWidth <= 0) return MESSAGE_MAX_W;
     return Math.max(
       MIN_AREA_WIDTH - 32,
       Math.min(mainContentWidth, MESSAGE_MAX_W),
     );
-  }, [showInspector, designModeActive, activeSession, containerWidth, panelWidth]);
+  }, [panelOpen, containerWidth, panelWidth]);
 
   // Sync selected group and project path when active session data changes
   useEffect(() => {
@@ -902,6 +902,7 @@ export function ChatPage() {
                     {tabLabel("files", "Files")}
                   </button>
                   <button
+                    disabled={!!activeDraft}
                     onClick={() => updateInspectorSnapshot({ tab: "changes" })}
                       title={"Changes"}
                     className={cn(
@@ -915,6 +916,7 @@ export function ChatPage() {
                     {tabLabel("changes", "Changes")}
                   </button>
                   <button
+                    disabled={!!activeDraft}
                     onClick={() => updateInspectorSnapshot({ tab: "previews" })}
                       title={t("preview.tab")}
                     className={cn(
@@ -1171,7 +1173,7 @@ export function ChatPage() {
                   {(workspaceOpen || panelContentAlive) && (
                     <div className="h-full" hidden={!!sideAgent}>
                       <SessionInspectorPanel
-                        activeSession={activeSession}
+                        activeSession={workspaceSession}
                         inspectorTab={inspectorTab}
                         panelWidth={panelWidth}
                         projectPathFallback={selectedProjectPath || undefined}

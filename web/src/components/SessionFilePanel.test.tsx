@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
       path: string | null
       refreshRequest: { sequence: number; force: boolean }
       onError?: (path: string, error: unknown) => void
+      onClose?: () => void
     },
   },
 }))
@@ -34,9 +35,19 @@ vi.mock('./FileContentView', () => ({
     path: string | null
     refreshRequest: { sequence: number; force: boolean }
     onError?: (path: string, error: unknown) => void
+    onClose?: () => void
   }) => {
     mocks.previewProps.current = props
-    return <div>{props.path}</div>
+    return (
+      <div>
+        {props.path}
+        {props.onClose && (
+          <button type="button" onClick={props.onClose}>
+            close preview
+          </button>
+        )}
+      </div>
+    )
   },
 }))
 
@@ -872,6 +883,46 @@ describe('SessionFilePanel', () => {
     expect(screen.queryByRole('button', { name: 'outside.ts' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'traversal' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'drive.ts' })).not.toBeInTheDocument()
+  })
+
+  it('keeps a narrow preview closed after remount until the file is clicked again', async () => {
+    const cacheKey = filesCacheKey('', 'l2:files', '/project')
+    useSessionFilesStore.getState().updateSession(cacheKey, {
+      directories: {
+        '/project': {
+          etag: '"root-v1"',
+          files: [
+            {
+              name: 'readme.md',
+              path: '/project/readme.md',
+              size: 1,
+              isDir: false,
+              ext: '.md',
+              modTime: '',
+            },
+          ],
+        },
+      },
+      expanded: { '/project': true },
+    })
+    mocks.listFilesConditional.mockResolvedValue({ status: 'not-modified', etag: '"root-v1"' })
+
+    const first = render(
+      <SessionFilePanel sessionId="l2:files" projectPath="/project" panelWidth={300} />
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'readme.md' }))
+    expect(await screen.findByText('/project/readme.md')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'close preview' }))
+    await waitFor(() => expect(screen.queryByText('/project/readme.md')).not.toBeInTheDocument())
+
+    first.unmount()
+    render(<SessionFilePanel sessionId="l2:files" projectPath="/project" panelWidth={300} />)
+    expect(screen.queryByText('/project/readme.md')).not.toBeInTheDocument()
+    await screen.findByRole('button', { name: 'readme.md' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'readme.md' }))
+    expect(await screen.findByText('/project/readme.md')).toBeInTheDocument()
   })
 
   it('defensively bounds restored directory request fan-out', async () => {

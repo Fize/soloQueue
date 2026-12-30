@@ -684,6 +684,27 @@ describe("ChatPage", () => {
     expect(mocks.setActiveSession).toHaveBeenCalledWith("draft:fresh");
   });
 
+  it("opens and closes the workspace in a draft conversation before sending", async () => {
+    const draftId = "draft:workspace";
+    routeSessionId = draftId;
+    chatStoreState.activeSessionId = draftId;
+    chatStoreState.sessions = [];
+    chatStoreState.drafts = [
+      { id: draftId, group: "team", project_path: "/repo", draft: true },
+    ];
+
+    render(<ChatPage />);
+
+    fireEvent.click(screen.getByTitle("Show Task Status Panel"));
+    expect(await screen.findByTestId("inspector-panel")).toBeVisible();
+
+    fireEvent.click(screen.getByTitle("Close Panel"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("inspector-panel")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTitle("Show Task Status Panel")).toBeInTheDocument();
+  });
+
   it("exits persisted Design Mode on Phone without mounting the design panel", async () => {
     mocks.runtimeStoreState.isDesignMode = true;
     setViewport(719, 800);
