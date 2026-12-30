@@ -3,6 +3,7 @@ import { compactSession, getSessionModel, setSessionModel } from '@/lib/api'
 import { APIError } from '@/transport/http-client'
 import { isDraftSessionId, useChatStore } from '@/stores/chatStore'
 import type {
+  AgentResponse,
   CacheAdvice,
   SessionModelSelection,
   SessionModelState,
@@ -42,6 +43,8 @@ function knownSessionModel(sessionId?: string): SessionModelState | null {
   return useChatStore.getState().sessionModels[sessionId] ?? null
 }
 
+type Leader = Pick<AgentResponse, 'model' | 'reasoning_effort'>
+
 /**
  * Session-scoped model selection. The server owns the state; this hook mirrors
  * it so every entry point (Web, QQ, WeChat, WeCom, Telegram) sees one value.
@@ -51,7 +54,7 @@ function knownSessionModel(sessionId?: string): SessionModelState | null {
  * (on the placeholder row, or as the pending choice of the welcome screen) and
  * the first message applies it when it creates the real session.
  */
-export function useSessionModel(sessionId?: string) {
+export function useSessionModel(sessionId?: string, leader?: Leader) {
   const draft = isDraftSessionId(sessionId)
   const unstarted = !sessionId || draft
   const draftModel = useChatStore((s) =>
@@ -183,8 +186,24 @@ export function useSessionModel(sessionId?: string) {
   const dismissCacheLoss = useCallback(() => setPendingLoss(null), [])
 
   const chosen = draft ? draftModel : pendingModel
+  let display = state
+  if (unstarted) {
+    display = chosen ? unstartedStateFor(chosen) : null
+    if (!chosen && leader?.model) {
+      const separator = leader.model.indexOf(':')
+      display = {
+        selection: null,
+        source: 'leader',
+        effective: {
+          provider_id: leader.model.slice(0, separator),
+          model_id: leader.model.slice(separator + 1),
+          reasoning_effort: leader.reasoning_effort,
+        },
+      }
+    }
+  }
   return {
-    state: unstarted ? (chosen ? unstartedStateFor(chosen) : null) : state,
+    state: display,
     saving: unstarted ? false : saving,
     error,
     select,

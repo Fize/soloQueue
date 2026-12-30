@@ -188,7 +188,7 @@ export function ChatPage() {
   const [selectedGroup, setSelectedGroup] = useState<string>("");
   const [selectedProjectPath, setSelectedProjectPath] = useState<string>("");
   // What a new chat of the selected team would run on.
-  const teamHarness = registeredAgents.find((a) => a.is_leader && a.team_name === selectedGroup)?.harness;
+  const teamLeader = registeredAgents.find((a) => a.is_leader && a.team_name === selectedGroup);
 
   // Load L2 groups, projects, teams. We depend on backendRunning so a
   // mount that races ahead of backend readiness gets a second chance once
@@ -681,34 +681,27 @@ export function ChatPage() {
     followOutput();
   }, [windowedMessages, followOutput]);
 
-  const matchedRegAgent = useMemo(() => {
-    if (!activeAgent || !registeredAgents) return null;
-    return registeredAgents.find(
-      (ra) => ra.id.toLowerCase() === activeAgent.id.toLowerCase()
-    );
-  }, [activeAgent, registeredAgents]);
-
   const refreshSkills = useCallback(() => {
+    if (!isL1Session) listAgents().then(setRegisteredAgents).catch(() => {});
     getSkills()
       .then((resp) => setSkills(resp.skills || []))
       .catch(() => {});
-  }, []);
+  }, [isL1Session]);
 
   const filteredSkillNames = useMemo(() => {
-    if (isL1Session || !activeSessionId) {
-      // L1 session (Chief Secretary) or Welcome/Empty Screen (before selecting an L2 agent session)
+    if (isL1Session || (!activeSessionId && !selectedGroup)) {
       return skills.map((s) => s.name);
     }
-    if (matchedRegAgent) {
+    if (teamLeader) {
       const allowedIds = new Set(
-        matchedRegAgent.skill_ids ?? [],
+        teamLeader.skill_ids ?? [],
       );
       return skills
         .filter((s) => allowedIds.has(s.id))
         .map((s) => s.name);
     }
     return [];
-  }, [isL1Session, activeSessionId, matchedRegAgent, skills]);
+  }, [isL1Session, activeSessionId, selectedGroup, teamLeader, skills]);
 
   const sharedInputProps = {
     onSend: handleSend,
@@ -758,7 +751,8 @@ export function ChatPage() {
               showL2Selectors={true}
               ctxwinUsed={0}
               ctxwinLimit={0}
-              teamHarness={teamHarness}
+              teamHarness={teamLeader?.harness}
+              teamLeader={teamLeader}
               atRootDir={selectedProjectPath || ""}
               processing={false}
             />
@@ -1013,7 +1007,8 @@ export function ChatPage() {
                       showL2Selectors={!isL1Session}
                       ctxwinUsed={requestContextUsed}
                       ctxwinLimit={requestContextLimit}
-                      teamHarness={teamHarness}
+                      teamHarness={teamLeader?.harness}
+                      teamLeader={teamLeader}
                       sessionUsage={activeSession?.usage}
                       atRootDir={activeSession?.project_path || ""}
                       processing={requestActive}
@@ -1109,7 +1104,8 @@ export function ChatPage() {
                       readOnlySelectors={true}
                       ctxwinUsed={requestContextUsed}
                       ctxwinLimit={requestContextLimit}
-                      teamHarness={teamHarness}
+                      teamHarness={teamLeader?.harness}
+                      teamLeader={teamLeader}
                       sessionUsage={activeSession?.usage}
                       atRootDir={activeSession?.project_path || ""}
                       processing={requestActive}

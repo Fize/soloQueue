@@ -28,6 +28,20 @@ beforeEach(() => {
 })
 
 describe('useSessionModel', () => {
+  it('previews the leader without saving it and respects a draft override', async () => {
+    const id = useChatStore.getState().beginDraft('engineering')
+    const leader = { model: 'chatgpt:gpt-6.3-astra', reasoning_effort: 'medium' }
+    const { result } = renderHook(() => useSessionModel(id, leader))
+    expect(result.current.state).toEqual({
+      source: 'leader', selection: null,
+      effective: { provider_id: 'chatgpt', model_id: 'gpt-6.3-astra', reasoning_effort: 'medium' },
+    })
+    expect(useChatStore.getState().drafts[0].model).toBeFalsy()
+    await act(async () => { await result.current.select(serverState.selection) })
+    expect(result.current.state?.source).toBe('user')
+    expect(result.current.state?.effective?.model_id).toBe('kimi-k3')
+  })
+
   it('never asks the server for a chat that does not exist yet', async () => {
     const draftId = useChatStore.getState().beginDraft('engineering')
 

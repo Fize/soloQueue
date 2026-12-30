@@ -35,6 +35,7 @@ export interface ModelPickerProps {
   state: SessionModelState | null
   /** True while a PUT is in flight. */
   saving?: boolean
+  unstarted?: boolean
   /** The composer cannot change the model (no session, offline). */
   disabled?: boolean
   /** Composer width tier; narrows the trigger and hides the provider and effort text. */
@@ -59,6 +60,7 @@ function refOf(view: { provider_id: string; model_id: string } | null | undefine
  */
 export function ModelPicker({
   state,
+  unstarted,
   saving = false,
   disabled = false,
   tier = 'A',
@@ -90,6 +92,7 @@ export function ModelPicker({
     Promise.resolve()
       .then(() => Promise.all([listModels(), listProviders(), routes]))
       .then(([nextModels, nextProviders, nextRoutes]) => {
+        setLoaded(true)
         setModels(nextModels || [])
         setProviders(nextProviders || [])
         setDefaultRoute(nextRoutes?.default ?? '')
@@ -97,7 +100,6 @@ export function ModelPicker({
       .catch(() => {})
       .finally(() => {
         loadingRef.current = false
-        setLoaded(true)
         setLoading(false)
       })
   }, [])
@@ -109,12 +111,14 @@ export function ModelPicker({
 
   const options = useMemo(() => groupEnabledModels(providers, models).flatMap((g) => g.models), [models, providers])
 
-  const effective = state?.effective
+  const missingLeader = unstarted && loaded && state?.source === 'leader' &&
+    !options.some((model) => modelRef(model) === refOf(state.effective))
+  const effective = missingLeader ? null : state?.effective
   const selection = state?.selection
   const selectedRef = refOf(selection)
   // Auto mode of a team session runs on the leader's configured model; when
   // that model is unavailable nothing runs, so no default stands in for it.
-  const autoSource = selection ? undefined : state?.source
+  const autoSource = selection ? undefined : missingLeader ? 'leader_unavailable' : state?.source
   const leaderUnavailable = autoSource === 'leader_unavailable'
   // A chat that does not exist yet has no server view; it will run the
   // configured default, resolved the way the backend resolves it.

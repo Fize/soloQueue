@@ -436,6 +436,13 @@ describe('ModelPicker', () => {
     expect(screen.getByRole('radio', { name: 'XHigh' })).toHaveAttribute('aria-checked', 'true')
   })
 
+  it('checks a draft leader against enabled models before showing a default', async () => {
+    render(<ModelPicker unstarted onSelect={vi.fn()} state={{
+      source: 'leader', selection: null, effective: { provider_id: 'deepseek', model_id: 'missing' },
+    }} />)
+    expect(await screen.findByText('Leader model unavailable')).toBeInTheDocument()
+  })
+
   it('does not stand in the default model for an unavailable leader model', async () => {
     const user = userEvent.setup()
     const { trigger } = renderPicker({ selection: null, effective: null, source: 'leader_unavailable' })

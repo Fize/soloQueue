@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { ArrowUp, Plus, ChevronRight, Check, Palette } from 'lucide-react'
 import { uploadFile, getProjectBranches } from '@/lib/api'
-import type { HarnessRef, Project } from '@/types'
+import type { AgentResponse, HarnessRef, Project } from '@/types'
 import { isDraftSessionId } from '@/stores/chatStore'
 import type { SessionUsage, RewindFillDetail } from '@/types/chat'
 import { cn, pathsMatch } from '@/lib/utils'
@@ -68,6 +68,7 @@ export interface ChatInputProps {
 
   /** Local coding CLI the selected team uses for new chats. */
   teamHarness?: HarnessRef
+  teamLeader?: Pick<AgentResponse, 'model' | 'reasoning_effort'>
 }
 
 /** Segment text budgets per width tier (ui-spec §2.5). */
@@ -136,9 +137,10 @@ export function ChatInput({
   selectedTarget,
   onClearSelectedTarget,
   teamHarness,
+  teamLeader,
 }: ChatInputProps) {
   const { t } = useTranslation()
-  const sessionModel = useSessionModel(activeSessionId)
+  const sessionModel = useSessionModel(activeSessionId, teamLeader)
   const unstarted = !activeSessionId || isDraftSessionId(activeSessionId)
   const harness = sessionModel.state?.harness ?? (unstarted ? teamHarness : undefined)
   const draftKey = activeSessionId || '__new_chat__'
@@ -1021,6 +1023,7 @@ export function ChatInput({
             session={unstarted ? undefined : activeSessionId} disabled={streaming || sessionModel.saving}
             error={sessionModel.error} onChange={(next) => void sessionModel.select({ provider_id: '', model_id: '', harness: next })} /> : <ModelPicker
             state={sessionModel.state}
+            unstarted={unstarted}
             saving={sessionModel.saving}
             tier={tier}
             // A composer without a session still chooses the model of the chat

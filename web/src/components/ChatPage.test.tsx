@@ -14,7 +14,11 @@ const mocks = vi.hoisted(() => ({
   fetchLiveAgents: vi.fn(),
   fetchTeams: vi.fn(),
   chatStreamSend: vi.fn().mockResolvedValue(undefined),
+  getSkills: vi.fn().mockResolvedValue({ skills: [], total: 0 }),
+  listAgents: vi.fn().mockResolvedValue([]),
   chatInputProps: {} as {
+    skillNames?: string[];
+    onRefreshSkills?: () => void;
     onSend?: (
       text: string,
       files?: { name: string; path: string }[],
@@ -180,12 +184,12 @@ vi.mock("@/lib/api", () => ({
   listL2Groups: vi.fn().mockResolvedValue(["team"]),
   listProjects: vi.fn().mockResolvedValue([]),
   getTeams: vi.fn().mockResolvedValue({ teams: [] }),
-  getSkills: vi.fn().mockResolvedValue({ skills: [], total: 0 }),
-  listAgents: vi.fn().mockResolvedValue([]),
+  getSkills: mocks.getSkills,
+  listAgents: mocks.listAgents,
 }));
 
 vi.mock("@/lib/i18n", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: vi.fn().mockReturnValue({ t: (key: string) => key }),
 }));
 
 vi.mock("@/lib/websocket", () => ({
@@ -241,6 +245,7 @@ beforeEach(() => {
   });
   mocks.chatStreamSend.mockClear();
   mocks.chatInputProps = {};
+  chatStoreState.drafts = [];
   mocks.designPanelProps = {};
   mocks.inspectorPanelProps = {};
   mocks.resizablePaneArgs = {};
@@ -284,6 +289,22 @@ function delegatedMessage(id: string, finishedAt = new Date().toISOString()): Ch
 }
 
 describe("ChatPage", () => {
+  it.each([false, true])("refreshes team slash skills without a live agent (draft: %s)", async (draft) => {
+    if (draft) {
+      chatStoreState.sessions = [];
+      chatStoreState.drafts = [{ id: "channel-l2", group: "team" }];
+    }
+    const leader = { id: "lead", team_name: "team", is_leader: true };
+    const catalog = { skills: [{ id: "a", name: "alpha" }, { id: "b", name: "beta" }] };
+    mocks.getSkills.mockResolvedValueOnce(catalog).mockResolvedValueOnce(catalog);
+    mocks.listAgents.mockResolvedValueOnce([{ ...leader, skill_ids: ["a"] }])
+      .mockResolvedValueOnce([{ ...leader, skill_ids: ["b"] }]);
+    render(<ChatPage />);
+    await waitFor(() => expect(mocks.chatInputProps.skillNames).toEqual(["alpha"]));
+    await act(async () => { mocks.chatInputProps.onRefreshSkills?.(); });
+    expect(mocks.chatInputProps.skillNames).toEqual(["beta"]);
+  });
+
   it("returns focus to the dock when dismissing a detail opened through the list", async () => {
     const user = userEvent.setup();
     chatStoreState.messages["channel-l2"] = [{ ...delegatedMessage("first"), segments: [...delegatedMessage("first").segments, ...delegatedMessage("second").segments] }];
