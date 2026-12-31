@@ -394,7 +394,16 @@ export function ChatPage() {
     setSelectedProjectPath(ctx.projectPath);
   }, [hasActiveSession, activeDraft, activeSessionId, groupsLoading, sessionsLoaded, l2Groups, sessions, projects]);
 
-  const selectedProject = projects.find((p) => pathsMatch(p.path, selectedProjectPath));
+  // The server resolves symlinks when creating a session. Keep its actual
+  // working directory, but use the binding until the user changes projects.
+  const projectIdForPath = (path: string) => {
+    if (!path) return undefined;
+    if (activeSession?.project_id && path === activeSession.project_path) return activeSession.project_id;
+    if (activeDraft?.project_id && path === activeDraft.project_path) return activeDraft.project_id;
+    return projects.find((p) => pathsMatch(p.path, path))?.id;
+  };
+  const selectedProjectId = projectIdForPath(selectedProjectPath);
+  const selectedProject = projects.find((p) => p.id === selectedProjectId);
 
   const groupAgents = useMemo(() => {
     if (isL1Session) {
@@ -557,7 +566,7 @@ export function ChatPage() {
           group,
           projectPath || "",
           activeDraft?.model ?? pendingModel,
-          projectPath ? projects.find((p) => pathsMatch(p.path, projectPath))?.id : undefined,
+          projectIdForPath(projectPath || ""),
         );
         if (newId) {
           targetSessionId = newId;
@@ -578,7 +587,7 @@ export function ChatPage() {
           const carriedModel = previousId
             ? useChatStore.getState().sessionModels[previousId]?.selection ?? null
             : null;
-          const newId = await createL2Session(group, projectPath || "", carriedModel);
+          const newId = await createL2Session(group, projectPath || "", carriedModel, projectIdForPath(projectPath || ""));
           if (newId) {
             if (previousId && previousId !== newId) {
               await deleteL2Session(previousId);
@@ -706,6 +715,7 @@ export function ChatPage() {
     projects,
     selectedGroup,
     selectedProjectPath,
+    selectedProjectId,
     onGroupChange: setSelectedGroup,
     onProjectChange: setSelectedProjectPath,
     skillNames: filteredSkillNames,

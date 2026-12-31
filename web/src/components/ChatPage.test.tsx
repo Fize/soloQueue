@@ -609,6 +609,27 @@ describe("ChatPage", () => {
     expect(mocks.chatStreamSend).toHaveBeenCalled();
   });
 
+  it("keeps the project binding when the first turn resolves the working directory", async () => {
+    const id = "draft:linked";
+    routeSessionId = chatStoreState.activeSessionId = id;
+    chatStoreState.drafts = [
+      { id, group: "team", project_path: "/link", project_id: "repo", draft: true },
+    ];
+    mocks.createL2Session.mockResolvedValueOnce("channel-l2");
+    const view = render(<ChatPage />);
+    await mocks.chatInputProps.onSend?.("hello", undefined, "team", "/link");
+    expect(mocks.createL2Session).toHaveBeenCalledWith("team", "/link", null, "repo");
+
+    routeSessionId = chatStoreState.activeSessionId = "channel-l2";
+    chatStoreState.drafts = [];
+    Object.assign(chatStoreState.sessions[0], { project_id: "repo", project_path: "/real/repo" });
+    view.rerender(<ChatPage />);
+    await waitFor(() => expect(mocks.chatInputProps).toMatchObject({
+      selectedProjectId: "repo",
+      selectedProjectPath: "/real/repo",
+    }));
+  });
+
   it("drops the draft project id when the user clears the project before sending", async () => {
     const id = "draft:clear-project";
     routeSessionId = id;

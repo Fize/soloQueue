@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
 	"github.com/xiaobaitu/soloqueue/internal/session"
 )
@@ -62,7 +63,7 @@ func (m *Mux) rebuildAfterProfileChange() {
 		return
 	}
 	if err := m.rebuildPrompt(); err != nil {
-		m.log.Warn("failed to rebuild system prompt after profile update", "err", err.Error())
+		m.log.Warn(logger.CatApp, "failed to rebuild system prompt after profile update", "err", err.Error())
 	}
 }
 

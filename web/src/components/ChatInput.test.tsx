@@ -256,6 +256,20 @@ describe('ChatInput workspace selector', () => {
     expect(onProjectChange).toHaveBeenCalledWith('')
   })
 
+  it('keeps a bound project when the session resolves a symlink before projects load', () => {
+    const { props, rerender } = renderInput({
+      projects: [],
+      selectedProjectId: project.id,
+      selectedProjectPath: '/volumes/data/one',
+      readOnlySelectors: true,
+    })
+    rerender(<ChatInput {...props} projects={[project]} />)
+
+    expect(screen.getByRole('button', { name: 'Project One' })).toBeInTheDocument()
+    expect(props.onProjectChange).not.toHaveBeenCalled()
+    expect(getProjectBranches).toHaveBeenCalledWith(project.id)
+  })
+
   it('keeps a restored absolute path associated with its tilde-configured project', () => {
     const onProjectChange = vi.fn()
     const tildeProject = { ...project, path: '~/projects/one/' }

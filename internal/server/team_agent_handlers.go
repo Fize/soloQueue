@@ -12,6 +12,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/harness"
 	"github.com/xiaobaitu/soloqueue/internal/harness/drivers"
+	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/team/store"
 )
 
@@ -194,7 +195,7 @@ func (m *Mux) handleInstallBuiltinTeams(w http.ResponseWriter, r *http.Request) 
 			refreshed = false
 			restartRequired = true
 			if m.log != nil {
-				m.log.Warn("failed to reload runtime team catalog", "err", err.Error())
+				m.log.Warn(logger.CatApp, "failed to reload runtime team catalog", "err", err.Error())
 			}
 		}
 	}
@@ -617,7 +618,7 @@ func (m *Mux) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := m.saveBotBindings(telegramBots, wecomBots); err != nil {
 		if rollbackErr := m.teamstore.UpdateAgent(r.Context(), name, &previous); rollbackErr != nil && m.log != nil {
-			m.log.Warn("failed to roll back agent after channel binding save failure", "agent", name, "err", rollbackErr.Error())
+			m.log.Warn(logger.CatConfig, "failed to roll back agent after channel binding save failure", "agent", name, "err", rollbackErr.Error())
 		}
 		m.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -680,7 +681,7 @@ func (m *Mux) maybeRebuildPrompt(w http.ResponseWriter) {
 	if m.rebuildPrompt != nil {
 		if err := m.rebuildPrompt(); err != nil {
 			if m.log != nil {
-				m.log.Warn("failed to rebuild system prompt after team/agent change", "err", err.Error())
+				m.log.Warn(logger.CatApp, "failed to rebuild system prompt after team/agent change", "err", err.Error())
 			}
 		}
 	}

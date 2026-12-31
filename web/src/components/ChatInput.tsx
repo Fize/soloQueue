@@ -44,6 +44,7 @@ export interface ChatInputProps {
   groupsError?: string | null
   onRetryGroups?: () => void
   selectedGroup?: string
+  selectedProjectId?: string
   selectedProjectPath?: string
   onGroupChange?: (group: string) => void
   onProjectChange?: (path: string) => void
@@ -124,6 +125,7 @@ export function ChatInput({
   groupsError = null,
   onRetryGroups,
   selectedGroup = '',
+  selectedProjectId,
   selectedProjectPath = '',
   onGroupChange,
   onProjectChange,
@@ -350,7 +352,10 @@ export function ChatInput({
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  // Fetch branches dynamically based on the selected project path
+  const selectedProject = projects.find((p) => p.id === selectedProjectId)
+    ?? projects.find((p) => pathsMatch(p.path, selectedProjectPath))
+  const branchProjectId = selectedProject?.id
+
   useEffect(() => {
     const requestId = ++branchRequestRef.current
     let cancelled = false
@@ -359,23 +364,20 @@ export function ChatInput({
     const isCurrent = () => !cancelled && branchRequestRef.current === requestId
     const updateBranches = async () => {
       if (!isCurrent() || pending || (polling && document.hidden)) return
-      if (selectedProjectPath && projects.length > 0) {
-        const proj = projects.find((p) => pathsMatch(p.path, selectedProjectPath))
-        if (proj) {
-          pending = true
-          try {
-            const list = await getProjectBranches(proj.id)
-            if (!isCurrent()) return
-            setBranches(list)
-            if (list.length > 0) {
-              setBranch(prev => !readOnlySelectors && list.includes(prev) ? prev : list[0])
-            }
-          } catch {
-            if (!isCurrent()) return
-            setBranches(prev => (prev.length === 1 && prev[0] === 'main') ? prev : ['main'])
-          } finally { pending = false }
-          return
-        }
+      if (branchProjectId) {
+        pending = true
+        try {
+          const list = await getProjectBranches(branchProjectId)
+          if (!isCurrent()) return
+          setBranches(list)
+          if (list.length > 0) {
+            setBranch(prev => !readOnlySelectors && list.includes(prev) ? prev : list[0])
+          }
+        } catch {
+          if (!isCurrent()) return
+          setBranches(prev => (prev.length === 1 && prev[0] === 'main') ? prev : ['main'])
+        } finally { pending = false }
+        return
       }
       if (!isCurrent()) return
       setBranches(prev => (prev.length === 1 && prev[0] === 'main') ? prev : ['main'])
@@ -393,21 +395,10 @@ export function ChatInput({
       clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [selectedProjectPath, projects, activeSessionId, readOnlySelectors])
+  }, [branchProjectId, activeSessionId, readOnlySelectors])
 
   // Teams are not bound to projects: every team can work in every project.
   const filteredProjects = projects
-
-  // An empty path represents the agent's local default workspace. Preserve it
-  // instead of forcing every new session onto the first configured project.
-  useEffect(() => {
-    if (showL2Selectors && selectedGroup && onProjectChange) {
-      const activeProj = filteredProjects.find(p => pathsMatch(p.path, selectedProjectPath))
-      if (selectedProjectPath && !activeProj) {
-        onProjectChange('')
-      }
-    }
-  }, [selectedGroup, filteredProjects, selectedProjectPath, onProjectChange, showL2Selectors])
 
   useEffect(() => {
     if (!streaming) {
@@ -719,7 +710,6 @@ export function ChatInput({
   const showBranch = filteredProjects.length > 0 && !!selectedProjectPath
   const showProject = tier !== 'C'
   const groupLabel = selectedGroup || 'Select Group'
-  const selectedProject = projects.find((p) => pathsMatch(p.path, selectedProjectPath))
   const projectLabel = selectedProjectPath
     ? (selectedProject?.name || t('chat.local'))
     : (filteredProjects.length === 0 ? t('chat.composerNoProject') : t('chat.local'))
@@ -1148,7 +1138,7 @@ export function ChatInput({
               className="flex w-full items-center justify-between px-2 py-1.5 text-left text-xs font-semibold rounded-lg hover:bg-muted text-foreground transition-colors"
             >
               <span className="truncate">{p.name}</span>
-              {pathsMatch(selectedProjectPath, p.path) && <Check className="h-3 w-3 text-primary" />}
+              {selectedProject?.id === p.id && <Check className="h-3 w-3 text-primary" />}
             </button>
           ))}
         </div>,

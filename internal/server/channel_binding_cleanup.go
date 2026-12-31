@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/xiaobaitu/soloqueue/internal/config"
+	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/team/store"
 	"gopkg.in/yaml.v3"
 )
@@ -65,7 +66,7 @@ func (m *Mux) clearChannelReferences(ctx context.Context, channelType, accountID
 	rollbackAgents := func() {
 		for i := range changedAgents {
 			if rollbackErr := m.teamstore.UpdateAgent(ctx, changedAgents[i].Name, &changedAgents[i]); rollbackErr != nil && m.log != nil {
-				m.log.Warn("failed to roll back agent channel reference cleanup", "agent", changedAgents[i].Name, "err", rollbackErr.Error())
+				m.log.Warn(logger.CatConfig, "failed to roll back agent channel reference cleanup", "agent", changedAgents[i].Name, "err", rollbackErr.Error())
 			}
 		}
 	}
@@ -89,7 +90,7 @@ func (m *Mux) clearChannelReferences(ctx context.Context, channelType, accountID
 	}
 	if m.rebuildPrompt != nil {
 		if err := m.rebuildPrompt(); err != nil && m.log != nil {
-			m.log.Warn("failed to rebuild prompt after channel reference cleanup", "channel", channelType, "account_id", accountID, "err", err.Error())
+			m.log.Warn(logger.CatApp, "failed to rebuild prompt after channel reference cleanup", "channel", channelType, "account_id", accountID, "err", err.Error())
 		}
 	}
 	return nil

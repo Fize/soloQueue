@@ -18,6 +18,7 @@ import (
 	"github.com/xiaobaitu/soloqueue/internal/agent"
 	"github.com/xiaobaitu/soloqueue/internal/config"
 	"github.com/xiaobaitu/soloqueue/internal/harness"
+	"github.com/xiaobaitu/soloqueue/internal/infra/logger"
 	"github.com/xiaobaitu/soloqueue/internal/prompt"
 )
 
@@ -679,7 +680,7 @@ func (m *Mux) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request) {
 	// Rebuild the system prompt so changes take effect on the next interaction.
 	if m.rebuildPrompt != nil {
 		if err := m.rebuildPrompt(); err != nil {
-			m.log.Warn("failed to rebuild system prompt after profile update", "err", err.Error())
+			m.log.Warn(logger.CatApp, "failed to rebuild system prompt after profile update", "err", err.Error())
 		}
 	}
 
@@ -870,7 +871,7 @@ func (m *Mux) handleUpdateAgentConfig(w http.ResponseWriter, r *http.Request) {
 	// Rebuild system prompt so changes take effect
 	if m.rebuildPrompt != nil {
 		if err := m.rebuildPrompt(); err != nil {
-			m.log.Warn("failed to rebuild system prompt after agent config update", "err", err.Error())
+			m.log.Warn(logger.CatApp, "failed to rebuild system prompt after agent config update", "err", err.Error())
 		}
 	}
 
@@ -1421,7 +1422,7 @@ func (m *Mux) handleSaveGlobalRule(w http.ResponseWriter, r *http.Request) {
 
 	if m.rebuildPrompt != nil {
 		if err := m.rebuildPrompt(); err != nil {
-			m.log.Warn("failed to rebuild system prompt after saving global rule", "err", err.Error())
+			m.log.Warn(logger.CatApp, "failed to rebuild system prompt after saving global rule", "err", err.Error())
 		}
 	}
 
@@ -1459,7 +1460,7 @@ func (m *Mux) handleDeleteGlobalRule(w http.ResponseWriter, r *http.Request) {
 
 	if m.rebuildPrompt != nil {
 		if err := m.rebuildPrompt(); err != nil {
-			m.log.Warn("failed to rebuild system prompt after deleting global rule", "err", err.Error())
+			m.log.Warn(logger.CatApp, "failed to rebuild system prompt after deleting global rule", "err", err.Error())
 		}
 	}
 
